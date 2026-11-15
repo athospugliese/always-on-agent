@@ -40,7 +40,8 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
   - No `.env`: `DISCORD_GUILD_ID` e `DISCORD_DIGEST_CHANNEL_IDS`, separados por vírgula.
   - Seed inicial. Depois, a lista de canais vai para a memória do usuário, editável por mensagem.
 - [x] Usuário do Discord: `user_id = uuidv5(discordUserId)`. Só mensagens de `DISCORD_OWNER_ID=1072187000846811216` viram evento (DM ou menção ao bot). A resposta vai para o mesmo canal.
-- [ ] `DISCORD_BOT_TOKEN` no `.env` (o token antigo vazou no chat em 2026-11-15: gerar um novo). Habilitar o intent `MessageContent` no Developer Portal.
+- [x] `DISCORD_BOT_TOKEN` e `DISCORD_OWNER_ID` no `.env` (2026-11-15). O token em uso vazou no chat: **trocar por um novo**.
+  - DM com o bot é barrada pelo Discord (Clyde: "não pôde ser entregue"); menção no servidor funciona. Habilitar o intent `MessageContent` no Developer Portal.
 - [ ] Chave OpenAI: o usuário quer reaproveitar a do projeto `iron-web`.
   - Só existe `.env.example` lá, e a leitura foi negada pela permissão.
   - Pendente: o usuário colocar a chave no `.env` local.
@@ -70,3 +71,4 @@ e esperar aprovação antes de uma ação de escrita.
   - Decisões: run atômica (sessão + outbox + eventos numa transação); trigger com delay de 1 s como janela de lote; jobId `run-<userId>`; lease na outbox; `lockDuration` de 10 s nos workers BullMQ.
   - Pendente: entrega real no Discord (token novo + `DISCORD_OWNER_ID` no `.env`); `npm run test:integration` não pode rodar com a app no ar (compartilham a fila).
   - Achados da revisão adiados: `lockDuration` (o BullMQ renova o lock sozinho), config do Discord via `APP_CONFIG`, `openFor` ao entrar `awaiting_approval` (fatia 4).
+- 2026-11-15: ciclo confirmado no Discord real: menção `@Ferrobô tester` → run → resposta no mesmo canal.
