@@ -29,7 +29,7 @@ export class SchedulerService {
         await this.timers.applyUpdate(tx, timer.id, fire.update);
         results.push({ timer, inserted, nextDueAt: fire.update.kind === 'advance' ? fire.update.dueAt : null });
         this.logger.log(
-          `timer fired id=${timer.id} kind=${timer.kind} update=${fire.update.kind}${inserted ? '' : ' duplicate'}`,
+          `timer fired id=${timer.id} kind=${timer.kind} update=${fire.update.kind}${fire.update.kind === 'cancelled' ? ` reason=${fire.update.reason}` : ''}${inserted ? '' : ' duplicate'}`,
         );
       }
       return results;

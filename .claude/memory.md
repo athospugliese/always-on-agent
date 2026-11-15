@@ -54,12 +54,13 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 
 - `memory_write` em `instructions.md` sem approval: prompt injection persistente se a run ler conteúdo externo (digest). Na fatia 4, colocar `needsApproval` para `instructions.md`.
 - Token do bot do Discord em uso vazou no chat: trocar.
+- Timezone vem de `DEFAULT_TIMEZONE` (env). O `CLAUDE.md` pede timezone na memória do usuário: ler de `instructions.md`/notas com fallback no env (fazer junto com o digest).
 
 ## Roadmap de fatias
 
 1. [x] Inbox + worker + agente respondendo mensagem via `send` (ciclo básico). Fechada em 2026-11-15 (v0.1.0).
 2. [x] Memória: instruções e notas carregadas no início da run. Fechada em 2026-11-15 (v0.2.0).
-3. [ ] Timers: follow-up e schedule.
+3. [x] Timers: follow-up e schedule. Fechada em 2026-11-15 (v0.3.0).
 4. [ ] Deferred approval: pausar, aprovar pelo canal, retomar.
 5. [ ] Robustez: matar o worker no meio da run → retry sem duplicar.
 
@@ -81,3 +82,7 @@ e esperar aprovação antes de uma ação de escrita.
   - Check 7 (memória) PASS no Discord real: "sempre responda em inglês" foi gravado em `instructions.md` e respeitado depois do restart.
   - O agente grava `instructions.md` e `notes/<nome>.md` (decisão do usuário). Escritas em buffer, commitadas na transação da run. O preâmbulo não é gravado na sessão.
   - Menção ao cargo gerenciado do bot chega sem texto quando falta o intent `MessageContent`. Recomendado ativar o intent no Developer Portal (o digest vai precisar).
+- 2026-11-15: fatia 3 fechada (branch `feat/slice-3-timers`, v0.3.0).
+  - Check 6 PASS no Discord real: "me lembre de beber água daqui a 2 minutos" criou o follow-up, que disparou na hora (`timer.due` → run → "Reminder: drink some water! 💧") e ficou `done`.
+  - RRULE via lib `rrule`, sem DTSTART/TZID, exigindo BYHOUR/BYMINUTE. Conversão de wall time com `Intl`, cobrindo gap e sobreposição de DST.
+  - Disparo: job atrasado `tick-<id>-<dueMs>` na hora certa + tick periódico de 15 s. O schedule pula ocorrências perdidas em downtime.

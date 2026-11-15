@@ -39,10 +39,17 @@ export const toWallTime = (instant: Date, timezone: string): Date => {
   );
 };
 
+const HALF_DAY_MS = 12 * 60 * 60 * 1000;
+
 export const fromWallTime = (wall: Date, timezone: string): Date => {
   const offsetAt = (instant: number): number => toWallTime(new Date(instant), timezone).getTime() - instant;
-  const firstGuess = wall.getTime() - offsetAt(wall.getTime());
-  return new Date(wall.getTime() - offsetAt(firstGuess));
+  const wallMs = wall.getTime();
+  const offsetBefore = offsetAt(wallMs - HALF_DAY_MS);
+  const offsetAfter = offsetAt(wallMs + HALF_DAY_MS);
+  const matching = [wallMs - offsetBefore, wallMs - offsetAfter]
+    .filter((instant) => toWallTime(new Date(instant), timezone).getTime() === wallMs)
+    .sort((left, right) => left - right);
+  return new Date(matching[0] ?? wallMs - offsetBefore);
 };
 
 export const validateTimezone = (timezone: string): Result<string, RecurrenceError> => {
@@ -60,10 +67,13 @@ export const parseRecurrence = (rrule: string): Result<Partial<Options>, Recurre
     if (options.freq === undefined || !ALLOWED_FREQUENCIES.has(options.freq)) {
       return err({ kind: 'unsupportedFrequency', rrule });
     }
+    if (options.byhour === undefined || options.byminute === undefined) {
+      return err({ kind: 'invalidRrule', rrule, reason: 'informe BYHOUR e BYMINUTE' });
+    }
     if (options.dtstart !== undefined || options.tzid !== undefined) {
       return err({ kind: 'invalidRrule', rrule, reason: 'DTSTART e TZID não são aceitos; use o campo timezone' });
     }
-    return ok(options);
+    return ok({ ...options, bysecond: options.bysecond ?? 0 });
   } catch (error: unknown) {
     return err({ kind: 'invalidRrule', rrule, reason: error instanceof Error ? error.message : String(error) });
   }

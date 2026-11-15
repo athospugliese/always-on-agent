@@ -5,11 +5,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-15
+
 ### Added
 - Timers: o scheduler transforma timers vencidos em eventos `timer.due` idempotentes (`source_id = <id>:<due_at>`). Follow-up vira `done`; schedule avança para a próxima ocorrência local.
 - Recorrência via RRULE (lib `rrule`) com conversão de timezone IANA, incluindo horário de verão.
 - Slice `timers`: tools `timer_followup`, `timer_schedule`, `timer_list` e `timer_cancel`, e handler de `timer.due` que responde no canal onde o timer foi criado.
 - A run informa a hora atual ao modelo, com o timezone padrão `DEFAULT_TIMEZONE` (`America/Sao_Paulo`).
+
+### Fixed
+- Conversão de horário local em transição de horário de verão: horário inexistente avança para o primeiro instante válido; horário ambíguo usa a primeira ocorrência.
+- Schedules exigem `BYHOUR` e `BYMINUTE`, para não herdar minutos e segundos da criação.
+- O log do scheduler mostra o motivo de um schedule cancelado.
 
 ## [0.2.0] - 2026-11-15
 
