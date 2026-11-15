@@ -15,7 +15,7 @@ Convenções:
 |---|---|---|
 | id | uuid PK | |
 | user_id | uuid | dono da inbox |
-| source | text | `telegram`, `timer`, `approval`, ... |
+| source | text | `discord`, `timer`, `approval`, ... |
 | source_id | text | ID da origem; dedupe |
 | kind | text | tipo do evento (`message.received`, `timer.due`, `approval.decided`) |
 | payload | jsonb | |

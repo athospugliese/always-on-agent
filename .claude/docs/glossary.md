@@ -17,7 +17,7 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 | **deferred** | Run encerrada aguardando approval | paused, blocked |
 | **outbox** | Mensagens a entregar (`outbox`) | notifications |
 | **dispatcher** | Processo que entrega a outbox no canal | sender |
-| **channel** | Meio de entrada e saída com o usuário (Telegram etc.) | provider |
+| **channel** | Meio de entrada e saída com o usuário (Discord etc.) | provider |
 | **tool** | Função exposta ao modelo via `tool()` do SDK | action, function |
 | **slice** | Feature em `src/features/<nome>` | module (genérico) |
 | **core** | Infra compartilhada em `src/core` | shared, common |
