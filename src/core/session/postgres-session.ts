@@ -7,6 +7,7 @@ export class PostgresSession implements Session {
   private staged: ReadonlyArray<AgentInputItem> = [];
   private removedPersisted = 0;
   private cleared = false;
+  private transientTexts: ReadonlySet<string> = new Set();
 
   constructor(
     private readonly sessionId: string,
@@ -22,8 +23,12 @@ export class PostgresSession implements Session {
     return limit === undefined ? all : all.slice(-limit);
   }
 
+  excludeFromHistory(text: string): void {
+    this.transientTexts = new Set([...this.transientTexts, text]);
+  }
+
   addItems(items: AgentInputItem[]): Promise<void> {
-    this.staged = [...this.staged, ...items];
+    this.staged = [...this.staged, ...items.filter((item) => !this.isTransient(item))];
     return Promise.resolve();
   }
 
@@ -57,6 +62,10 @@ export class PostgresSession implements Session {
     this.staged = [];
     this.removedPersisted = 0;
     this.cleared = false;
+  }
+
+  private isTransient(item: AgentInputItem): boolean {
+    return 'role' in item && item.role === 'user' && typeof item.content === 'string' && this.transientTexts.has(item.content);
   }
 
   private async visiblePersisted(): Promise<ReadonlyArray<AgentInputItem>> {

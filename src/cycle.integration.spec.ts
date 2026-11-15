@@ -125,5 +125,8 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await inbox.enqueue(message(userId, `next-${userId}`, 'oi'));
     await waitFor(async () => (await outboxOf(userId)).length === 2);
     expect(JSON.stringify(model.lastCall?.request.input)).toContain('Responder sempre em inglês.');
+    const [session] = await db.select().from(sessions).where(eq(sessions.userId, userId));
+    const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? ''));
+    expect(JSON.stringify(items.map((row) => row.item))).not.toContain('Memória carregada');
   });
 });

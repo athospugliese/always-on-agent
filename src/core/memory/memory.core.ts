@@ -8,12 +8,23 @@ export const MAX_MEMORY_CONTENT = 20_000;
 const READABLE_PATH = /^(?:[a-z0-9][a-z0-9_-]*\/)*[a-z0-9][a-z0-9._-]*\.md$/;
 const WRITABLE_NOTE = /^notes\/[a-z0-9][a-z0-9._-]*\.md$/;
 
+const SECRET_PATTERNS: ReadonlyArray<RegExp> = [
+  /\bsk-[A-Za-z0-9_-]{16,}/,
+  /\b[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}\b/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\bgh[pousr]_[A-Za-z0-9]{36,}\b/,
+  /discord(?:app)?\.com\/api\/webhooks\//,
+];
+
+export const containsSecret = (content: string): boolean => SECRET_PATTERNS.some((pattern) => pattern.test(content));
+
 export type MemoryWrite = Readonly<{ path: string; content: string }>;
 
 export type MemoryError =
   | Readonly<{ kind: 'invalidPath'; path: string }>
   | Readonly<{ kind: 'readOnlyPath'; path: string }>
-  | Readonly<{ kind: 'tooLarge'; length: number; maxLength: number }>;
+  | Readonly<{ kind: 'tooLarge'; length: number; maxLength: number }>
+  | Readonly<{ kind: 'secretDetected' }>;
 
 export const validateReadPath = (path: string): Result<string, MemoryError> =>
   READABLE_PATH.test(path) && !path.includes('..') ? ok(path) : err({ kind: 'invalidPath', path });
@@ -29,6 +40,9 @@ export const planMemoryWrite = (path: string, content: string): Result<MemoryWri
   if (content.length > MAX_MEMORY_CONTENT) {
     return err({ kind: 'tooLarge', length: content.length, maxLength: MAX_MEMORY_CONTENT });
   }
+  if (containsSecret(content)) {
+    return err({ kind: 'secretDetected' });
+  }
   return ok({ path, content });
 };
 
@@ -40,6 +54,8 @@ export const describeMemoryError = (error: MemoryError): string => {
       return `Sem permissão de escrita em ${error.path}. Só instructions.md e notes/<nome>.md podem ser gravados.`;
     case 'tooLarge':
       return `Conteúdo com ${String(error.length)} caracteres; o limite é ${String(error.maxLength)}. Resuma.`;
+    case 'secretDetected':
+      return 'O conteúdo parece ter um segredo (chave, token ou webhook). Não grave segredos na memória.';
   }
 };
 

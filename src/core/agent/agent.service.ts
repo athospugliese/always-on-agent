@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Agent, run, type Model, type Session } from '@openai/agents';
+import { Agent, run, type AgentInputItem, type Model } from '@openai/agents';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { ToolRegistry } from '../registry/tool.registry';
+import type { PostgresSession } from '../session/postgres-session';
 import type { RunOutcome } from '../worker/worker.core';
 import { BASE_INSTRUCTIONS, buildInstructions } from './agent.core';
 import { classifyRunError, errorReason } from './agent-errors';
@@ -20,7 +21,12 @@ export class AgentService {
     @Inject(AGENT_MODEL) private readonly model: AgentModel,
   ) {}
 
-  async execute(input: string, session: Session, context: AgentRunContext): Promise<RunOutcome> {
+  async execute(
+    preamble: string,
+    input: string,
+    session: PostgresSession,
+    context: AgentRunContext,
+  ): Promise<RunOutcome> {
     const contributions = this.tools.list();
     const agent = new Agent<AgentRunContext>({
       name: 'always-on',
@@ -29,7 +35,12 @@ export class AgentService {
       tools: contributions.flatMap((contribution) => [...contribution.tools]),
     });
     try {
-      await run(agent, input, { context, session, maxTurns: this.config.agentMaxTurns });
+      session.excludeFromHistory(preamble);
+      const items: AgentInputItem[] = [
+        { role: 'user', content: preamble },
+        { role: 'user', content: input },
+      ];
+      await run(agent, items, { context, session, maxTurns: this.config.agentMaxTurns });
       return { kind: 'completed', drafts: context.queuedDrafts(), memoryWrites: context.stagedMemory() };
     } catch (error: unknown) {
       return { kind: 'failed', failure: classifyRunError(error), reason: errorReason(error) };

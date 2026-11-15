@@ -5,11 +5,21 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-15
+
 ### Added
 - O Discord aceita menção ao cargo gerenciado do bot, e o log de mensagem ignorada mostra o autor.
 - Memória por usuário: `instructions.md` e `notes/index.md` entram no início de toda run, depois das instruções estáveis e antes dos eventos.
 - Slice `memory`: tools `memory_read`, `memory_list` e `memory_write`. A escrita só vale para `instructions.md` e `notes/<nome>.md`.
 - As escritas de memória entram na mesma transação da run (sessão, outbox e eventos).
+
+### Changed
+- O preâmbulo de memória vai ao modelo em toda run, mas não fica gravado na sessão. Assim, uma instrução revogada não sobrevive no histórico.
+
+### Security
+- `memory_write` rejeita conteúdo com cara de segredo (chaves `sk-`, tokens do Discord, webhooks, chaves privadas).
+- O log de mensagens ignoradas do Discord não grava mais o ID de outros usuários.
+- Risco conhecido: o agente grava `instructions.md` sem approval. Um conteúdo externo pode virar instrução persistente (prompt injection). O approval entra na fatia 4.
 
 ### Fixed
 - Erro `50035 Invalid Form Body` do Discord é tratado como permanente: a mensagem falha sem retry.

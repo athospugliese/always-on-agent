@@ -86,7 +86,7 @@ export class RunService {
     const context = new AgentRunContext(userId, runId, input.value.replyTo, this.memory);
     try {
       const preamble = buildMemoryPreamble(await this.memory.load(userId, STARTUP_PATHS));
-      const outcome: RunOutcome = await this.agent.execute(`${preamble}\n\n${input.value.text}`, session, context);
+      const outcome: RunOutcome = await this.agent.execute(preamble, input.value.text, session, context);
       return await this.apply(userId, runId, claimed, session, outcome);
     } catch (error: unknown) {
       await this.inbox.release(eventIds);

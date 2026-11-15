@@ -23,6 +23,15 @@ describe('planMemoryWrite', () => {
   });
 });
 
+describe('secret detection', () => {
+  it('rejects API keys, Discord tokens and webhooks', () => {
+    expect(planMemoryWrite('notes/a.md', 'chave sk-abcdefghijklmnopqrstuv')).toEqual(err({ kind: 'secretDetected' }));
+    expect(planMemoryWrite('notes/a.md', 'AAAAAAAAAAAAAAAAAAAAAAAAAA.BcDeFg.hhhhhhhhhhhhhhhhhhhhhhhhhhhhhh').ok).toBe(false);
+    expect(planMemoryWrite('notes/a.md', 'https://discord.com/api/webhooks/1/abc').ok).toBe(false);
+    expect(planMemoryWrite('notes/a.md', 'menos crypto, mais IA').ok).toBe(true);
+  });
+});
+
 describe('mergeStaged and latestWrites', () => {
   it('lets staged writes win and keeps only the last write per path', () => {
     const staged = [

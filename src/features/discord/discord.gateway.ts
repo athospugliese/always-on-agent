@@ -83,7 +83,7 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
     }
     const event = toMessageEvent(snapshotOf(message, botId), ownerId, botId);
     if (!event.ok) {
-      this.logger.debug(`discord message ignored id=${message.id} author=${message.author.id} reason=${event.error.kind}`);
+      this.logger.debug(`discord message ignored id=${message.id} reason=${event.error.kind}`);
       return;
     }
     try {
