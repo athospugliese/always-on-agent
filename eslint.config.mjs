@@ -1,3 +1,4 @@
+import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import boundaries from 'eslint-plugin-boundaries';
 
@@ -15,34 +16,46 @@ const noComments = {
   },
 };
 
-export default tseslint.config(
+export default defineConfig(
   { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'drizzle/**'] },
   ...tseslint.configs.strictTypeChecked,
   {
     languageOptions: {
-      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+      parserOptions: {
+        projectService: { allowDefaultProject: ['*.config.ts'], defaultProject: 'tsconfig.json' },
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
     plugins: {
       local: { rules: { 'no-comments': noComments } },
       boundaries,
     },
     settings: {
+      'import/resolver': { node: { extensions: ['.ts', '.js', '.mjs'] } },
       'boundaries/elements': [
         { type: 'core', pattern: 'src/core/**' },
         { type: 'feature', pattern: 'src/features/*', capture: ['feature'] },
-        { type: 'app', pattern: 'src/*.ts', mode: 'file' },
+        { type: 'app', pattern: 'src' },
       ],
     },
     rules: {
       'local/no-comments': 'error',
-      'boundaries/element-types': [
+      'boundaries/dependencies': [
         'error',
         {
           default: 'disallow',
-          rules: [
-            { from: 'core', allow: ['core'] },
-            { from: 'feature', allow: ['core', ['feature', { feature: '{{from.feature}}' }]] },
-            { from: 'app', allow: ['core', 'feature'] },
+          policies: [
+            { from: { element: { type: 'core' } }, allow: { to: { element: { type: 'core' } } } },
+            {
+              from: { element: { type: 'feature' } },
+              allow: {
+                to: [
+                  { element: { type: 'core' } },
+                  { element: { type: 'feature', captured: { feature: '{{ from.element.captured.feature }}' } } },
+                ],
+              },
+            },
+            { from: { element: { type: 'app' } }, allow: { to: { element: { types: ['core', 'feature'] } } } },
           ],
         },
       ],
@@ -81,4 +94,5 @@ export default tseslint.config(
       ],
     },
   },
+  { files: ['**/*.mjs'], extends: [tseslint.configs.disableTypeChecked] },
 );

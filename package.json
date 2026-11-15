@@ -1,0 +1,49 @@
+{
+  "name": "always-on-agent",
+  "version": "0.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "nest build -b swc",
+    "start": "node --env-file-if-exists=.env dist/main.js",
+    "start:dev": "nest start --watch -b swc --env-file .env",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate"
+  },
+  "dependencies": {
+    "@nestjs/bullmq": "12.0.2",
+    "@nestjs/common": "12.5.0",
+    "@nestjs/core": "12.5.0",
+    "@nestjs/platform-fastify": "12.5.0",
+    "@openai/agents": "0.22.0",
+    "bullmq": "6.7.6",
+    "discord.js": "14.28.1",
+    "drizzle-orm": "0.45.4",
+    "ioredis": "6.0.0",
+    "pg": "8.23.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "uuid": "14.0.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "12.0.13",
+    "@swc/cli": "0.8.2",
+    "@swc/core": "1.16.22",
+    "@types/node": "26.6.6",
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11",
+    "eslint": "10.15.0",
+    "eslint-plugin-boundaries": "7.4.4",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.2",
+    "unplugin-swc": "2.0.0",
+    "vitest": "5.1.0"
+  }
+}

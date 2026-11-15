@@ -45,7 +45,8 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
   - Só existe `.env.example` lá, e a leitura foi negada pela permissão.
   - Pendente: o usuário colocar a chave no `.env` local.
 - [x] Remote: https://github.com/athospugliese/always-on-agent (privado), branch `main`.
-- [ ] Confirmar a sintaxe `{{from.feature}}` do eslint-plugin-boundaries na versão instalada.
+- [x] eslint-plugin-boundaries 7.4: regra `boundaries/dependencies` com `policies`; feature só importa a própria via `captured: { feature: '{{ from.element.captured.feature }}' }`. Precisa de `import/resolver` com `.ts`.
+- TypeScript 6.0.x: typescript-eslint 8.72 não suporta TS 7. `tsx` descartado (esbuild não emite decorator metadata); dev usa `nest start -b swc`.
 - [ ] Deploy futuro: Railway ou outro (ambiente local já decidido).
 
 ## Roadmap de fatias
