@@ -66,7 +66,7 @@ export const toMessageEvent = (
   });
 };
 
-const PERMANENT_DISCORD_CODES: ReadonlySet<number> = new Set([10003, 10013, 50001, 50007, 50013]);
+const PERMANENT_DISCORD_CODES: ReadonlySet<number> = new Set([10003, 10013, 50001, 50007, 50013, 50035]);
 
 export const isPermanentDiscordError = (code: number | string | undefined): boolean =>
   typeof code === 'number' && PERMANENT_DISCORD_CODES.has(code);

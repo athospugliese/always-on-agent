@@ -5,6 +5,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+### Fixed
+- Erro `50035 Invalid Form Body` do Discord é tratado como permanente: a mensagem falha sem retry.
+
 ## [0.1.0] - 2026-11-15
 
 ### Added
