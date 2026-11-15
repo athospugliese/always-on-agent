@@ -36,6 +36,7 @@ export class SweepService {
       const released = await this.locks.withUserLock(userId, () => this.inbox.releaseOrphaned(this.db, userId));
       if (released.ok && released.value > 0) {
         this.logger.warn(`sweep released orphaned events user=${userId} count=${String(released.value)}`);
+        await this.trigger.triggerRun(userId);
       }
     }
   }

@@ -31,3 +31,6 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - ESLint migrado para `defineConfig` e para a regra `boundaries/dependencies` do eslint-plugin-boundaries v7 (captura `{{ from.element.captured.feature }}`).
 - TypeScript fixado em 6.0.x, a maior versão suportada pelo typescript-eslint.
 - Memória do projeto registra o remote do GitHub e o mapeamento do usuário do Discord.
+
+### Fixed
+- Recuperação após crash do worker: o sweep redispara a run logo após liberar eventos órfãos, e o BullMQ detecta o job travado em cerca de 10 s, não 30 s.

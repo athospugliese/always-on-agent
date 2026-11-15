@@ -4,7 +4,7 @@ import { RUN_JOB, RUNS_QUEUE, SWEEP_JOB, type RunJobData } from '../trigger/trig
 import { RunService } from './run.service';
 import { SweepService } from './sweep.service';
 
-@Processor(RUNS_QUEUE)
+@Processor(RUNS_QUEUE, { lockDuration: 10_000, stalledInterval: 5_000 })
 export class RunProcessor extends WorkerHost {
   constructor(
     private readonly runs: RunService,
