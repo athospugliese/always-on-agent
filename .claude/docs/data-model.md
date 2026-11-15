@@ -1,0 +1,117 @@
+# Modelo de dados
+
+Fonte da verdade do schema. O código (Drizzle, em `src/core/db/schema.ts`) deve bater com este documento.
+Mudou aqui → gerar migration (`npx drizzle-kit generate`). Mudou no código → atualizar aqui.
+
+Convenções:
+- `id uuid` (gerado pelo shell, nunca no core);
+- `timestamptz` em UTC;
+- `jsonb` para payloads;
+- `status` como `text` + `CHECK`.
+
+## events (inbox)
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| user_id | uuid | dono da inbox |
+| source | text | `telegram`, `timer`, `approval`, ... |
+| source_id | text | ID da origem; dedupe |
+| kind | text | tipo do evento (`message.received`, `timer.due`, `approval.decided`) |
+| payload | jsonb | |
+| status | text | `pending` → `processing` → `done` / `failed` |
+| attempts | int default 0 | |
+| run_id | uuid null | run que consumiu o evento |
+| created_at | timestamptz | |
+| processed_at | timestamptz null | |
+
+- `UNIQUE (source, source_id)`.
+- `INDEX (user_id, status, created_at)`.
+- Ao claim, `pending` vira `processing` em lote, sob `pg_advisory_xact_lock(hashtext(user_id))`.
+- `processing` antigo (crash) volta para `pending` via sweep.
+
+## timers
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| user_id | uuid | |
+| kind | text | `followup` / `schedule` |
+| due_at | timestamptz | próximo disparo |
+| rrule | text null | recorrência (só `schedule`) |
+| timezone | text null | |
+| payload | jsonb | |
+| status | text | `active` → `done` / `cancelled` |
+| created_at | timestamptz | |
+
+- `INDEX (status, due_at)`.
+- No disparo, insere em `events` com `source='timer'` e `source_id = timer.id || ':' || due_at`, o que torna o disparo idempotente.
+- Depois: follow-up vira `done`; schedule tem o `due_at` avançado.
+
+## sessions
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| user_id | uuid | |
+| status | text | `active` / `awaiting_approval` / `closed` |
+| pending_state | text null | `RunState.toString()` quando aguarda aprovação |
+| pending_version | int default 0 | consumo atômico da aprovação |
+| created_at / updated_at | timestamptz | |
+
+- Uma sessão `active` ou `awaiting_approval` por usuário: `UNIQUE (user_id) WHERE status <> 'closed'`.
+
+## session_items
+
+| coluna | tipo | nota |
+|---|---|---|
+| session_id | uuid FK | |
+| seq | bigint | ordem |
+| item | jsonb | `AgentInputItem` |
+| created_at | timestamptz | |
+
+- `PK (session_id, seq)`. Implementação da `Session` do Agents SDK.
+
+## memory
+
+| coluna | tipo | nota |
+|---|---|---|
+| user_id | uuid | |
+| path | text | ex.: `instructions.md`, `notes/index.md`, `notes/<topic>.md`, `tasks/<id>.md`, `sent/recent.md` |
+| content | text | |
+| updated_at | timestamptz | |
+
+- `PK (user_id, path)`.
+- Carregados no início de toda run: `instructions.md` + `notes/index.md`.
+
+## outbox
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| user_id | uuid | |
+| channel | text | |
+| kind | text | `message` / `approval_request` |
+| body | jsonb | |
+| status | text | `pending` → `sent` / `failed` |
+| attempts | int default 0 | |
+| run_id | uuid | |
+| created_at / sent_at | timestamptz | |
+
+- `INDEX (status, created_at)`.
+- O dispatcher envia e marca. Uma linha por envio; nunca reenviar `sent`.
+
+## approvals
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| session_id | uuid FK | |
+| tool_name | text | |
+| arguments | jsonb | |
+| status | text | `pending` → `approved` / `rejected` / `expired` |
+| decided_by | text null | |
+| decided_at | timestamptz null | |
+
+- A decisão é consumida via `UPDATE ... WHERE id=$1 AND status='pending' RETURNING`.
+- Se 0 linhas forem afetadas, a decisão é ignorada (replay).

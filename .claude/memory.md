@@ -1,0 +1,65 @@
+# Memória do projeto
+
+Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
+
+## Decisões (2026-11-15)
+
+- Arquitetura segue o artigo "Building always-on agents" (ver `CLAUDE.md`).
+- Backend: NestJS + TypeScript.
+- Fila: BullMQ só como gatilho. Postgres é a fonte da verdade da inbox, dos timers, das sessões, da memória e da outbox.
+- LLM: OpenAI, via OpenAI Agents SDK (`@openai/agents`).
+  - Descartados: Agno (Python, não roda no Nest) e Vercel AI SDK.
+  - Motivo da escolha: human-in-the-loop nativo (`needsApproval` + RunState serializável), que se encaixa no deferred tool call do artigo.
+- Código: vertical slices em `src/features/*` + núcleo compartilhado em `src/core/*`.
+- Entrega: fatias ponta a ponta.
+- HTTP: Fastify como adapter do Nest (decidido em 2026-11-15, mesmo com ganho de performance pequeno na PoC).
+- Código sem comentários (preferência do usuário).
+- Drizzle (ORM), Vitest (testes), Node 26 (já instalado localmente).
+- Commits e PRs sem coautoria do Claude (preferência do usuário).
+- Tudo commitado por etapa verificada, numa branch por fatia; todo commit atualiza o `CHANGELOG.md` (Keep a Changelog).
+- Regras aplicadas por ESLint + hooks (lint por arquivo, tsc no Stop).
+- Estilo funcional: functional core, imperative shell; `Result` próprio; dados imutáveis; sem `fp-ts`/`Effect`.
+- Ambiente local: `docker-compose.yml` só com Postgres 17 + Redis 7.4 (AOF ligado, `noeviction`).
+  O NestJS roda no host (`npm run start:dev`) para ter hot reload e debug.
+  Containerizar a app só depois da fatia 1, se for para o Railway ou precisar de mais réplicas.
+
+## Em aberto
+
+- [x] Caso de uso: **digest diário**. Um schedule lê as fontes e manda o resumo; o usuário ajusta preferências por mensagem.
+  - Fontes ainda a definir.
+- [x] Canal: **Discord**, usando o bot que o usuário já tem.
+  - Entrada pelo Gateway (discord.js).
+  - Aprovações por botões.
+- [x] Modelos em dois níveis via env (conferidos na doc da OpenAI em 2026-11-15):
+  - `OPENAI_MODEL_FAST=gpt-6-luna` ($0.10/$0.50 por MTok);
+  - `OPENAI_MODEL_STRONG=gpt-6.1-sol` ($2/$10 por MTok);
+  - `gpt-6-astra` ($10/$50 por MTok) só se a qualidade exigir.
+- [x] Fontes do digest: **Discord** (canais escolhidos, últimas 24h) + **Hacker News**.
+  - Fontes futuras: GitHub, Google Calendar, cotações.
+- [x] Canal do Discord a resumir: guild `753750142980456559`, canal `1571275417292374108`.
+  - No `.env`: `DISCORD_GUILD_ID` e `DISCORD_DIGEST_CHANNEL_IDS`, separados por vírgula.
+  - Seed inicial. Depois, a lista de canais vai para a memória do usuário, editável por mensagem.
+- [ ] `DISCORD_BOT_TOKEN` no `.env`. Habilitar o intent `MessageContent` no Developer Portal.
+- [ ] Chave OpenAI: o usuário quer reaproveitar a do projeto `iron-web`.
+  - Só existe `.env.example` lá, e a leitura foi negada pela permissão.
+  - Pendente: o usuário colocar a chave no `.env` local.
+- [ ] Remote no GitHub (o repo local já existe, sem commits).
+- [ ] Confirmar a sintaxe `{{from.feature}}` do eslint-plugin-boundaries na versão instalada.
+- [ ] Deploy futuro: Railway ou outro (ambiente local já decidido).
+
+## Roadmap de fatias
+
+1. [ ] Inbox + worker + agente respondendo mensagem via `send` (ciclo básico).
+2. [ ] Memória: instruções e notas carregadas no início da run.
+3. [ ] Timers: follow-up e schedule.
+4. [ ] Deferred approval: pausar, aprovar pelo canal, retomar.
+5. [ ] Robustez: matar o worker no meio da run → retry sem duplicar.
+
+## Critério de sucesso
+
+Sobreviver a restart sem perder eventos, retomar tarefa entre sessões, respeitar uma preferência aprendida
+e esperar aprovação antes de uma ação de escrita.
+
+## Log
+
+- 2026-11-15: projeto criado; só documentação, sem código ainda.
