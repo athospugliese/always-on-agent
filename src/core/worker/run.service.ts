@@ -7,6 +7,8 @@ import type { AppConfig } from '../config/config.core';
 import { DB, type Database } from '../db/db.module';
 import { buildRunInput, type BuildRunInputError, type DescribeEvent } from '../inbox/inbox.core';
 import { InboxRepository } from '../inbox/inbox.repository';
+import { buildMemoryPreamble, STARTUP_PATHS } from '../memory/memory.core';
+import { MemoryRepository } from '../memory/memory.repository';
 import type { InboxEvent } from '../inbox/inbox.types';
 import { OutboxRepository } from '../outbox/outbox.repository';
 import { EventRouter } from '../registry/event.router';
@@ -43,6 +45,7 @@ export class RunService {
     private readonly inbox: InboxRepository,
     private readonly sessions: SessionRepository,
     private readonly outbox: OutboxRepository,
+    private readonly memory: MemoryRepository,
     private readonly router: EventRouter,
     private readonly agent: AgentService,
     private readonly locks: UserLockService,
@@ -80,9 +83,10 @@ export class RunService {
       return 'failed';
     }
     const session = new PostgresSession(await this.sessions.openFor(userId), this.sessions);
-    const context = new AgentRunContext(userId, runId, input.value.replyTo);
+    const context = new AgentRunContext(userId, runId, input.value.replyTo, this.memory);
     try {
-      const outcome: RunOutcome = await this.agent.execute(input.value.text, session, context);
+      const preamble = buildMemoryPreamble(await this.memory.load(userId, STARTUP_PATHS));
+      const outcome: RunOutcome = await this.agent.execute(`${preamble}\n\n${input.value.text}`, session, context);
       return await this.apply(userId, runId, claimed, session, outcome);
     } catch (error: unknown) {
       await this.inbox.release(eventIds);
@@ -110,10 +114,11 @@ export class RunService {
         await this.db.transaction(async (tx) => {
           await session.commit(tx);
           await this.outbox.insertDrafts(tx, userId, runId, plan.drafts);
+          await this.memory.upsert(tx, userId, plan.memoryWrites);
           await this.inbox.markDone(tx, eventIds);
         });
         this.logger.log(
-          `run done run=${runId} user=${userId} outbox=${String(plan.drafts.length)}${plan.note ? ` note=${plan.note}` : ''}`,
+          `run done run=${runId} user=${userId} outbox=${String(plan.drafts.length)} memory=${String(plan.memoryWrites.length)}${plan.note ? ` note=${plan.note}` : ''}`,
         );
         if (plan.drafts.length > 0) {
           await this.trigger.triggerDispatch();

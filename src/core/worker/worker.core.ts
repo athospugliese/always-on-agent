@@ -1,3 +1,4 @@
+import { latestWrites, type MemoryWrite } from '../memory/memory.core';
 import type { OutboxDraft } from '../outbox/outbox.core';
 
 export type RunFailureKind =
@@ -10,11 +11,16 @@ export type RunFailureKind =
   | 'unexpected';
 
 export type RunOutcome =
-  | Readonly<{ kind: 'completed'; drafts: ReadonlyArray<OutboxDraft> }>
+  | Readonly<{ kind: 'completed'; drafts: ReadonlyArray<OutboxDraft>; memoryWrites: ReadonlyArray<MemoryWrite> }>
   | Readonly<{ kind: 'failed'; failure: RunFailureKind; reason: string }>;
 
 export type RunPlan =
-  | Readonly<{ kind: 'commit'; drafts: ReadonlyArray<OutboxDraft>; note: string | null }>
+  | Readonly<{
+      kind: 'commit';
+      drafts: ReadonlyArray<OutboxDraft>;
+      memoryWrites: ReadonlyArray<MemoryWrite>;
+      note: string | null;
+    }>
   | Readonly<{ kind: 'retry'; reason: string }>
   | Readonly<{ kind: 'fail'; reason: string }>;
 
@@ -36,10 +42,10 @@ const retryable = (failure: RunFailureKind, attempts: number, maxAttempts: numbe
 export const planRunOutcome = (outcome: RunOutcome, attempts: number, maxAttempts: number): RunPlan => {
   switch (outcome.kind) {
     case 'completed':
-      return { kind: 'commit', drafts: outcome.drafts, note: null };
+      return { kind: 'commit', drafts: outcome.drafts, memoryWrites: latestWrites(outcome.memoryWrites), note: null };
     case 'failed':
       if (outcome.failure === 'modelRefusal' || outcome.failure === 'guardrail') {
-        return { kind: 'commit', drafts: [], note: `${outcome.failure}: ${outcome.reason}` };
+        return { kind: 'commit', drafts: [], memoryWrites: [], note: `${outcome.failure}: ${outcome.reason}` };
       }
       return retryable(outcome.failure, attempts, maxAttempts)
         ? { kind: 'retry', reason: `${outcome.failure}: ${outcome.reason}` }

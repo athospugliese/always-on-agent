@@ -5,9 +5,14 @@ const draft = { channel: 'discord', kind: 'message' as const, body: { address: '
 
 describe('planRunOutcome', () => {
   it('commits drafts of a completed run', () => {
-    expect(planRunOutcome({ kind: 'completed', drafts: [draft] }, 1, 3)).toEqual({
+    const writes = [
+      { path: 'notes/a.md', content: '1' },
+      { path: 'notes/a.md', content: '2' },
+    ];
+    expect(planRunOutcome({ kind: 'completed', drafts: [draft], memoryWrites: writes }, 1, 3)).toEqual({
       kind: 'commit',
       drafts: [draft],
+      memoryWrites: [{ path: 'notes/a.md', content: '2' }],
       note: null,
     });
   });
@@ -28,6 +33,7 @@ describe('planRunOutcome', () => {
     expect(planRunOutcome({ kind: 'failed', failure: 'modelRefusal', reason: 'no' }, 1, 3)).toEqual({
       kind: 'commit',
       drafts: [],
+      memoryWrites: [],
       note: 'modelRefusal: no',
     });
     expect(planRunOutcome({ kind: 'failed', failure: 'maxTurns', reason: '10' }, 1, 3).kind).toBe('fail');

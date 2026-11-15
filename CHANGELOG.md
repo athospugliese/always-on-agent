@@ -5,6 +5,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+### Added
+- Memória por usuário: `instructions.md` e `notes/index.md` entram no início de toda run, depois das instruções estáveis e antes dos eventos.
+- Slice `memory`: tools `memory_read`, `memory_list` e `memory_write`. A escrita só vale para `instructions.md` e `notes/<nome>.md`.
+- As escritas de memória entram na mesma transação da run (sessão, outbox e eventos).
+
 ### Fixed
 - Erro `50035 Invalid Form Body` do Discord é tratado como permanente: a mensagem falha sem retry.
 

@@ -30,7 +30,7 @@ export class AgentService {
     });
     try {
       await run(agent, input, { context, session, maxTurns: this.config.agentMaxTurns });
-      return { kind: 'completed', drafts: context.queuedDrafts() };
+      return { kind: 'completed', drafts: context.queuedDrafts(), memoryWrites: context.stagedMemory() };
     } catch (error: unknown) {
       return { kind: 'failed', failure: classifyRunError(error), reason: errorReason(error) };
     }

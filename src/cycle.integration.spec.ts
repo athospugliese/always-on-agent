@@ -8,9 +8,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGENT_MODEL } from './core/agent/agent.service';
 import { CoreModule } from './core/core.module';
 import { DB, type Database } from './core/db/db.module';
-import { events, outbox, sessionItems, sessions } from './core/db/schema';
+import { events, memory, outbox, sessionItems, sessions } from './core/db/schema';
 import { InboxService } from './core/inbox/inbox.service';
 import { ChatModule } from './features/chat/chat.module';
+import { MemoryModule } from './features/memory/memory.module';
 
 const replyTurn = (text: string) => [
   [functionCall('send', { text }, { callId: `call-${randomUUID()}` })],
@@ -48,7 +49,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
   beforeAll(async () => {
     process.env.RUN_TRIGGER_DELAY_MS = '500';
-    const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule] })
+    const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, MemoryModule] })
       .overrideProvider(AGENT_MODEL)
       .useValue(model)
       .compile();
@@ -65,6 +66,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       await db.delete(sessions).where(inArray(sessions.id, sessionIds));
     }
     await db.delete(outbox).where(inArray(outbox.userId, userIds));
+    await db.delete(memory).where(inArray(memory.userId, userIds));
     await db.delete(events).where(inArray(events.userId, userIds));
     await app.close();
   });
@@ -105,5 +107,23 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(await outboxOf(userId)).toHaveLength(1);
     const lastInput = JSON.stringify(model.lastCall?.request.input);
     expect(lastInput).toContain('respondo as três');
+  });
+
+  it('persists a learned preference and loads it in the next run', async () => {
+    const userId = randomUUID();
+    userIds.push(userId);
+    model.enqueue(
+      [functionCall('memory_write', { path: 'instructions.md', content: 'Responder sempre em inglês.' }, { callId: `call-${randomUUID()}` })],
+      ...replyTurn('ok, anotado'),
+    );
+    await inbox.enqueue(message(userId, `pref-${userId}`, 'sempre responda em inglês'));
+    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
+    const stored = await db.select().from(memory).where(eq(memory.userId, userId));
+    expect(stored).toEqual([expect.objectContaining({ path: 'instructions.md', content: 'Responder sempre em inglês.' })]);
+
+    model.enqueue(...replyTurn('hello'));
+    await inbox.enqueue(message(userId, `next-${userId}`, 'oi'));
+    await waitFor(async () => (await outboxOf(userId)).length === 2);
+    expect(JSON.stringify(model.lastCall?.request.input)).toContain('Responder sempre em inglês.');
   });
 });

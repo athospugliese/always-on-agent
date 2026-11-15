@@ -1,0 +1,62 @@
+import { err, ok, type Result } from '../shared/result';
+
+export const INSTRUCTIONS_PATH = 'instructions.md';
+export const NOTES_INDEX_PATH = 'notes/index.md';
+export const STARTUP_PATHS: ReadonlyArray<string> = [INSTRUCTIONS_PATH, NOTES_INDEX_PATH];
+export const MAX_MEMORY_CONTENT = 20_000;
+
+const READABLE_PATH = /^(?:[a-z0-9][a-z0-9_-]*\/)*[a-z0-9][a-z0-9._-]*\.md$/;
+const WRITABLE_NOTE = /^notes\/[a-z0-9][a-z0-9._-]*\.md$/;
+
+export type MemoryWrite = Readonly<{ path: string; content: string }>;
+
+export type MemoryError =
+  | Readonly<{ kind: 'invalidPath'; path: string }>
+  | Readonly<{ kind: 'readOnlyPath'; path: string }>
+  | Readonly<{ kind: 'tooLarge'; length: number; maxLength: number }>;
+
+export const validateReadPath = (path: string): Result<string, MemoryError> =>
+  READABLE_PATH.test(path) && !path.includes('..') ? ok(path) : err({ kind: 'invalidPath', path });
+
+export const planMemoryWrite = (path: string, content: string): Result<MemoryWrite, MemoryError> => {
+  const readable = validateReadPath(path);
+  if (!readable.ok) {
+    return readable;
+  }
+  if (path !== INSTRUCTIONS_PATH && !WRITABLE_NOTE.test(path)) {
+    return err({ kind: 'readOnlyPath', path });
+  }
+  if (content.length > MAX_MEMORY_CONTENT) {
+    return err({ kind: 'tooLarge', length: content.length, maxLength: MAX_MEMORY_CONTENT });
+  }
+  return ok({ path, content });
+};
+
+export const describeMemoryError = (error: MemoryError): string => {
+  switch (error.kind) {
+    case 'invalidPath':
+      return `Path inválido: ${error.path}. Use minúsculas, sem "..", terminando em .md.`;
+    case 'readOnlyPath':
+      return `Sem permissão de escrita em ${error.path}. Só instructions.md e notes/<nome>.md podem ser gravados.`;
+    case 'tooLarge':
+      return `Conteúdo com ${String(error.length)} caracteres; o limite é ${String(error.maxLength)}. Resuma.`;
+  }
+};
+
+export const mergeStaged = (
+  persisted: ReadonlyMap<string, string>,
+  staged: ReadonlyArray<MemoryWrite>,
+): ReadonlyMap<string, string> => new Map([...persisted, ...staged.map((write) => [write.path, write.content] as const)]);
+
+export const latestWrites = (writes: ReadonlyArray<MemoryWrite>): ReadonlyArray<MemoryWrite> => [
+  ...new Map(writes.map((write) => [write.path, write])).values(),
+];
+
+export const buildMemoryPreamble = (files: ReadonlyMap<string, string>): string =>
+  [
+    'Memória carregada no início da run:',
+    ...STARTUP_PATHS.map((path) => {
+      const content = files.get(path)?.trim();
+      return `### ${path}\n${content === undefined || content === '' ? '(vazio)' : content}`;
+    }),
+  ].join('\n\n');

@@ -6,6 +6,7 @@ import type { AppConfig } from './config/config.core';
 import { DbModule } from './db/db.module';
 import { InboxRepository } from './inbox/inbox.repository';
 import { InboxService } from './inbox/inbox.service';
+import { MemoryRepository } from './memory/memory.repository';
 import { DispatcherProcessor } from './outbox/dispatcher.processor';
 import { DispatcherService } from './outbox/dispatcher.service';
 import { OutboxRepository } from './outbox/outbox.repository';
@@ -43,6 +44,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
     TriggerService,
     SessionRepository,
     OutboxRepository,
+    MemoryRepository,
     DispatcherService,
     DispatcherProcessor,
     UserLockService,
