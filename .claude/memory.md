@@ -39,11 +39,12 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - [x] Canal do Discord a resumir: guild `753750142980456559`, canal `1571275417292374108`.
   - No `.env`: `DISCORD_GUILD_ID` e `DISCORD_DIGEST_CHANNEL_IDS`, separados por vírgula.
   - Seed inicial. Depois, a lista de canais vai para a memória do usuário, editável por mensagem.
-- [ ] `DISCORD_BOT_TOKEN` no `.env`. Habilitar o intent `MessageContent` no Developer Portal.
+- [x] Usuário do Discord: `user_id = uuidv5(discordUserId)`. Só mensagens de `DISCORD_OWNER_ID=1072187000846811216` viram evento (DM ou menção ao bot). A resposta vai para o mesmo canal.
+- [ ] `DISCORD_BOT_TOKEN` no `.env` (o token antigo vazou no chat em 2026-11-15: gerar um novo). Habilitar o intent `MessageContent` no Developer Portal.
 - [ ] Chave OpenAI: o usuário quer reaproveitar a do projeto `iron-web`.
   - Só existe `.env.example` lá, e a leitura foi negada pela permissão.
   - Pendente: o usuário colocar a chave no `.env` local.
-- [ ] Remote no GitHub (o repo local já existe, sem commits).
+- [x] Remote: https://github.com/athospugliese/always-on-agent (privado), branch `main`.
 - [ ] Confirmar a sintaxe `{{from.feature}}` do eslint-plugin-boundaries na versão instalada.
 - [ ] Deploy futuro: Railway ou outro (ambiente local já decidido).
 
