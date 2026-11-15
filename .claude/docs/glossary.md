@@ -6,7 +6,7 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 |---|---|---|
 | **event** | Algo que aconteceu e precisa de atenção; linha em `events` | message, job, task |
 | **inbox** | Conjunto de events `pending` de um usuário | queue |
-| **trigger** | Job BullMQ `run:<userId>` que só acorda o worker | event, task |
+| **trigger** | Job BullMQ `run-<userId>` que só acorda o worker | event, task |
 | **run** | Uma execução do agente que consome um lote de events | job, execution, turn |
 | **turn** | Uma chamada ao modelo dentro de uma run (`maxTurns`) | step, run |
 | **session** | Transcript persistido (`session_items`) entre runs | conversation, thread, context |

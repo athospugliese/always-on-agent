@@ -1,0 +1,77 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import { eq, sql } from 'drizzle-orm';
+import { DB, type Database, type Executor } from '../db/db.module';
+import { outbox } from '../db/schema';
+import type { OutboxDraft } from './outbox.core';
+
+export type OutboxMessage = Readonly<{
+  id: string;
+  channel: string;
+  address: string;
+  text: string;
+  attempts: number;
+}>;
+
+type ClaimedRow = Readonly<{ id: string; channel: string; body: unknown; attempts: number; created_at: string }>;
+
+const toMessage = (row: ClaimedRow): OutboxMessage => {
+  const body = row.body as { address: string; text: string };
+  return { id: row.id, channel: row.channel, address: body.address, text: body.text, attempts: row.attempts };
+};
+
+@Injectable()
+export class OutboxRepository {
+  constructor(@Inject(DB) private readonly db: Database) {}
+
+  async insertDrafts(
+    executor: Executor,
+    userId: string,
+    runId: string,
+    drafts: ReadonlyArray<OutboxDraft>,
+  ): Promise<void> {
+    if (drafts.length === 0) {
+      return;
+    }
+    await executor.insert(outbox).values(
+      drafts.map((draft) => ({
+        id: randomUUID(),
+        userId,
+        runId,
+        channel: draft.channel,
+        kind: draft.kind,
+        body: draft.body,
+      })),
+    );
+  }
+
+  async claimPending(channels: ReadonlyArray<string>, limit: number): Promise<ReadonlyArray<OutboxMessage>> {
+    if (channels.length === 0) {
+      return [];
+    }
+    const result = await this.db.execute<ClaimedRow>(sql`
+      update outbox set attempts = attempts + 1
+      where id in (
+        select id from outbox
+        where status = 'pending' and channel in (${sql.join(
+          channels.map((channel) => sql`${channel}`),
+          sql`, `,
+        )})
+        order by created_at
+        limit ${limit}
+        for update skip locked
+      )
+      returning id, channel, body, attempts, created_at`);
+    return [...result.rows]
+      .sort((left, right) => new Date(left.created_at).getTime() - new Date(right.created_at).getTime())
+      .map(toMessage);
+  }
+
+  async markSent(id: string): Promise<void> {
+    await this.db.update(outbox).set({ status: 'sent', sentAt: sql`now()` }).where(eq(outbox.id, id));
+  }
+
+  async markFailed(id: string): Promise<void> {
+    await this.db.update(outbox).set({ status: 'failed' }).where(eq(outbox.id, id));
+  }
+}

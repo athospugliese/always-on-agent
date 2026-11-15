@@ -15,8 +15,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Scaffold do projeto: NestJS 12 com Fastify, build e watch via SWC, Vitest com `unplugin-swc` e config do Drizzle.
 - `.env.example` com as variáveis da fatia 1.
 - Schema do Drizzle (`events`, `timers`, `sessions`, `session_items`, `memory`, `outbox`, `approvals`) e migration inicial.
+- Core do agente: `Result`, inbox com dedupe e claim em lote, trigger BullMQ (`run-<userId>`), worker com advisory lock por usuário, `PostgresSession`, agente do Agents SDK, outbox e dispatcher.
+- Run atômica: sessão, outbox e status dos eventos gravados numa única transação no fim da run.
+- Sweep periódico: devolve eventos `processing` órfãos para `pending` e redispara usuários com eventos antigos.
+- Registries do core (`ToolRegistry`, `EventRouter`, `ChannelRegistry`) para as slices registrarem tools, tipos de evento e canais.
 
 ### Changed
+- jobId do trigger passa a ser `run-<userId>`, porque o BullMQ proíbe `:` em jobId.
 - Data model e glossário citam o Discord como canal, no lugar do Telegram.
 - ESLint migrado para `defineConfig` e para a regra `boundaries/dependencies` do eslint-plugin-boundaries v7 (captura `{{ from.element.captured.feature }}`).
 - TypeScript fixado em 6.0.x, a maior versão suportada pelo typescript-eslint.

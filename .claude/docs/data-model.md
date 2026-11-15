@@ -27,8 +27,9 @@ Convenções:
 
 - `UNIQUE (source, source_id)`.
 - `INDEX (user_id, status, created_at)`.
-- Ao claim, `pending` vira `processing` em lote, sob `pg_advisory_xact_lock(hashtext(user_id))`.
-- `processing` antigo (crash) volta para `pending` via sweep.
+- Ao claim, `pending` vira `processing` em lote. O worker segura `pg_try_advisory_lock(hashtext(user_id))` (nível de sessão) durante toda a run.
+- `processing` órfão (crash) volta para `pending` via sweep, que só age se conseguir o lock do usuário (nenhuma run ativa).
+- A run é atômica: itens da sessão, linhas da outbox e `done` dos eventos são gravados numa única transação no fim da run.
 
 ## timers
 
