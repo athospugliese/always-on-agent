@@ -19,6 +19,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Run atômica: sessão, outbox e status dos eventos gravados numa única transação no fim da run.
 - Sweep periódico: devolve eventos `processing` órfãos para `pending` e redispara usuários com eventos antigos.
 - Registries do core (`ToolRegistry`, `EventRouter`, `ChannelRegistry`) para as slices registrarem tools, tipos de evento e canais.
+- Slice `discord`: listener do Gateway (DMs e menções ao bot, só do `DISCORD_OWNER_ID`) que grava `message.received` na inbox, e entrega da outbox no mesmo canal.
+- Slice `chat`: handler de `message.received` e tool `send`, que valida a mensagem e a coloca na outbox.
+- Janela de lote: o trigger da run espera `RUN_TRIGGER_DELAY_MS` (1 s) para juntar mensagens em rajada.
+- Script `npm run inject` para gravar um evento direto na inbox sem o Discord.
+- Teste de integração do ciclo com `ScriptedModel` (`npm run test:integration`): resposta, dedupe e lote.
 
 ### Changed
 - jobId do trigger passa a ser `run-<userId>`, porque o BullMQ proíbe `:` em jobId.

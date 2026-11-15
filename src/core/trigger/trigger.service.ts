@@ -1,6 +1,8 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { Queue } from 'bullmq';
+import { APP_CONFIG } from '../config/config.module';
+import type { AppConfig } from '../config/config.core';
 
 export const RUNS_QUEUE = 'runs';
 export const OUTBOX_QUEUE = 'outbox';
@@ -19,11 +21,16 @@ export class TriggerService {
   constructor(
     @InjectQueue(RUNS_QUEUE) private readonly runs: Queue,
     @InjectQueue(OUTBOX_QUEUE) private readonly outbox: Queue,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   async triggerRun(userId: string): Promise<void> {
     const data: RunJobData = { userId };
-    await this.runs.add(RUN_JOB, data, { jobId: runJobId(userId), ...ephemeral });
+    await this.runs.add(RUN_JOB, data, {
+      jobId: runJobId(userId),
+      delay: this.config.runTriggerDelayMs,
+      ...ephemeral,
+    });
   }
 
   async triggerDispatch(): Promise<void> {
