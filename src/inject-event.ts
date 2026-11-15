@@ -9,7 +9,7 @@ import { DbModule } from './core/db/db.module';
 import { InboxRepository } from './core/inbox/inbox.repository';
 import { InboxService } from './core/inbox/inbox.service';
 import { MESSAGE_RECEIVED } from './core/inbox/inbox.types';
-import { OUTBOX_QUEUE, RUNS_QUEUE, TriggerService } from './core/trigger/trigger.service';
+import { OUTBOX_QUEUE, RUNS_QUEUE, TIMERS_QUEUE, TriggerService } from './core/trigger/trigger.service';
 import { DISCORD_SOURCE, userIdForDiscordUser } from './features/discord/discord.core';
 
 @Module({
@@ -20,7 +20,7 @@ import { DISCORD_SOURCE, userIdForDiscordUser } from './features/discord/discord
       inject: [APP_CONFIG],
       useFactory: (config: AppConfig) => ({ connection: { url: config.redisUrl, maxRetriesPerRequest: null } }),
     }),
-    BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }),
+    BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }),
   ],
   providers: [InboxRepository, InboxService, TriggerService],
 })

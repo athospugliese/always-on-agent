@@ -1,4 +1,5 @@
 import { latestWrites, type MemoryWrite } from '../memory/memory.core';
+import type { TimerOp } from '../scheduler/scheduler.core';
 import type { OutboxDraft } from '../outbox/outbox.core';
 
 export type RunFailureKind =
@@ -11,7 +12,12 @@ export type RunFailureKind =
   | 'unexpected';
 
 export type RunOutcome =
-  | Readonly<{ kind: 'completed'; drafts: ReadonlyArray<OutboxDraft>; memoryWrites: ReadonlyArray<MemoryWrite> }>
+  | Readonly<{
+      kind: 'completed';
+      drafts: ReadonlyArray<OutboxDraft>;
+      memoryWrites: ReadonlyArray<MemoryWrite>;
+      timerOps: ReadonlyArray<TimerOp>;
+    }>
   | Readonly<{ kind: 'failed'; failure: RunFailureKind; reason: string }>;
 
 export type RunPlan =
@@ -19,6 +25,7 @@ export type RunPlan =
       kind: 'commit';
       drafts: ReadonlyArray<OutboxDraft>;
       memoryWrites: ReadonlyArray<MemoryWrite>;
+      timerOps: ReadonlyArray<TimerOp>;
       note: string | null;
     }>
   | Readonly<{ kind: 'retry'; reason: string }>
@@ -42,10 +49,11 @@ const retryable = (failure: RunFailureKind, attempts: number, maxAttempts: numbe
 export const planRunOutcome = (outcome: RunOutcome, attempts: number, maxAttempts: number): RunPlan => {
   switch (outcome.kind) {
     case 'completed':
-      return { kind: 'commit', drafts: outcome.drafts, memoryWrites: latestWrites(outcome.memoryWrites), note: null };
+      return { kind: 'commit', drafts: outcome.drafts, memoryWrites: latestWrites(outcome.memoryWrites),
+        timerOps: outcome.timerOps, note: null };
     case 'failed':
       if (outcome.failure === 'modelRefusal' || outcome.failure === 'guardrail') {
-        return { kind: 'commit', drafts: [], memoryWrites: [], note: `${outcome.failure}: ${outcome.reason}` };
+        return { kind: 'commit', drafts: [], memoryWrites: [], timerOps: [], note: `${outcome.failure}: ${outcome.reason}` };
       }
       return retryable(outcome.failure, attempts, maxAttempts)
         ? { kind: 'retry', reason: `${outcome.failure}: ${outcome.reason}` }

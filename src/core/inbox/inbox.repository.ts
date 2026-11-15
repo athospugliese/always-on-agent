@@ -21,8 +21,8 @@ const toInboxEvent = (row: EventRow): InboxEvent => ({
 export class InboxRepository {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async insert(event: NewEvent, id: string): Promise<boolean> {
-    const inserted = await this.db
+  async insert(event: NewEvent, id: string, executor: Executor = this.db): Promise<boolean> {
+    const inserted = await executor
       .insert(events)
       .values({ id, ...event })
       .onConflictDoNothing({ target: [events.source, events.sourceId] })

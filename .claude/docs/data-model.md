@@ -47,7 +47,10 @@ Convenções:
 
 - `INDEX (status, due_at)`.
 - No disparo, insere em `events` com `source='timer'` e `source_id = timer.id || ':' || due_at`, o que torna o disparo idempotente.
-- Depois: follow-up vira `done`; schedule tem o `due_at` avançado.
+- Depois: follow-up vira `done`; schedule tem o `due_at` avançado (ocorrências perdidas durante downtime são puladas).
+- `rrule`: RFC 5545 sem `DTSTART`/`TZID` (FREQ=DAILY, WEEKLY ou MONTHLY). A âncora é `created_at`, e o horário é local em `timezone`.
+- `payload`: `{ note, replyTo }`. O evento `timer.due` leva `{ timerId, timerKind, dueAt, note, replyTo }`.
+- Criação e cancelamento entram na transação da run. Um job atrasado `tick-<id>-<dueMs>` dispara na hora, e o tick periódico (15 s) cobre perdas.
 
 ## sessions
 

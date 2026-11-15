@@ -11,6 +11,7 @@ const envSchema = z.object({
   RUN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(3),
   OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
   SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(30_000),
+  DEFAULT_TIMEZONE: z.string().min(1).default('America/Sao_Paulo'),
   RUN_TRIGGER_DELAY_MS: z.coerce.number().int().nonnegative().default(1_000),
   STALE_PENDING_MS: z.coerce.number().int().positive().default(10_000),
   STALE_PROCESSING_MS: z.coerce.number().int().positive().default(300_000),
@@ -27,6 +28,7 @@ export type AppConfig = Readonly<{
   outboxMaxAttempts: number;
   sweepIntervalMs: number;
   runTriggerDelayMs: number;
+  defaultTimezone: string;
   stalePendingMs: number;
   staleProcessingMs: number;
 }>;
@@ -53,6 +55,7 @@ export const parseConfig = (env: Readonly<Record<string, string | undefined>>): 
     outboxMaxAttempts: values.OUTBOX_MAX_ATTEMPTS,
     sweepIntervalMs: values.SWEEP_INTERVAL_MS,
     runTriggerDelayMs: values.RUN_TRIGGER_DELAY_MS,
+    defaultTimezone: values.DEFAULT_TIMEZONE,
     stalePendingMs: values.STALE_PENDING_MS,
     staleProcessingMs: values.STALE_PROCESSING_MS,
   });

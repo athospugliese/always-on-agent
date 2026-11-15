@@ -8,10 +8,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGENT_MODEL } from './core/agent/agent.service';
 import { CoreModule } from './core/core.module';
 import { DB, type Database } from './core/db/db.module';
-import { events, memory, outbox, sessionItems, sessions } from './core/db/schema';
+import { events, memory, outbox, sessionItems, sessions, timers } from './core/db/schema';
 import { InboxService } from './core/inbox/inbox.service';
 import { ChatModule } from './features/chat/chat.module';
 import { MemoryModule } from './features/memory/memory.module';
+import { TimersModule } from './features/timers/timers.module';
+import { SchedulerService } from './core/scheduler/scheduler.service';
 
 const replyTurn = (text: string) => [
   [functionCall('send', { text }, { callId: `call-${randomUUID()}` })],
@@ -49,7 +51,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
   beforeAll(async () => {
     process.env.RUN_TRIGGER_DELAY_MS = '500';
-    const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, MemoryModule] })
+    const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, MemoryModule, TimersModule] })
       .overrideProvider(AGENT_MODEL)
       .useValue(model)
       .compile();
@@ -67,6 +69,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     }
     await db.delete(outbox).where(inArray(outbox.userId, userIds));
     await db.delete(memory).where(inArray(memory.userId, userIds));
+    await db.delete(timers).where(inArray(timers.userId, userIds));
     await db.delete(events).where(inArray(events.userId, userIds));
     await app.close();
   });
@@ -128,5 +131,32 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const [session] = await db.select().from(sessions).where(eq(sessions.userId, userId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? ''));
     expect(JSON.stringify(items.map((row) => row.item))).not.toContain('Memória carregada');
+  });
+
+  it('fires a follow-up once as a timer.due event that starts a new run', async () => {
+    const userId = randomUUID();
+    userIds.push(userId);
+    model.enqueue(
+      [functionCall('timer_followup', { note: 'perguntar do deploy', in_minutes: 5, at: null }, { callId: `call-${randomUUID()}` })],
+      ...replyTurn('combinado, te pergunto em 5 min'),
+    );
+    await inbox.enqueue(message(userId, `fu-${userId}`, 'me lembre do deploy em 5 min'));
+    await waitFor(async () => (await outboxOf(userId)).length === 1);
+    const [timer] = await db.select().from(timers).where(eq(timers.userId, userId));
+    expect(timer).toMatchObject({ kind: 'followup', status: 'active' });
+
+    await db.update(timers).set({ dueAt: new Date(Date.now() - 1_000) }).where(eq(timers.userId, userId));
+    model.enqueue(...replyTurn('e o deploy?'));
+    const scheduler = app.get(SchedulerService);
+    await scheduler.tick(new Date());
+    await scheduler.tick(new Date());
+    await waitFor(async () => (await outboxOf(userId)).length === 2);
+
+    const timerEvents = (await eventsOf(userId)).filter((event) => event.kind === 'timer.due');
+    expect(timerEvents).toHaveLength(1);
+    const [fired] = await db.select().from(timers).where(eq(timers.userId, userId));
+    expect(fired?.status).toBe('done');
+    const replies = (await outboxOf(userId)).map((row) => (row.body as { text: string; address: string }));
+    expect(replies).toContainEqual({ address: 'chan-test', text: 'e o deploy?' });
   });
 });

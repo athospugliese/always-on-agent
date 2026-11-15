@@ -9,6 +9,7 @@ import { buildRunInput, type BuildRunInputError, type DescribeEvent } from '../i
 import { InboxRepository } from '../inbox/inbox.repository';
 import { buildMemoryPreamble, STARTUP_PATHS } from '../memory/memory.core';
 import { MemoryRepository } from '../memory/memory.repository';
+import { TimerRepository } from '../scheduler/timer.repository';
 import type { InboxEvent } from '../inbox/inbox.types';
 import { OutboxRepository } from '../outbox/outbox.repository';
 import { EventRouter } from '../registry/event.router';
@@ -21,6 +22,9 @@ import { UserLockService } from './user-lock.service';
 import { maxAttemptsOf, planRunOutcome, type RunOutcome } from './worker.core';
 
 const RETRY_DELAY_MS = 5_000;
+
+const describeNow = (now: Date, timezone: string): string =>
+  `Agora: ${now.toISOString()} (${now.toLocaleString('pt-BR', { timeZone: timezone })} em ${timezone}).`;
 
 export type RunResult = 'idle' | 'committed' | 'retry' | 'failed';
 
@@ -46,6 +50,7 @@ export class RunService {
     private readonly sessions: SessionRepository,
     private readonly outbox: OutboxRepository,
     private readonly memory: MemoryRepository,
+    private readonly timers: TimerRepository,
     private readonly router: EventRouter,
     private readonly agent: AgentService,
     private readonly locks: UserLockService,
@@ -83,10 +88,19 @@ export class RunService {
       return 'failed';
     }
     const session = new PostgresSession(await this.sessions.openFor(userId), this.sessions);
-    const context = new AgentRunContext(userId, runId, input.value.replyTo, this.memory);
+    const now = new Date();
+    const context = new AgentRunContext(
+      { userId, runId, now, timezone: this.config.defaultTimezone, replyTo: input.value.replyTo },
+      { memory: this.memory, timers: this.timers, newId: randomUUID },
+    );
     try {
       const preamble = buildMemoryPreamble(await this.memory.load(userId, STARTUP_PATHS));
-      const outcome: RunOutcome = await this.agent.execute(preamble, input.value.text, session, context);
+      const outcome: RunOutcome = await this.agent.execute(
+        preamble,
+        `${describeNow(now, this.config.defaultTimezone)}\n${input.value.text}`,
+        session,
+        context,
+      );
       return await this.apply(userId, runId, claimed, session, outcome);
     } catch (error: unknown) {
       await this.inbox.release(eventIds);
@@ -115,13 +129,19 @@ export class RunService {
           await session.commit(tx);
           await this.outbox.insertDrafts(tx, userId, runId, plan.drafts);
           await this.memory.upsert(tx, userId, plan.memoryWrites);
+          await this.timers.applyOps(tx, userId, plan.timerOps);
           await this.inbox.markDone(tx, eventIds);
         });
         this.logger.log(
-          `run done run=${runId} user=${userId} outbox=${String(plan.drafts.length)} memory=${String(plan.memoryWrites.length)}${plan.note ? ` note=${plan.note}` : ''}`,
+          `run done run=${runId} user=${userId} outbox=${String(plan.drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)}${plan.note ? ` note=${plan.note}` : ''}`,
         );
         if (plan.drafts.length > 0) {
           await this.trigger.triggerDispatch();
+        }
+        for (const op of plan.timerOps) {
+          if (op.kind === 'create') {
+            await this.trigger.triggerTickAt(op.timer.id, op.timer.dueAt, new Date());
+          }
         }
         return 'committed';
       case 'retry':

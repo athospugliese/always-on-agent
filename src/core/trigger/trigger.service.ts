@@ -9,10 +9,14 @@ export const OUTBOX_QUEUE = 'outbox';
 export const RUN_JOB = 'run';
 export const SWEEP_JOB = 'sweep';
 export const DISPATCH_JOB = 'dispatch';
+export const TIMERS_QUEUE = 'timers';
+export const TICK_JOB = 'tick';
 
 export type RunJobData = Readonly<{ userId: string }>;
 
 export const runJobId = (userId: string): string => `run-${userId}`;
+
+const TICK_INTERVAL_MS = 15_000;
 
 const ephemeral = { removeOnComplete: true, removeOnFail: true } as const;
 
@@ -21,6 +25,7 @@ export class TriggerService {
   constructor(
     @InjectQueue(RUNS_QUEUE) private readonly runs: Queue,
     @InjectQueue(OUTBOX_QUEUE) private readonly outbox: Queue,
+    @InjectQueue(TIMERS_QUEUE) private readonly timers: Queue,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -42,7 +47,16 @@ export class TriggerService {
     await this.outbox.add(DISPATCH_JOB, {}, { jobId: DISPATCH_JOB, ...ephemeral });
   }
 
+  async triggerTickAt(timerId: string, dueAt: Date, now: Date): Promise<void> {
+    await this.timers.add(
+      TICK_JOB,
+      {},
+      { jobId: `${TICK_JOB}-${timerId}-${String(dueAt.getTime())}`, delay: Math.max(0, dueAt.getTime() - now.getTime()), ...ephemeral },
+    );
+  }
+
   async scheduleSweeps(sweepIntervalMs: number, dispatchIntervalMs: number): Promise<void> {
+    await this.timers.upsertJobScheduler(TICK_JOB, { every: TICK_INTERVAL_MS }, { name: TICK_JOB, opts: ephemeral });
     await this.runs.upsertJobScheduler(SWEEP_JOB, { every: sweepIntervalMs }, { name: SWEEP_JOB, opts: ephemeral });
     await this.outbox.upsertJobScheduler(
       DISPATCH_JOB,

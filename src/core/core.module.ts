@@ -14,7 +14,10 @@ import { ChannelRegistry } from './registry/channel.registry';
 import { EventRouter } from './registry/event.router';
 import { ToolRegistry } from './registry/tool.registry';
 import { SessionRepository } from './session/session.repository';
-import { OUTBOX_QUEUE, RUNS_QUEUE, TriggerService } from './trigger/trigger.service';
+import { SchedulerProcessor } from './scheduler/scheduler.processor';
+import { SchedulerService } from './scheduler/scheduler.service';
+import { TimerRepository } from './scheduler/timer.repository';
+import { OUTBOX_QUEUE, RUNS_QUEUE, TIMERS_QUEUE, TriggerService } from './trigger/trigger.service';
 import { RunProcessor } from './worker/run.processor';
 import { RunService } from './worker/run.service';
 import { SweepService } from './worker/sweep.service';
@@ -31,7 +34,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
       inject: [APP_CONFIG],
       useFactory: (config: AppConfig) => ({ connection: { url: config.redisUrl, maxRetriesPerRequest: null } }),
     }),
-    BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }),
+    BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }),
   ],
   providers: [
     { provide: AGENT_MODEL, inject: [APP_CONFIG], useFactory: (config: AppConfig) => config.modelFast },
@@ -45,6 +48,9 @@ const DISPATCH_INTERVAL_MS = 2_000;
     SessionRepository,
     OutboxRepository,
     MemoryRepository,
+    TimerRepository,
+    SchedulerService,
+    SchedulerProcessor,
     DispatcherService,
     DispatcherProcessor,
     UserLockService,
