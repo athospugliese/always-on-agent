@@ -51,7 +51,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 
 ## Roadmap de fatias
 
-1. [ ] Inbox + worker + agente respondendo mensagem via `send` (ciclo básico).
+1. [x] Inbox + worker + agente respondendo mensagem via `send` (ciclo básico). Fechada em 2026-11-15 (v0.1.0).
 2. [ ] Memória: instruções e notas carregadas no início da run.
 3. [ ] Timers: follow-up e schedule.
 4. [ ] Deferred approval: pausar, aprovar pelo canal, retomar.
@@ -65,3 +65,8 @@ e esperar aprovação antes de uma ação de escrita.
 ## Log
 
 - 2026-11-15: projeto criado; só documentação, sem código ainda.
+- 2026-11-15: fatia 1 fechada (branch `feat/slice-1-basic-cycle`, v0.1.0).
+  - verify-cycle: checks 1-5 e 9 PASS; 6-8 SKIP. Teste feito via `npm run inject`, porque o Discord estava desabilitado (faltava `DISCORD_BOT_TOKEN` ou `DISCORD_OWNER_ID` no `.env`).
+  - Decisões: run atômica (sessão + outbox + eventos numa transação); trigger com delay de 1 s como janela de lote; jobId `run-<userId>`; lease na outbox; `lockDuration` de 10 s nos workers BullMQ.
+  - Pendente: entrega real no Discord (token novo + `DISCORD_OWNER_ID` no `.env`); `npm run test:integration` não pode rodar com a app no ar (compartilham a fila).
+  - Achados da revisão adiados: `lockDuration` (o BullMQ renova o lock sozinho), config do Discord via `APP_CONFIG`, `openFor` ao entrar `awaiting_approval` (fatia 4).

@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-15
+
 ### Added
 - Documentação de arquitetura do agente always-on (inbox, timers, memória, permissões, outbox) em `.claude/CLAUDE.md`.
 - Referência do OpenAI Agents SDK, modelo de dados e glossário em `.claude/docs/`.
