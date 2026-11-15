@@ -18,6 +18,7 @@ const snapshotOf = (message: Message, botId: string): DiscordMessageSnapshot => 
   authorIsBot: message.author.bot,
   isDirectMessage: message.channel.type === ChannelType.DM,
   mentionsBot: message.mentions.users.has(botId),
+  botRoleIds: message.mentions.roles.filter((role) => role.tags?.botId === botId).map((role) => role.id),
   content: message.content,
 });
 
@@ -82,7 +83,7 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
     }
     const event = toMessageEvent(snapshotOf(message, botId), ownerId, botId);
     if (!event.ok) {
-      this.logger.debug(`discord message ignored id=${message.id} reason=${event.error.kind}`);
+      this.logger.debug(`discord message ignored id=${message.id} author=${message.author.id} reason=${event.error.kind}`);
       return;
     }
     try {

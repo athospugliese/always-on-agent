@@ -6,6 +6,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ## [Unreleased]
 
 ### Added
+- O Discord aceita menção ao cargo gerenciado do bot, e o log de mensagem ignorada mostra o autor.
 - Memória por usuário: `instructions.md` e `notes/index.md` entram no início de toda run, depois das instruções estáveis e antes dos eventos.
 - Slice `memory`: tools `memory_read`, `memory_list` e `memory_write`. A escrita só vale para `instructions.md` e `notes/<nome>.md`.
 - As escritas de memória entram na mesma transação da run (sessão, outbox e eventos).

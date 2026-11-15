@@ -14,6 +14,7 @@ export type DiscordMessageSnapshot = Readonly<{
   authorIsBot: boolean;
   isDirectMessage: boolean;
   mentionsBot: boolean;
+  botRoleIds: ReadonlyArray<string>;
   content: string;
 }>;
 
@@ -30,8 +31,10 @@ export type IgnoredMessage = Readonly<{
 
 export const userIdForDiscordUser = (discordUserId: string): string => v5(discordUserId, DISCORD_USER_NAMESPACE);
 
-export const stripBotMention = (content: string, botId: string): string =>
-  content.replaceAll(`<@${botId}>`, '').replaceAll(`<@!${botId}>`, '').trim();
+export const stripBotMention = (content: string, botId: string, botRoleIds: ReadonlyArray<string> = []): string =>
+  [`<@${botId}>`, `<@!${botId}>`, ...botRoleIds.map((roleId) => `<@&${roleId}>`)]
+    .reduce((text, mention) => text.replaceAll(mention, ''), content)
+    .trim();
 
 export const toMessageEvent = (
   message: DiscordMessageSnapshot,
@@ -44,10 +47,10 @@ export const toMessageEvent = (
   if (message.authorId !== ownerDiscordId) {
     return err({ kind: 'notOwner' });
   }
-  if (!message.isDirectMessage && !message.mentionsBot) {
+  if (!message.isDirectMessage && !message.mentionsBot && message.botRoleIds.length === 0) {
     return err({ kind: 'notAddressedToBot' });
   }
-  const text = stripBotMention(message.content, botId);
+  const text = stripBotMention(message.content, botId, message.botRoleIds);
   if (text.length === 0) {
     return err({ kind: 'emptyText' });
   }

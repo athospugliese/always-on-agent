@@ -12,6 +12,7 @@ const message = {
   authorIsBot: false,
   isDirectMessage: true,
   mentionsBot: false,
+  botRoleIds: [],
   content: 'oi',
 };
 
@@ -46,6 +47,17 @@ describe('toMessageEvent', () => {
     expect(toMessageEvent({ ...message, authorIsBot: true }, owner, bot)).toEqual(err({ kind: 'fromBot' }));
     expect(toMessageEvent({ ...message, authorId: '1' }, owner, bot)).toEqual(err({ kind: 'notOwner' }));
     expect(toMessageEvent({ ...message, content: `<@${bot}>` }, owner, bot)).toEqual(err({ kind: 'emptyText' }));
+  });
+});
+
+describe('bot role mention', () => {
+  it('accepts a mention of the bot managed role and strips it', () => {
+    const result = toMessageEvent(
+      { ...message, isDirectMessage: false, botRoleIds: ['r1'], content: '<@&r1> tudo bem?' },
+      owner,
+      bot,
+    );
+    expect(result.ok && result.value.payload).toMatchObject({ text: 'tudo bem?' });
   });
 });
 
