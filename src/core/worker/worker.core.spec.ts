@@ -8,7 +8,6 @@ describe('planRunOutcome', () => {
     expect(planRunOutcome({ kind: 'completed', drafts: [draft] }, 1, 3)).toEqual({
       kind: 'commit',
       drafts: [draft],
-      eventStatus: 'done',
       note: null,
     });
   });
@@ -29,7 +28,6 @@ describe('planRunOutcome', () => {
     expect(planRunOutcome({ kind: 'failed', failure: 'modelRefusal', reason: 'no' }, 1, 3)).toEqual({
       kind: 'commit',
       drafts: [],
-      eventStatus: 'done',
       note: 'modelRefusal: no',
     });
     expect(planRunOutcome({ kind: 'failed', failure: 'maxTurns', reason: '10' }, 1, 3).kind).toBe('fail');

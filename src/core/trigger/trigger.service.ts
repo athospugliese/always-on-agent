@@ -33,6 +33,11 @@ export class TriggerService {
     });
   }
 
+  async triggerRetry(userId: string, delayMs: number): Promise<void> {
+    const data: RunJobData = { userId };
+    await this.runs.add(RUN_JOB, data, { jobId: `${runJobId(userId)}-retry`, delay: delayMs, ...ephemeral });
+  }
+
   async triggerDispatch(): Promise<void> {
     await this.outbox.add(DISPATCH_JOB, {}, { jobId: DISPATCH_JOB, ...ephemeral });
   }

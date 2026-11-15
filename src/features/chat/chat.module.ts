@@ -1,8 +1,8 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
-import type { InboxEvent } from '../../core/inbox/inbox.types';
+import { MESSAGE_RECEIVED, type InboxEvent } from '../../core/inbox/inbox.types';
 import { EventRouter } from '../../core/registry/event.router';
 import { ToolRegistry } from '../../core/registry/tool.registry';
-import { describeMessage, MESSAGE_RECEIVED } from './chat.core';
+import { describeMessage } from './chat.core';
 import { CHAT_INSTRUCTIONS } from './chat.prompt';
 import { sendTool } from './chat.tools';
 

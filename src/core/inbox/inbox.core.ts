@@ -1,4 +1,4 @@
-import { err, ok, type Result } from '../shared/result';
+import { collectResults, err, ok, type Result } from '../shared/result';
 import type { EventInput, InboxEvent, ReplyTarget } from './inbox.types';
 
 export type RunInput = Readonly<{ text: string; replyTo: ReplyTarget | null; eventIds: ReadonlyArray<string> }>;
@@ -26,16 +26,13 @@ export const buildRunInput = (
     return err({ kind: 'emptyBatch' });
   }
   const ordered = orderBatch(events);
-  const lines: string[] = [];
-  let replyTo: ReplyTarget | null = null;
-  for (const event of ordered) {
-    const described = describe(event);
-    if (!described.ok) {
-      return described;
-    }
-    lines.push(formatLine(event, described.value));
-    replyTo = described.value.replyTo ?? replyTo;
+  const described = collectResults(ordered.map(describe));
+  if (!described.ok) {
+    return described;
   }
+  const inputs = described.value;
+  const lines = ordered.map((event, index) => formatLine(event, inputs[index] ?? { text: '', replyTo: null }));
+  const replyTo: ReplyTarget | null = inputs.findLast((input) => input.replyTo !== null)?.replyTo ?? null;
   return ok({
     text: ['Novos eventos desde a última run:', ...lines].join('\n'),
     replyTo,

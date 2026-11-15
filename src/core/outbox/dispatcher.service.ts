@@ -8,6 +8,7 @@ import { planDelivery } from './outbox.core';
 import { OutboxRepository, type OutboxMessage } from './outbox.repository';
 
 const BATCH_SIZE = 20;
+const LEASE_MS = 120_000;
 
 @Injectable()
 export class DispatcherService {
@@ -20,7 +21,7 @@ export class DispatcherService {
   ) {}
 
   async dispatchPending(): Promise<number> {
-    const messages = await this.repository.claimPending(this.channels.registered(), BATCH_SIZE);
+    const messages = await this.repository.claimPending(this.channels.registered(), BATCH_SIZE, LEASE_MS);
     for (const message of messages) {
       await this.deliver(message);
     }

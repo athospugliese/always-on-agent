@@ -98,6 +98,7 @@ Convenções:
 | attempts | int default 0 | |
 | run_id | uuid | |
 | created_at / sent_at | timestamptz | |
+| locked_until | timestamptz null | lease do dispatcher; outra entrega só depois que vencer |
 
 - `INDEX (status, created_at)`.
 - O dispatcher envia e marca. Uma linha por envio; nunca reenviar `sent`.

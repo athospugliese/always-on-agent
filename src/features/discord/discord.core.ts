@@ -1,10 +1,9 @@
 import { v5 } from 'uuid';
-import type { NewEvent } from '../../core/inbox/inbox.types';
+import { MESSAGE_RECEIVED, type NewEvent } from '../../core/inbox/inbox.types';
 import { err, ok, type Result } from '../../core/shared/result';
 
 export const DISCORD_SOURCE = 'discord';
 export const DISCORD_CHANNEL = 'discord';
-export const MESSAGE_RECEIVED = 'message.received';
 
 const DISCORD_USER_NAMESPACE = 'b3f1c1f4-6d0a-4c7e-9a52-3f0d6f5d2a71';
 

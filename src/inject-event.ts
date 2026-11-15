@@ -8,8 +8,9 @@ import type { AppConfig } from './core/config/config.core';
 import { DbModule } from './core/db/db.module';
 import { InboxRepository } from './core/inbox/inbox.repository';
 import { InboxService } from './core/inbox/inbox.service';
+import { MESSAGE_RECEIVED } from './core/inbox/inbox.types';
 import { OUTBOX_QUEUE, RUNS_QUEUE, TriggerService } from './core/trigger/trigger.service';
-import { DISCORD_SOURCE, MESSAGE_RECEIVED, userIdForDiscordUser } from './features/discord/discord.core';
+import { DISCORD_SOURCE, userIdForDiscordUser } from './features/discord/discord.core';
 
 @Module({
   imports: [

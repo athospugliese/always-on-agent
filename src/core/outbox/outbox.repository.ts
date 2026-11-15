@@ -45,15 +45,19 @@ export class OutboxRepository {
     );
   }
 
-  async claimPending(channels: ReadonlyArray<string>, limit: number): Promise<ReadonlyArray<OutboxMessage>> {
+  async claimPending(
+    channels: ReadonlyArray<string>,
+    limit: number,
+    leaseMs: number,
+  ): Promise<ReadonlyArray<OutboxMessage>> {
     if (channels.length === 0) {
       return [];
     }
     const result = await this.db.execute<ClaimedRow>(sql`
-      update outbox set attempts = attempts + 1
+      update outbox set attempts = attempts + 1, locked_until = now() + make_interval(secs => ${leaseMs / 1000})
       where id in (
         select id from outbox
-        where status = 'pending' and channel in (${sql.join(
+        where status = 'pending' and (locked_until is null or locked_until < now()) and channel in (${sql.join(
           channels.map((channel) => sql`${channel}`),
           sql`, `,
         )})

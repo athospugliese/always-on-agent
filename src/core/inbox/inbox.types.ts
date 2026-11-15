@@ -1,3 +1,5 @@
+export const MESSAGE_RECEIVED = 'message.received';
+
 export type ReplyTarget = Readonly<{ channel: string; address: string }>;
 
 export type NewEvent = Readonly<{

@@ -26,6 +26,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Teste de integração do ciclo com `ScriptedModel` (`npm run test:integration`): resposta, dedupe e lote.
 
 ### Changed
+- O tipo de evento `message.received` passa a viver no core da inbox, compartilhado pelas slices `discord` e `chat`.
 - jobId do trigger passa a ser `run-<userId>`, porque o BullMQ proíbe `:` em jobId.
 - Data model e glossário citam o Discord como canal, no lugar do Telegram.
 - ESLint migrado para `defineConfig` e para a regra `boundaries/dependencies` do eslint-plugin-boundaries v7 (captura `{{ from.element.captured.feature }}`).
@@ -33,4 +34,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Memória do projeto registra o remote do GitHub e o mapeamento do usuário do Discord.
 
 ### Fixed
+- A outbox grava um lease (`locked_until`) no claim, para que um job de dispatch lento ou repetido não reenvie a mesma mensagem.
+- `popItem` e `clearSession` da sessão entram na transação final da run, sem apagar itens fora dela.
+- Runs com retry ou erro inesperado devolvem os eventos e agendam um novo trigger em 5 s, sem esperar o sweep.
+- O cálculo de `seq` da sessão trava a linha da sessão (`for update`).
 - Recuperação após crash do worker: o sweep redispara a run logo após liberar eventos órfãos, e o BullMQ detecta o job travado em cerca de 10 s, não 30 s.

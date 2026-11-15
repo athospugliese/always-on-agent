@@ -38,6 +38,7 @@ export class SessionRepository {
     if (items.length === 0) {
       return;
     }
+    await executor.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).for('update');
     const [last] = await executor
       .select({ seq: sessionItems.seq })
       .from(sessionItems)
@@ -51,23 +52,18 @@ export class SessionRepository {
     await executor.update(sessions).set({ updatedAt: sql`now()` }).where(eq(sessions.id, sessionId));
   }
 
-  async popLast(sessionId: string): Promise<AgentInputItem | undefined> {
-    const [last] = await this.db
-      .select({ seq: sessionItems.seq, item: sessionItems.item })
-      .from(sessionItems)
-      .where(eq(sessionItems.sessionId, sessionId))
-      .orderBy(desc(sessionItems.seq))
-      .limit(1);
-    if (!last) {
-      return undefined;
+  async removeLast(executor: Executor, sessionId: string, count: number): Promise<void> {
+    if (count === 0) {
+      return;
     }
-    await this.db
-      .delete(sessionItems)
-      .where(and(eq(sessionItems.sessionId, sessionId), eq(sessionItems.seq, last.seq)));
-    return last.item as AgentInputItem;
+    await executor.execute(sql`
+      delete from session_items where session_id = ${sessionId} and seq in (
+        select seq from session_items where session_id = ${sessionId} order by seq desc limit ${count}
+      )`);
   }
 
-  async clear(sessionId: string): Promise<void> {
-    await this.db.delete(sessionItems).where(eq(sessionItems.sessionId, sessionId));
+
+  async clear(executor: Executor, sessionId: string): Promise<void> {
+    await executor.delete(sessionItems).where(eq(sessionItems.sessionId, sessionId));
   }
 }

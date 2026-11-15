@@ -111,6 +111,7 @@ export const outbox = pgTable(
     runId: uuid('run_id').notNull(),
     createdAt: createdAt(),
     sentAt: timestamp('sent_at', { withTimezone: true }),
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
   },
   (table) => [
     index('outbox_status_created_idx').on(table.status, table.createdAt),

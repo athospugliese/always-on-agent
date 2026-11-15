@@ -18,6 +18,8 @@ import { TriggerService } from '../trigger/trigger.service';
 import { UserLockService } from './user-lock.service';
 import { maxAttemptsOf, planRunOutcome, type RunOutcome } from './worker.core';
 
+const RETRY_DELAY_MS = 5_000;
+
 export type RunResult = 'idle' | 'committed' | 'retry' | 'failed';
 
 const describeInputError = (error: BuildRunInputError): string => {
@@ -79,8 +81,15 @@ export class RunService {
     }
     const session = new PostgresSession(await this.sessions.openFor(userId), this.sessions);
     const context = new AgentRunContext(userId, runId, input.value.replyTo);
-    const outcome: RunOutcome = await this.agent.execute(input.value.text, session, context);
-    return this.apply(userId, runId, claimed, session, outcome);
+    try {
+      const outcome: RunOutcome = await this.agent.execute(input.value.text, session, context);
+      return await this.apply(userId, runId, claimed, session, outcome);
+    } catch (error: unknown) {
+      await this.inbox.release(eventIds);
+      await this.trigger.triggerRetry(userId, RETRY_DELAY_MS);
+      this.logger.error(`run aborted run=${runId} user=${userId}`, error instanceof Error ? error.stack : error);
+      return 'retry';
+    }
   }
 
   private async apply(
@@ -112,6 +121,7 @@ export class RunService {
         return 'committed';
       case 'retry':
         await this.inbox.release(eventIds);
+        await this.trigger.triggerRetry(userId, RETRY_DELAY_MS);
         this.logger.warn(`run retry run=${runId} user=${userId} reason=${plan.reason}`);
         return 'retry';
       case 'fail':

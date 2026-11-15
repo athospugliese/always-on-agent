@@ -1,7 +1,6 @@
 import type { OutboxDraft } from '../outbox/outbox.core';
 
 export type RunFailureKind =
-  | 'invalidInput'
   | 'maxTurns'
   | 'modelBehavior'
   | 'modelTimeout'
@@ -15,7 +14,7 @@ export type RunOutcome =
   | Readonly<{ kind: 'failed'; failure: RunFailureKind; reason: string }>;
 
 export type RunPlan =
-  | Readonly<{ kind: 'commit'; drafts: ReadonlyArray<OutboxDraft>; eventStatus: 'done'; note: string | null }>
+  | Readonly<{ kind: 'commit'; drafts: ReadonlyArray<OutboxDraft>; note: string | null }>
   | Readonly<{ kind: 'retry'; reason: string }>
   | Readonly<{ kind: 'fail'; reason: string }>;
 
@@ -26,7 +25,6 @@ const retryable = (failure: RunFailureKind, attempts: number, maxAttempts: numbe
       return attempts < maxAttempts;
     case 'modelBehavior':
       return attempts < Math.min(2, maxAttempts);
-    case 'invalidInput':
     case 'maxTurns':
     case 'configuration':
     case 'modelRefusal':
@@ -38,10 +36,10 @@ const retryable = (failure: RunFailureKind, attempts: number, maxAttempts: numbe
 export const planRunOutcome = (outcome: RunOutcome, attempts: number, maxAttempts: number): RunPlan => {
   switch (outcome.kind) {
     case 'completed':
-      return { kind: 'commit', drafts: outcome.drafts, eventStatus: 'done', note: null };
+      return { kind: 'commit', drafts: outcome.drafts, note: null };
     case 'failed':
       if (outcome.failure === 'modelRefusal' || outcome.failure === 'guardrail') {
-        return { kind: 'commit', drafts: [], eventStatus: 'done', note: `${outcome.failure}: ${outcome.reason}` };
+        return { kind: 'commit', drafts: [], note: `${outcome.failure}: ${outcome.reason}` };
       }
       return retryable(outcome.failure, attempts, maxAttempts)
         ? { kind: 'retry', reason: `${outcome.failure}: ${outcome.reason}` }
