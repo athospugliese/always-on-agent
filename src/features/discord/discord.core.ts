@@ -106,10 +106,12 @@ export type ApprovalInteraction = Readonly<{
 
 export type ApprovalIgnored = Readonly<{ kind: 'notApprovalButton' | 'notOwner' }>;
 
+export const OWNER_DM_ADDRESS = 'owner';
+
 export const toApprovalEvent = (
   interaction: ApprovalInteraction,
   ownerDiscordId: string,
-): Result<NewEvent, ApprovalIgnored> => {
+): Result<Readonly<{ event: NewEvent; verdict: ApprovalButton['verdict'] }>, ApprovalIgnored> => {
   const button = parseApprovalCustomId(interaction.customId);
   if (button === null) {
     return err({ kind: 'notApprovalButton' });
@@ -118,15 +120,18 @@ export const toApprovalEvent = (
     return err({ kind: 'notOwner' });
   }
   return ok({
-    userId: userIdForDiscordUser(interaction.userId),
-    source: DISCORD_SOURCE,
-    sourceId: `interaction:${interaction.interactionId}`,
-    kind: APPROVAL_DECIDED,
-    payload: {
-      approvalId: button.approvalId,
-      verdict: button.verdict,
-      decidedBy: interaction.userId,
-      replyTo: { channel: DISCORD_CHANNEL, address: interaction.channelId },
+    verdict: button.verdict,
+    event: {
+      userId: userIdForDiscordUser(interaction.userId),
+      source: DISCORD_SOURCE,
+      sourceId: `interaction:${interaction.interactionId}`,
+      kind: APPROVAL_DECIDED,
+      payload: {
+        approvalId: button.approvalId,
+        verdict: button.verdict,
+        decidedBy: interaction.userId,
+        replyTo: { channel: DISCORD_CHANNEL, address: interaction.channelId },
+      },
     },
   });
 };

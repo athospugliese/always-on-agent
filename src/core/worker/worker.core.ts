@@ -1,4 +1,5 @@
 import { latestWrites, type MemoryWrite } from '../memory/memory.core';
+import { z } from 'zod';
 import type { ApprovalRequest } from '../approval/approval.core';
 import type { ReplyTarget } from '../inbox/inbox.types';
 import type { TimerOp } from '../scheduler/scheduler.core';
@@ -94,20 +95,20 @@ export type DeferralPlan = Readonly<{
   pendingState: string;
 }>;
 
+const pendingStateSchema = z.object({
+  state: z.string(),
+  callIds: z.array(z.string()),
+  replyTo: z.object({ channel: z.string(), address: z.string() }).nullable(),
+});
+
 export type PendingState = Readonly<{ state: string; callIds: ReadonlyArray<string>; replyTo: ReplyTarget | null }>;
 
 export const encodePendingState = (pending: PendingState): string => JSON.stringify(pending);
 
 export const decodePendingState = (raw: string): PendingState | null => {
   try {
-    const parsed = JSON.parse(raw) as Partial<PendingState>;
-    return typeof parsed.state === 'string' && Array.isArray(parsed.callIds)
-      ? {
-          state: parsed.state,
-          callIds: parsed.callIds.filter((id): id is string => typeof id === 'string'),
-          replyTo: parsed.replyTo ?? null,
-        }
-      : null;
+    const parsed = pendingStateSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

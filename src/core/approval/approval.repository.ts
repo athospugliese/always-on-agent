@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, lt, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { approvals } from '../db/schema';
 import type { PendingApprovalRow } from '../worker/worker.core';
@@ -37,11 +37,19 @@ export class ApprovalRepository {
     sessionId: string,
     verdict: ApprovalVerdict,
     decidedBy: string,
+    now: Date,
   ): Promise<boolean> {
     const updated = await this.db
       .update(approvals)
       .set({ status: verdict, decidedBy, decidedAt: sql`now()` })
-      .where(and(eq(approvals.id, approvalId), eq(approvals.sessionId, sessionId), eq(approvals.status, 'pending')))
+      .where(
+        and(
+          eq(approvals.id, approvalId),
+          eq(approvals.sessionId, sessionId),
+          eq(approvals.status, 'pending'),
+          gt(approvals.expiresAt, now),
+        ),
+      )
       .returning({ id: approvals.id });
     return updated.length > 0;
   }

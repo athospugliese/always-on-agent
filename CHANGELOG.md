@@ -5,6 +5,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-15
+
+### Fixed
+- Uma aprovação expirada não pode mais ser aprovada por um clique tardio, antes do sweep.
+- Uma run sem destino de resposta (ex.: disparada por timer) envia o pedido de aprovação ao destino padrão `DEFAULT_REPLY_TARGET` (`discord:owner` = DM do dono), em vez de travar a inbox por 24 h.
+- O botão mostra "Decisão recebida", sem afirmar um resultado que o worker ainda não aplicou.
+- O `pending_state` da sessão é validado com zod antes de retomar.
+
 ### Added
 - Deferred approval: a tool com `needsApproval` encerra a run. O `RunState` vai para a sessão, e o pedido sai pela outbox com botões Aprovar/Rejeitar no Discord.
 - O clique só faz `deferUpdate` e grava `approval.decided`. A run seguinte consome a decisão de forma atômica e retoma o `RunState`. Uma decisão repetida é ignorada.

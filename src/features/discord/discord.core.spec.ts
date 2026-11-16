@@ -95,7 +95,8 @@ describe('approval buttons', () => {
       { interactionId: 'i1', customId: 'approval:ap-1:rejected', userId: owner, channelId: 'c1' },
       owner,
     );
-    expect(result.ok && result.value).toEqual({
+    expect(result.ok && result.value.verdict).toBe('rejected');
+    expect(result.ok && result.value.event).toEqual({
       userId: userIdForDiscordUser(owner),
       source: 'discord',
       sourceId: 'interaction:i1',

@@ -86,5 +86,6 @@ describe('deferral', () => {
   it('rejects malformed pending state', () => {
     expect(decodePendingState('nope')).toBeNull();
     expect(decodePendingState('{"state":1}')).toBeNull();
+    expect(decodePendingState('{"state":"s","callIds":[],"replyTo":{"channel":1}}')).toBeNull();
   });
 });
