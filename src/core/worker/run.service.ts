@@ -189,6 +189,7 @@ export class RunService {
         sessionId,
         decision.value.verdict,
         decision.value.decidedBy,
+        new Date(),
       );
       this.logger.log(
         `approval ${consumed ? decision.value.verdict : 'replay ignored'} id=${decision.value.approvalId}`,
@@ -215,7 +216,7 @@ export class RunService {
       resuming,
       session: new PostgresSession(sessionId, this.sessions),
       context: new AgentRunContext(
-        { userId, runId, now, timezone: this.config.defaultTimezone, replyTo },
+        { userId, runId, now, timezone: this.config.defaultTimezone, replyTo: replyTo ?? this.config.defaultReplyTo },
         { memory: this.memory, timers: this.timers, newId: randomUUID },
       ),
     };

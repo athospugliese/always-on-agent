@@ -61,7 +61,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 1. [x] Inbox + worker + agente respondendo mensagem via `send` (ciclo básico). Fechada em 2026-11-15 (v0.1.0).
 2. [x] Memória: instruções e notas carregadas no início da run. Fechada em 2026-11-15 (v0.2.0).
 3. [x] Timers: follow-up e schedule. Fechada em 2026-11-15 (v0.3.0).
-4. [ ] Deferred approval: pausar, aprovar pelo canal, retomar.
+4. [x] Deferred approval: pausar, aprovar pelo canal, retomar. Fechada em 2026-11-15 (v0.4.0).
 5. [ ] Robustez: matar o worker no meio da run → retry sem duplicar.
 
 ## Critério de sucesso
@@ -86,3 +86,9 @@ e esperar aprovação antes de uma ação de escrita.
   - Check 6 PASS no Discord real: "me lembre de beber água daqui a 2 minutos" criou o follow-up, que disparou na hora (`timer.due` → run → "Reminder: drink some water! 💧") e ficou `done`.
   - RRULE via lib `rrule`, sem DTSTART/TZID, exigindo BYHOUR/BYMINUTE. Conversão de wall time com `Intl`, cobrindo gap e sobreposição de DST.
   - Disparo: job atrasado `tick-<id>-<dueMs>` na hora certa + tick periódico de 15 s. O schedule pula ocorrências perdidas em downtime.
+- 2026-11-15: fatia 4 (deferred approval) no PR #1, mergeado na `main` com merge commit, junto com as fatias 1 a 3. Fechamento v0.4.0 em `chore/slice-4-close`.
+  - Check 8 PASS no Discord real: pedido para alterar `instructions.md` → botões → clique em Aprovar → a run retomou em 1 s e gravou a memória.
+  - Aprovação exigida em `webhook_post`, `memory_write` em `instructions.md` e `timer_schedule`. Expira em 24 h, e expirada vale como rejeição.
+  - Durante `awaiting_approval`, só `approval.decided` é processado; o resto espera.
+  - `QUEUE_PREFIX` separa as filas do teste e da app. Banco ainda compartilhado.
+  - Pendente: `DISCORD_WEBHOOKS` no `.env` para testar `webhook_post` de verdade; fatia 5 (robustez) e digest.

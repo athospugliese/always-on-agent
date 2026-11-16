@@ -12,11 +12,22 @@ const envSchema = z.object({
   RUN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(3),
   OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
   SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(30_000),
+  DEFAULT_REPLY_TARGET: z
+    .string()
+    .regex(/^[a-z0-9-]+:[A-Za-z0-9_-]+$/)
+    .optional(),
   DEFAULT_TIMEZONE: z.string().min(1).default('America/Sao_Paulo'),
   RUN_TRIGGER_DELAY_MS: z.coerce.number().int().nonnegative().default(1_000),
   STALE_PENDING_MS: z.coerce.number().int().positive().default(10_000),
   STALE_PROCESSING_MS: z.coerce.number().int().positive().default(300_000),
 });
+
+const parseReplyTarget = (raw: string | undefined): Readonly<{ channel: string; address: string }> | null => {
+  const separator = raw?.indexOf(':') ?? -1;
+  return raw === undefined || separator <= 0
+    ? null
+    : { channel: raw.slice(0, separator), address: raw.slice(separator + 1) };
+};
 
 export type AppConfig = Readonly<{
   databaseUrl: string;
@@ -31,6 +42,7 @@ export type AppConfig = Readonly<{
   sweepIntervalMs: number;
   runTriggerDelayMs: number;
   defaultTimezone: string;
+  defaultReplyTo: Readonly<{ channel: string; address: string }> | null;
   stalePendingMs: number;
   staleProcessingMs: number;
 }>;
@@ -59,6 +71,7 @@ export const parseConfig = (env: Readonly<Record<string, string | undefined>>): 
     sweepIntervalMs: values.SWEEP_INTERVAL_MS,
     runTriggerDelayMs: values.RUN_TRIGGER_DELAY_MS,
     defaultTimezone: values.DEFAULT_TIMEZONE,
+    defaultReplyTo: parseReplyTarget(values.DEFAULT_REPLY_TARGET),
     stalePendingMs: values.STALE_PENDING_MS,
     staleProcessingMs: values.STALE_PROCESSING_MS,
   });

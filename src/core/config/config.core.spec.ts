@@ -13,6 +13,12 @@ describe('parseConfig', () => {
     expect(result.ok && result.value.agentMaxTurns).toBe(4);
   });
 
+  it('parses the default reply target', () => {
+    const result = parseConfig({ DEFAULT_REPLY_TARGET: 'discord:owner' });
+    expect(result.ok && result.value.defaultReplyTo).toEqual({ channel: 'discord', address: 'owner' });
+    expect(parseConfig({}).ok && parseConfig({ DEFAULT_REPLY_TARGET: 'bad' }).ok).toBe(false);
+  });
+
   it('reports invalid values', () => {
     const result = parseConfig({ PORT: 'abc' });
     expect(result.ok).toBe(false);

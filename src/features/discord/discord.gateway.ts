@@ -19,6 +19,7 @@ import { err, ok, type Result } from '../../core/shared/result';
 import {
   DISCORD_CHANNEL,
   approvalCustomId,
+  OWNER_DM_ADDRESS,
   isPermanentDiscordError,
   parseDiscordConfig,
   toApprovalEvent,
@@ -96,7 +97,10 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
     message: Readonly<{ content: string; components?: ReadonlyArray<ActionRowBuilder<ButtonBuilder>> }>,
   ): Promise<Result<void, DeliveryError>> {
     try {
-      const channel = await this.client.channels.fetch(address);
+      const channel =
+        address === OWNER_DM_ADDRESS && this.config.ownerId !== null
+          ? await (await this.client.users.fetch(this.config.ownerId)).createDM()
+          : await this.client.channels.fetch(address);
       if (!channel?.isSendable()) {
         return err({ kind: 'permanent', reason: `channel ${address} is not sendable` });
       }
@@ -139,10 +143,9 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
     }
     try {
       await interaction.deferUpdate();
-      await this.inbox.enqueue(event.value);
-      const verdict = (event.value.payload as { verdict: string }).verdict;
+      await this.inbox.enqueue(event.value.event);
       await interaction.editReply({
-        content: `${interaction.message.content}\n\n${verdict === 'approved' ? '✅ Aprovado' : '❌ Rejeitado'}`,
+        content: `${interaction.message.content}\n\n⏳ Decisão recebida: ${event.value.verdict === 'approved' ? 'aprovar' : 'rejeitar'}`,
         components: [],
       });
     } catch (error: unknown) {
