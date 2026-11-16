@@ -30,11 +30,21 @@ export class InboxRepository {
     return inserted.length > 0;
   }
 
-  async claimPending(userId: string, runId: string): Promise<ReadonlyArray<InboxEvent>> {
+  async claimPending(
+    userId: string,
+    runId: string,
+    onlyKinds: ReadonlyArray<string> | null = null,
+  ): Promise<ReadonlyArray<InboxEvent>> {
     const rows = await this.db
       .update(events)
       .set({ status: 'processing', runId, attempts: sql`${events.attempts} + 1` })
-      .where(and(eq(events.userId, userId), eq(events.status, 'pending')))
+      .where(
+        and(
+          eq(events.userId, userId),
+          eq(events.status, 'pending'),
+          onlyKinds === null ? undefined : inArray(events.kind, [...onlyKinds]),
+        ),
+      )
       .returning();
     return rows.map(toInboxEvent);
   }
@@ -45,6 +55,10 @@ export class InboxRepository {
 
   async markFailed(eventIds: ReadonlyArray<string>): Promise<void> {
     await this.setFinalStatus(this.db, eventIds, 'failed');
+  }
+
+  async markFailedWith(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+    await this.setFinalStatus(executor, eventIds, 'failed');
   }
 
   async release(eventIds: ReadonlyArray<string>): Promise<void> {

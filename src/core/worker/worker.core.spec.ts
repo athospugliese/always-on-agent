@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { maxAttemptsOf, planRunOutcome } from './worker.core';
+import { decodePendingState, maxAttemptsOf, planDeferral, planRunOutcome } from './worker.core';
 
 const draft = { channel: 'discord', kind: 'message' as const, body: { address: 'c', text: 'oi' } };
 
@@ -46,5 +46,45 @@ describe('maxAttemptsOf', () => {
   it('returns the highest attempt count of a batch', () => {
     expect(maxAttemptsOf([1, 3, 2])).toBe(3);
     expect(maxAttemptsOf([])).toBe(0);
+  });
+});
+
+describe('deferral', () => {
+  it('creates approvals with expiry, asks on the reply channel and encodes the pending call ids', () => {
+    const plan = planDeferral(
+      'STATE',
+      [{ callId: 'c1', toolName: 'webhook_post', arguments: { webhook: 'w', content: 'x' } }],
+      ['ap1'],
+      { channel: 'discord', address: 'chan' },
+      new Date('2026-11-15T20:00:00Z'),
+      60_000,
+      (request) => `aprovar ${request.toolName}?`,
+    );
+    expect(plan.approvals).toEqual([
+      {
+        id: 'ap1',
+        callId: 'c1',
+        toolName: 'webhook_post',
+        arguments: { webhook: 'w', content: 'x' },
+        expiresAt: new Date('2026-11-15T20:01:00Z'),
+      },
+    ]);
+    expect(plan.drafts).toEqual([
+      {
+        channel: 'discord',
+        kind: 'approval_request',
+        body: { address: 'chan', text: 'aprovar webhook_post?', approvalId: 'ap1' },
+      },
+    ]);
+    expect(decodePendingState(plan.pendingState)).toEqual({
+      state: 'STATE',
+      callIds: ['c1'],
+      replyTo: { channel: 'discord', address: 'chan' },
+    });
+  });
+
+  it('rejects malformed pending state', () => {
+    expect(decodePendingState('nope')).toBeNull();
+    expect(decodePendingState('{"state":1}')).toBeNull();
   });
 });

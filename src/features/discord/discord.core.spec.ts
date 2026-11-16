@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { err } from '../../core/shared/result';
-import { isPermanentDiscordError, stripBotMention, toMessageEvent, userIdForDiscordUser } from './discord.core';
+import {
+  approvalCustomId,
+  isPermanentDiscordError,
+  parseApprovalCustomId,
+  stripBotMention,
+  toApprovalEvent,
+  toMessageEvent,
+  userIdForDiscordUser,
+} from './discord.core';
 
 const owner = '1072187000846811216';
 const bot = '999';
@@ -72,5 +80,33 @@ describe('isPermanentDiscordError', () => {
     expect(isPermanentDiscordError(10003)).toBe(true);
     expect(isPermanentDiscordError(429)).toBe(false);
     expect(isPermanentDiscordError(undefined)).toBe(false);
+  });
+});
+
+describe('approval buttons', () => {
+  it('round trips the custom id', () => {
+    expect(parseApprovalCustomId(approvalCustomId('ap-1', 'approved'))).toEqual({ approvalId: 'ap-1', verdict: 'approved' });
+    expect(parseApprovalCustomId('approval:ap-1:maybe')).toBeNull();
+    expect(parseApprovalCustomId('other:x:approved')).toBeNull();
+  });
+
+  it('turns an owner click into an approval.decided event deduped by interaction id', () => {
+    const result = toApprovalEvent(
+      { interactionId: 'i1', customId: 'approval:ap-1:rejected', userId: owner, channelId: 'c1' },
+      owner,
+    );
+    expect(result.ok && result.value).toEqual({
+      userId: userIdForDiscordUser(owner),
+      source: 'discord',
+      sourceId: 'interaction:i1',
+      kind: 'approval.decided',
+      payload: { approvalId: 'ap-1', verdict: 'rejected', decidedBy: owner, replyTo: { channel: 'discord', address: 'c1' } },
+    });
+  });
+
+  it('ignores clicks from anyone else', () => {
+    expect(
+      toApprovalEvent({ interactionId: 'i1', customId: 'approval:ap-1:approved', userId: '42', channelId: 'c1' }, owner),
+    ).toEqual(err({ kind: 'notOwner' }));
   });
 });

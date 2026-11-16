@@ -59,7 +59,7 @@ Convenções:
 | id | uuid PK | |
 | user_id | uuid | |
 | status | text | `active` / `awaiting_approval` / `closed` |
-| pending_state | text null | `RunState.toString()` quando aguarda aprovação |
+| pending_state | text null | JSON `{ state, callIds, replyTo }`; `state` = `RunState.toString()` quando aguarda aprovação |
 | pending_version | int default 0 | consumo atômico da aprovação |
 | created_at / updated_at | timestamptz | |
 
@@ -112,11 +112,17 @@ Convenções:
 |---|---|---|
 | id | uuid PK | |
 | session_id | uuid FK | |
+| user_id | uuid | |
+| call_id | text | `callId` da tool call interrompida; liga a decisão ao RunState |
 | tool_name | text | |
 | arguments | jsonb | |
 | status | text | `pending` → `approved` / `rejected` / `expired` |
 | decided_by | text null | |
 | decided_at | timestamptz null | |
+| created_at | timestamptz | |
+| expires_at | timestamptz | 24 h; o sweep marca `expired`, tratado como rejeição |
 
 - A decisão é consumida via `UPDATE ... WHERE id=$1 AND status='pending' RETURNING`.
 - Se 0 linhas forem afetadas, a decisão é ignorada (replay).
+- Enquanto a sessão está `awaiting_approval`, a run só consome eventos `approval.decided`. Os outros eventos esperam a retomada.
+- O pedido sai pela outbox com `kind='approval_request'` e `body = { address, text, approvalId }`. O clique gera `approval.decided` com `source_id = interaction:<id>`.

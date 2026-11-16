@@ -5,6 +5,7 @@ import { APP_CONFIG, ConfigModule } from './config/config.module';
 import type { AppConfig } from './config/config.core';
 import { DbModule } from './db/db.module';
 import { InboxRepository } from './inbox/inbox.repository';
+import { ApprovalRepository } from './approval/approval.repository';
 import { InboxService } from './inbox/inbox.service';
 import { MemoryRepository } from './memory/memory.repository';
 import { DispatcherProcessor } from './outbox/dispatcher.processor';
@@ -32,7 +33,10 @@ const DISPATCH_INTERVAL_MS = 2_000;
     DbModule,
     BullModule.forRootAsync({
       inject: [APP_CONFIG],
-      useFactory: (config: AppConfig) => ({ connection: { url: config.redisUrl, maxRetriesPerRequest: null } }),
+      useFactory: (config: AppConfig) => ({
+        prefix: config.queuePrefix,
+        connection: { url: config.redisUrl, maxRetriesPerRequest: null },
+      }),
     }),
     BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }),
   ],
@@ -48,6 +52,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
     SessionRepository,
     OutboxRepository,
     MemoryRepository,
+    ApprovalRepository,
     TimerRepository,
     SchedulerService,
     SchedulerProcessor,

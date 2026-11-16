@@ -1,4 +1,6 @@
 import { latestWrites, type MemoryWrite } from '../memory/memory.core';
+import type { ApprovalRequest } from '../approval/approval.core';
+import type { ReplyTarget } from '../inbox/inbox.types';
 import type { TimerOp } from '../scheduler/scheduler.core';
 import type { OutboxDraft } from '../outbox/outbox.core';
 
@@ -11,7 +13,14 @@ export type RunFailureKind =
   | 'configuration'
   | 'unexpected';
 
+export type StagedEffects = Readonly<{
+  drafts: ReadonlyArray<OutboxDraft>;
+  memoryWrites: ReadonlyArray<MemoryWrite>;
+  timerOps: ReadonlyArray<TimerOp>;
+}>;
+
 export type RunOutcome =
+  | Readonly<{ kind: 'deferred'; state: string; requests: ReadonlyArray<ApprovalRequest>; effects: StagedEffects }>
   | Readonly<{
       kind: 'completed';
       drafts: ReadonlyArray<OutboxDraft>;
@@ -21,6 +30,7 @@ export type RunOutcome =
   | Readonly<{ kind: 'failed'; failure: RunFailureKind; reason: string }>;
 
 export type RunPlan =
+  | Readonly<{ kind: 'defer'; state: string; requests: ReadonlyArray<ApprovalRequest>; effects: StagedEffects }>
   | Readonly<{
       kind: 'commit';
       drafts: ReadonlyArray<OutboxDraft>;
@@ -48,6 +58,13 @@ const retryable = (failure: RunFailureKind, attempts: number, maxAttempts: numbe
 
 export const planRunOutcome = (outcome: RunOutcome, attempts: number, maxAttempts: number): RunPlan => {
   switch (outcome.kind) {
+    case 'deferred':
+      return {
+        kind: 'defer',
+        state: outcome.state,
+        requests: outcome.requests,
+        effects: { ...outcome.effects, memoryWrites: latestWrites(outcome.effects.memoryWrites) },
+      };
     case 'completed':
       return { kind: 'commit', drafts: outcome.drafts, memoryWrites: latestWrites(outcome.memoryWrites),
         timerOps: outcome.timerOps, note: null };
@@ -62,3 +79,66 @@ export const planRunOutcome = (outcome: RunOutcome, attempts: number, maxAttempt
 };
 
 export const maxAttemptsOf = (attempts: ReadonlyArray<number>): number => Math.max(0, ...attempts);
+
+export type PendingApprovalRow = Readonly<{
+  id: string;
+  callId: string;
+  toolName: string;
+  arguments: unknown;
+  expiresAt: Date;
+}>;
+
+export type DeferralPlan = Readonly<{
+  approvals: ReadonlyArray<PendingApprovalRow>;
+  drafts: ReadonlyArray<OutboxDraft>;
+  pendingState: string;
+}>;
+
+export type PendingState = Readonly<{ state: string; callIds: ReadonlyArray<string>; replyTo: ReplyTarget | null }>;
+
+export const encodePendingState = (pending: PendingState): string => JSON.stringify(pending);
+
+export const decodePendingState = (raw: string): PendingState | null => {
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingState>;
+    return typeof parsed.state === 'string' && Array.isArray(parsed.callIds)
+      ? {
+          state: parsed.state,
+          callIds: parsed.callIds.filter((id): id is string => typeof id === 'string'),
+          replyTo: parsed.replyTo ?? null,
+        }
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+export const planDeferral = (
+  state: string,
+  requests: ReadonlyArray<ApprovalRequest>,
+  ids: ReadonlyArray<string>,
+  replyTo: ReplyTarget | null,
+  now: Date,
+  ttlMs: number,
+  describe: (request: ApprovalRequest) => string,
+): DeferralPlan => {
+  const approvals = requests.map((request, index) => ({
+    id: ids[index] ?? `${request.callId}-approval`,
+    callId: request.callId,
+    toolName: request.toolName,
+    arguments: request.arguments,
+    expiresAt: new Date(now.getTime() + ttlMs),
+  }));
+  return {
+    approvals,
+    drafts:
+      replyTo === null
+        ? []
+        : approvals.map((approval) => ({
+            channel: replyTo.channel,
+            kind: 'approval_request' as const,
+            body: { address: replyTo.address, text: describe(approval), approvalId: approval.id },
+          })),
+    pendingState: encodePendingState({ state, callIds: requests.map((request) => request.callId), replyTo }),
+  };
+};

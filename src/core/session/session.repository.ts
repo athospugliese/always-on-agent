@@ -25,6 +25,27 @@ export class SessionRepository {
     return open.id;
   }
 
+  async openStateFor(userId: string): Promise<Readonly<{ id: string; pendingState: string | null }>> {
+    const id = await this.openFor(userId);
+    const [row] = await this.db
+      .select({ status: sessions.status, pendingState: sessions.pendingState })
+      .from(sessions)
+      .where(eq(sessions.id, id));
+    return { id, pendingState: row?.status === 'awaiting_approval' ? (row.pendingState ?? null) : null };
+  }
+
+  async setPending(executor: Executor, sessionId: string, pendingState: string | null): Promise<void> {
+    await executor
+      .update(sessions)
+      .set({
+        status: pendingState === null ? 'active' : 'awaiting_approval',
+        pendingState,
+        pendingVersion: sql`${sessions.pendingVersion} + 1`,
+        updatedAt: sql`now()`,
+      })
+      .where(eq(sessions.id, sessionId));
+  }
+
   async loadItems(sessionId: string): Promise<ReadonlyArray<AgentInputItem>> {
     const rows = await this.db
       .select({ item: sessionItems.item })

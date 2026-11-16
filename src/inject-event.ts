@@ -18,7 +18,10 @@ import { DISCORD_SOURCE, userIdForDiscordUser } from './features/discord/discord
     DbModule,
     BullModule.forRootAsync({
       inject: [APP_CONFIG],
-      useFactory: (config: AppConfig) => ({ connection: { url: config.redisUrl, maxRetriesPerRequest: null } }),
+      useFactory: (config: AppConfig) => ({
+        prefix: config.queuePrefix,
+        connection: { url: config.redisUrl, maxRetriesPerRequest: null },
+      }),
     }),
     BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }),
   ],

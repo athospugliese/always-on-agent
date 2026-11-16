@@ -1,6 +1,6 @@
 import { tool } from '@openai/agents';
 import { z } from 'zod';
-import type { AgentRunContext } from '../../core/agent/run-context';
+import { runtimeOf, type AgentRunContext } from '../../core/agent/run-context';
 import {
   describeTimer,
   describeTimerError,
@@ -14,8 +14,7 @@ import { describeDueAtError, resolveDueAt } from './timers.core';
 
 const NO_CONTEXT = 'Contexto da run indisponível.';
 
-const contextOf = (runContext: { context: unknown } | undefined): AgentRunContext | undefined =>
-  runContext?.context as AgentRunContext | undefined;
+const contextOf = runtimeOf;
 
 const scopeFor = async (context: AgentRunContext): Promise<TimerScope> => ({
   id: context.newId(),
@@ -56,7 +55,8 @@ export const timerFollowupTool = tool({
 
 export const timerScheduleTool = tool({
   name: 'timer_schedule',
-  description: 'Agenda um retorno recorrente com RRULE (sem DTSTART) e timezone IANA.',
+  description: 'Agenda um retorno recorrente com RRULE (sem DTSTART) e timezone IANA. Pede aprovação do usuário.',
+  needsApproval: true,
   parameters: z.object({
     note: z.string().describe('O que fazer a cada disparo.'),
     rrule: z.string().describe('Ex.: FREQ=DAILY;BYHOUR=8;BYMINUTE=0;BYSECOND=0'),

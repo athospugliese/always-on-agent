@@ -5,6 +5,20 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+### Added
+- Deferred approval: a tool com `needsApproval` encerra a run. O `RunState` vai para a sessão, e o pedido sai pela outbox com botões Aprovar/Rejeitar no Discord.
+- O clique só faz `deferUpdate` e grava `approval.decided`. A run seguinte consome a decisão de forma atômica e retoma o `RunState`. Uma decisão repetida é ignorada.
+- Enquanto há aprovação pendente, só decisões são processadas. As outras mensagens esperam a retomada. Uma aprovação não decidida expira em 24 h e vale como rejeição.
+- Slice `webhooks`: tool `webhook_post` para webhooks do Discord nomeados em `DISCORD_WEBHOOKS`. O agente só vê o nome, e a URL é resolvida no dispatcher.
+- Prefixo configurável das filas do BullMQ (`QUEUE_PREFIX`). Os testes de integração usam um prefixo próprio e não disputam jobs com a app.
+
+### Changed
+- `memory_write` em `instructions.md` e `timer_schedule` passam a pedir aprovação.
+- O contexto da run vai ao SDK como objeto serializável (`{ userId, runId, runtime }`), para caber no `RunState`.
+
+### Security
+- Fechado o risco de prompt injection persistente: o agente não altera `instructions.md` sem aprovação.
+
 ## [0.3.0] - 2026-11-15
 
 ### Added

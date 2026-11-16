@@ -8,16 +8,33 @@ import type { OutboxDraft } from './outbox.core';
 export type OutboxMessage = Readonly<{
   id: string;
   channel: string;
+  kind: 'message' | 'approval_request';
   address: string;
   text: string;
+  approvalId: string | null;
   attempts: number;
 }>;
 
-type ClaimedRow = Readonly<{ id: string; channel: string; body: unknown; attempts: number; created_at: string }>;
+type ClaimedRow = Readonly<{
+  id: string;
+  channel: string;
+  kind: string;
+  body: unknown;
+  attempts: number;
+  created_at: string;
+}>;
 
 const toMessage = (row: ClaimedRow): OutboxMessage => {
-  const body = row.body as { address: string; text: string };
-  return { id: row.id, channel: row.channel, address: body.address, text: body.text, attempts: row.attempts };
+  const body = row.body as { address: string; text: string; approvalId?: string };
+  return {
+    id: row.id,
+    channel: row.channel,
+    kind: row.kind === 'approval_request' ? 'approval_request' : 'message',
+    address: body.address,
+    text: body.text,
+    approvalId: body.approvalId ?? null,
+    attempts: row.attempts,
+  };
 };
 
 @Injectable()
@@ -65,7 +82,7 @@ export class OutboxRepository {
         limit ${limit}
         for update skip locked
       )
-      returning id, channel, body, attempts, created_at`);
+      returning id, channel, kind, body, attempts, created_at`);
     return [...result.rows]
       .sort((left, right) => new Date(left.created_at).getTime() - new Date(right.created_at).getTime())
       .map(toMessage);

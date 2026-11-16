@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import type { INestApplicationContext } from '@nestjs/common';
+import { ConsoleLogger, type INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { assistantMessage, functionCall, ScriptedModel } from '@openai/agents/testing';
 import { eq, inArray } from 'drizzle-orm';
@@ -8,11 +8,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGENT_MODEL } from './core/agent/agent.service';
 import { CoreModule } from './core/core.module';
 import { DB, type Database } from './core/db/db.module';
-import { events, memory, outbox, sessionItems, sessions, timers } from './core/db/schema';
+import { approvals, events, memory, outbox, sessionItems, sessions, timers } from './core/db/schema';
 import { InboxService } from './core/inbox/inbox.service';
 import { ChatModule } from './features/chat/chat.module';
 import { MemoryModule } from './features/memory/memory.module';
 import { TimersModule } from './features/timers/timers.module';
+import { WebhooksModule } from './features/webhooks/webhooks.module';
+import { WebhookSender } from './features/webhooks/webhooks.sender';
 import { SchedulerService } from './core/scheduler/scheduler.service';
 
 const replyTurn = (text: string) => [
@@ -33,6 +35,16 @@ const waitFor = async (check: () => Promise<boolean>, timeoutMs = 20_000): Promi
 
 describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
   const model = new ScriptedModel();
+  const posted: Array<Readonly<{ address: string; text: string }>> = [];
+  const fakeWebhook = {
+    channel: 'webhook',
+    configure: () => undefined,
+    names: () => ['anuncios'],
+    send: (address: string, text: string) => {
+      posted.push({ address, text });
+      return Promise.resolve({ ok: true as const, value: undefined });
+    },
+  };
   const userIds: string[] = [];
   let app: INestApplicationContext;
   let db: Database;
@@ -51,10 +63,15 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
   beforeAll(async () => {
     process.env.RUN_TRIGGER_DELAY_MS = '500';
-    const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, MemoryModule, TimersModule] })
+    process.env.DISCORD_WEBHOOKS = '';
+    process.env.QUEUE_PREFIX = 'agent-test';
+    const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, MemoryModule, TimersModule, WebhooksModule] })
       .overrideProvider(AGENT_MODEL)
       .useValue(model)
+      .overrideProvider(WebhookSender)
+      .useValue(fakeWebhook)
       .compile();
+    moduleRef.useLogger(new ConsoleLogger());
     app = await moduleRef.init();
     db = app.get(DB);
     inbox = app.get(InboxService);
@@ -64,6 +81,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const owned = await db.select({ id: sessions.id }).from(sessions).where(inArray(sessions.userId, userIds));
     const sessionIds = owned.map((row) => row.id);
     if (sessionIds.length > 0) {
+      await db.delete(approvals).where(inArray(approvals.sessionId, sessionIds));
       await db.delete(sessionItems).where(inArray(sessionItems.sessionId, sessionIds));
       await db.delete(sessions).where(inArray(sessions.id, sessionIds));
     }
@@ -112,6 +130,18 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(lastInput).toContain('respondo as três');
   });
 
+  const decide = (userId: string, approvalId: string, verdict: 'approved' | 'rejected', clickId: string) =>
+    inbox.enqueue({
+      userId,
+      source: 'discord',
+      sourceId: `interaction:${clickId}`,
+      kind: 'approval.decided',
+      payload: { approvalId, verdict, decidedBy: 'owner', replyTo: { channel: 'discord', address: 'chan-test' } },
+    });
+
+  const sessionOf = async (userId: string) =>
+    (await db.select().from(sessions).where(eq(sessions.userId, userId)))[0];
+
   it('persists a learned preference and loads it in the next run', async () => {
     const userId = randomUUID();
     userIds.push(userId);
@@ -120,6 +150,11 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       ...replyTurn('ok, anotado'),
     );
     await inbox.enqueue(message(userId, `pref-${userId}`, 'sempre responda em inglês'));
+    await waitFor(async () => (await sessionOf(userId))?.status === 'awaiting_approval');
+    expect(await db.select().from(memory).where(eq(memory.userId, userId))).toHaveLength(0);
+    const [request] = await db.select().from(approvals).where(eq(approvals.userId, userId));
+    await decide(userId, request?.id ?? '', 'approved', `pref-ok-${userId}`);
+    await waitFor(async () => (await sessionOf(userId))?.status === 'active');
     await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
     const stored = await db.select().from(memory).where(eq(memory.userId, userId));
     expect(stored).toEqual([expect.objectContaining({ path: 'instructions.md', content: 'Responder sempre em inglês.' })]);
@@ -158,5 +193,53 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(fired?.status).toBe('done');
     const replies = (await outboxOf(userId)).map((row) => (row.body as { text: string; address: string }));
     expect(replies).toContainEqual({ address: 'chan-test', text: 'e o deploy?' });
+  });
+
+  it('defers a webhook post, holds other events, resumes once on approval and ignores replays', async () => {
+    const userId = randomUUID();
+    userIds.push(userId);
+    model.enqueue([
+      functionCall('webhook_post', { webhook: 'anuncios', content: 'Deploy feito ✅' }, { callId: `call-${randomUUID()}` }),
+    ]);
+    await inbox.enqueue(message(userId, `wh-${userId}`, 'anuncie o deploy'));
+    await waitFor(async () => (await sessionOf(userId))?.status === 'awaiting_approval');
+    const [pending] = await db.select().from(approvals).where(eq(approvals.userId, userId));
+    expect(pending).toMatchObject({ toolName: 'webhook_post', status: 'pending' });
+    const requests = (await outboxOf(userId)).filter((row) => row.kind === 'approval_request');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.body).toMatchObject({ approvalId: pending?.id, address: 'chan-test' });
+
+    await inbox.enqueue(message(userId, `wait-${userId}`, 'e aí?'));
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect((await eventsOf(userId)).find((event) => event.sourceId === `wait-${userId}`)?.status).toBe('pending');
+
+    model.enqueue(...replyTurn('postado no anuncios'), ...replyTurn('tudo certo por aqui'));
+    await decide(userId, pending?.id ?? '', 'approved', `ok-${userId}`);
+    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
+    await waitFor(() => Promise.resolve(posted.some((post) => post.text === 'Deploy feito ✅')));
+    expect((await sessionOf(userId))?.status).toBe('active');
+    const [approved] = await db.select().from(approvals).where(eq(approvals.userId, userId));
+    expect(approved?.status).toBe('approved');
+
+    await decide(userId, pending?.id ?? '', 'approved', `replay-${userId}`);
+    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
+    expect(posted.filter((post) => post.text === 'Deploy feito ✅')).toHaveLength(1);
+  });
+
+  it('tells the model a rejected action was refused and does not execute it', async () => {
+    const userId = randomUUID();
+    userIds.push(userId);
+    model.enqueue([
+      functionCall('webhook_post', { webhook: 'anuncios', content: 'NÃO POSTAR' }, { callId: `call-${randomUUID()}` }),
+    ]);
+    await inbox.enqueue(message(userId, `rj-${userId}`, 'anuncie algo'));
+    await waitFor(async () => (await sessionOf(userId))?.status === 'awaiting_approval');
+    const [pending] = await db.select().from(approvals).where(eq(approvals.userId, userId));
+    model.enqueue(...replyTurn('ok, não postei'));
+    await decide(userId, pending?.id ?? '', 'rejected', `no-${userId}`);
+    await waitFor(async () => (await sessionOf(userId))?.status === 'active');
+    await waitFor(async () => (await outboxOf(userId)).some((row) => (row.body as { text: string }).text === 'ok, não postei'));
+    expect(posted.some((post) => post.text === 'NÃO POSTAR')).toBe(false);
+    expect(JSON.stringify(model.lastCall?.request.input)).toContain('rejeitou');
   });
 });

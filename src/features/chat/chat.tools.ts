@@ -1,6 +1,6 @@
 import { tool } from '@openai/agents';
 import { z } from 'zod';
-import type { AgentRunContext } from '../../core/agent/run-context';
+import { runtimeOf } from '../../core/agent/run-context';
 import { describeSendError, planSend } from '../../core/outbox/outbox.core';
 import { MAX_MESSAGE_LENGTH } from './chat.core';
 
@@ -9,7 +9,7 @@ export const sendTool = tool({
   description: 'Envia uma mensagem ao usuário. A mensagem entra na outbox e é entregue depois da run.',
   parameters: z.object({ text: z.string().describe('Texto da mensagem, em markdown do Discord.') }),
   execute: ({ text }, runContext): string => {
-    const context = runContext?.context as AgentRunContext | undefined;
+    const context = runtimeOf(runContext);
     if (context === undefined) {
       return 'Contexto da run indisponível; mensagem não enviada.';
     }

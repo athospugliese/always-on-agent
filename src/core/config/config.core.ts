@@ -4,6 +4,7 @@ import { err, ok, type Result } from '../shared/result';
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1).default('postgresql://agent:agent@localhost:5432/agent'),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
+  QUEUE_PREFIX: z.string().regex(/^[a-z0-9-]+$/).default('agent'),
   PORT: z.coerce.number().int().positive().default(3000),
   OPENAI_MODEL_FAST: z.string().min(1).default('gpt-6-luna'),
   OPENAI_MODEL_STRONG: z.string().min(1).default('gpt-6.1-sol'),
@@ -20,6 +21,7 @@ const envSchema = z.object({
 export type AppConfig = Readonly<{
   databaseUrl: string;
   redisUrl: string;
+  queuePrefix: string;
   port: number;
   modelFast: string;
   modelStrong: string;
@@ -47,6 +49,7 @@ export const parseConfig = (env: Readonly<Record<string, string | undefined>>): 
   return ok({
     databaseUrl: values.DATABASE_URL,
     redisUrl: values.REDIS_URL,
+    queuePrefix: values.QUEUE_PREFIX,
     port: values.PORT,
     modelFast: values.OPENAI_MODEL_FAST,
     modelStrong: values.OPENAI_MODEL_STRONG,

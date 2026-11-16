@@ -1,4 +1,5 @@
 import { v5 } from 'uuid';
+import { APPROVAL_DECIDED } from '../../core/approval/approval.core';
 import { MESSAGE_RECEIVED, type NewEvent } from '../../core/inbox/inbox.types';
 import { err, ok, type Result } from '../../core/shared/result';
 
@@ -80,3 +81,52 @@ export const parseDiscordConfig = (env: Readonly<Record<string, string | undefin
   token: env.DISCORD_BOT_TOKEN?.trim() || null,
   ownerId: env.DISCORD_OWNER_ID?.trim() || null,
 });
+
+const APPROVAL_PREFIX = 'approval';
+
+export type ApprovalButton = Readonly<{ approvalId: string; verdict: 'approved' | 'rejected' }>;
+
+export const approvalCustomId = (approvalId: string, verdict: 'approved' | 'rejected'): string =>
+  `${APPROVAL_PREFIX}:${approvalId}:${verdict}`;
+
+export const parseApprovalCustomId = (customId: string): ApprovalButton | null => {
+  const [prefix, approvalId, verdict] = customId.split(':');
+  if (prefix !== APPROVAL_PREFIX || approvalId === undefined || approvalId === '') {
+    return null;
+  }
+  return verdict === 'approved' || verdict === 'rejected' ? { approvalId, verdict } : null;
+};
+
+export type ApprovalInteraction = Readonly<{
+  interactionId: string;
+  customId: string;
+  userId: string;
+  channelId: string;
+}>;
+
+export type ApprovalIgnored = Readonly<{ kind: 'notApprovalButton' | 'notOwner' }>;
+
+export const toApprovalEvent = (
+  interaction: ApprovalInteraction,
+  ownerDiscordId: string,
+): Result<NewEvent, ApprovalIgnored> => {
+  const button = parseApprovalCustomId(interaction.customId);
+  if (button === null) {
+    return err({ kind: 'notApprovalButton' });
+  }
+  if (interaction.userId !== ownerDiscordId) {
+    return err({ kind: 'notOwner' });
+  }
+  return ok({
+    userId: userIdForDiscordUser(interaction.userId),
+    source: DISCORD_SOURCE,
+    sourceId: `interaction:${interaction.interactionId}`,
+    kind: APPROVAL_DECIDED,
+    payload: {
+      approvalId: button.approvalId,
+      verdict: button.verdict,
+      decidedBy: interaction.userId,
+      replyTo: { channel: DISCORD_CHANNEL, address: interaction.channelId },
+    },
+  });
+};

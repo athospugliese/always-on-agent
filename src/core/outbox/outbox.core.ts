@@ -2,7 +2,13 @@ import type { ReplyTarget } from '../inbox/inbox.types';
 import type { DeliveryError } from '../registry/channel.registry';
 import { err, ok, type Result } from '../shared/result';
 
-export type OutboxDraft = Readonly<{ channel: string; kind: 'message'; body: Readonly<{ address: string; text: string }> }>;
+export type OutboxDraft =
+  | Readonly<{ channel: string; kind: 'message'; body: Readonly<{ address: string; text: string }> }>
+  | Readonly<{
+      channel: string;
+      kind: 'approval_request';
+      body: Readonly<{ address: string; text: string; approvalId: string }>;
+    }>;
 
 export type SendError =
   | Readonly<{ kind: 'emptyText' }>

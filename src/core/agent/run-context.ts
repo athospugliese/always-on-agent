@@ -32,6 +32,10 @@ export class AgentRunContext {
     private readonly stores: RunStores,
   ) {}
 
+  toJSON(): Readonly<{ userId: string; runId: string }> {
+    return { userId: this.scope.userId, runId: this.scope.runId };
+  }
+
   get userId(): string {
     return this.scope.userId;
   }
@@ -82,3 +86,26 @@ export class AgentRunContext {
     return applyTimerOps(await this.stores.timers.listActive(this.userId), this.timerOps);
   }
 }
+
+export type SerializableRunContext = {
+  userId: string;
+  runId: string;
+  runtime: AgentRunContext;
+};
+
+export const toRunContext = (runtime: AgentRunContext): SerializableRunContext => ({
+  userId: runtime.scope.userId,
+  runId: runtime.scope.runId,
+  runtime,
+});
+
+export const runtimeOf = (runContext: { context: unknown } | undefined): AgentRunContext | undefined => {
+  const value = runContext?.context;
+  if (value instanceof AgentRunContext) {
+    return value;
+  }
+  if (typeof value === 'object' && value !== null && 'runtime' in value && value.runtime instanceof AgentRunContext) {
+    return value.runtime;
+  }
+  return undefined;
+};

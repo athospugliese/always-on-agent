@@ -1,9 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
-import { ChannelRegistry } from '../registry/channel.registry';
+import { ChannelRegistry, type DeliveryError } from '../registry/channel.registry';
 import { assertNever } from '../shared/assert-never';
-import { err } from '../shared/result';
+import { err, type Result } from '../shared/result';
 import { planDelivery } from './outbox.core';
 import { OutboxRepository, type OutboxMessage } from './outbox.repository';
 
@@ -28,11 +28,22 @@ export class DispatcherService {
     return messages.length;
   }
 
-  private async deliver(message: OutboxMessage): Promise<void> {
+  private async send(message: OutboxMessage): Promise<Result<void, DeliveryError>> {
     const sender = this.channels.find(message.channel);
-    const outcome = sender
-      ? await sender.send(message.address, message.text)
-      : err({ kind: 'transient' as const, reason: `no sender for ${message.channel}` });
+    if (!sender) {
+      return err({ kind: 'transient', reason: `no sender for ${message.channel}` });
+    }
+    if (message.kind === 'message') {
+      return sender.send(message.address, message.text);
+    }
+    if (message.approvalId === null || sender.sendApprovalRequest === undefined) {
+      return err({ kind: 'permanent', reason: `${message.channel} cannot deliver approval requests` });
+    }
+    return sender.sendApprovalRequest(message.address, message.text, message.approvalId);
+  }
+
+  private async deliver(message: OutboxMessage): Promise<void> {
+    const outcome = await this.send(message);
     const plan = planDelivery(outcome, message.attempts, this.config.outboxMaxAttempts);
     switch (plan.kind) {
       case 'markSent':

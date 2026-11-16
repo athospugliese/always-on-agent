@@ -1,10 +1,14 @@
 import { tool } from '@openai/agents';
 import { z } from 'zod';
-import type { AgentRunContext } from '../../core/agent/run-context';
-import { describeMemoryError, planMemoryWrite, validateReadPath } from '../../core/memory/memory.core';
+import { runtimeOf } from '../../core/agent/run-context';
+import {
+  describeMemoryError,
+  INSTRUCTIONS_PATH,
+  planMemoryWrite,
+  validateReadPath,
+} from '../../core/memory/memory.core';
 
-const contextOf = (runContext: { context: unknown } | undefined): AgentRunContext | undefined =>
-  runContext?.context as AgentRunContext | undefined;
+const contextOf = runtimeOf;
 
 const NO_CONTEXT = 'Contexto da run indisponível.';
 
@@ -41,8 +45,10 @@ export const memoryListTool = tool({
 
 export const memoryWriteTool = tool({
   name: 'memory_write',
-  description: 'Grava (substitui) um arquivo da memória: instructions.md ou notes/<nome>.md. Vale ao fim da run.',
+  description:
+    'Grava (substitui) um arquivo da memória: instructions.md ou notes/<nome>.md. Vale ao fim da run. Alterar instructions.md pede aprovação do usuário.',
   parameters: z.object({ path: z.string(), content: z.string() }),
+  needsApproval: (_runContext, { path }) => Promise.resolve(path === INSTRUCTIONS_PATH),
   execute: ({ path, content }, runContext): string => {
     const context = contextOf(runContext);
     if (context === undefined) {

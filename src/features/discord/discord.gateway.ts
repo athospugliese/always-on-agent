@@ -1,12 +1,27 @@
 import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
-import { ChannelType, Client, DiscordAPIError, Events, GatewayIntentBits, Partials, type Message } from 'discord.js';
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ChannelType,
+  Client,
+  DiscordAPIError,
+  Events,
+  GatewayIntentBits,
+  MessageFlags,
+  Partials,
+  type ButtonInteraction,
+  type Message,
+} from 'discord.js';
 import { InboxService } from '../../core/inbox/inbox.service';
 import type { ChannelSender, DeliveryError } from '../../core/registry/channel.registry';
 import { err, ok, type Result } from '../../core/shared/result';
 import {
   DISCORD_CHANNEL,
+  approvalCustomId,
   isPermanentDiscordError,
   parseDiscordConfig,
+  toApprovalEvent,
   toMessageEvent,
   type DiscordMessageSnapshot,
 } from './discord.core';
@@ -50,16 +65,46 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
     this.client.on(Events.MessageCreate, (message) => {
       void this.onMessage(message, ownerId);
     });
+    this.client.on(Events.InteractionCreate, (interaction) => {
+      if (interaction.isButton()) {
+        void this.onButton(interaction, ownerId);
+      }
+    });
     await this.client.login(token);
   }
 
   async send(address: string, text: string): Promise<Result<void, DeliveryError>> {
+    return this.deliver(address, { content: text });
+  }
+
+  async sendApprovalRequest(address: string, text: string, approvalId: string): Promise<Result<void, DeliveryError>> {
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(approvalCustomId(approvalId, 'approved'))
+        .setLabel('Aprovar')
+        .setStyle(ButtonStyle.Success),
+      new ButtonBuilder()
+        .setCustomId(approvalCustomId(approvalId, 'rejected'))
+        .setLabel('Rejeitar')
+        .setStyle(ButtonStyle.Danger),
+    );
+    return this.deliver(address, { content: text, components: [row] });
+  }
+
+  private async deliver(
+    address: string,
+    message: Readonly<{ content: string; components?: ReadonlyArray<ActionRowBuilder<ButtonBuilder>> }>,
+  ): Promise<Result<void, DeliveryError>> {
     try {
       const channel = await this.client.channels.fetch(address);
       if (!channel?.isSendable()) {
         return err({ kind: 'permanent', reason: `channel ${address} is not sendable` });
       }
-      await channel.send(text);
+      await channel.send({
+        content: message.content,
+        components: [...(message.components ?? [])],
+        allowedMentions: { parse: [] },
+      });
       return ok(undefined);
     } catch (error: unknown) {
       if (error instanceof DiscordAPIError) {
@@ -74,6 +119,35 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
 
   async onApplicationShutdown(): Promise<void> {
     await this.client.destroy();
+  }
+
+  private async onButton(interaction: ButtonInteraction, ownerId: string): Promise<void> {
+    const event = toApprovalEvent(
+      {
+        interactionId: interaction.id,
+        customId: interaction.customId,
+        userId: interaction.user.id,
+        channelId: interaction.channelId,
+      },
+      ownerId,
+    );
+    if (!event.ok) {
+      if (event.error.kind === 'notOwner') {
+        await interaction.reply({ content: 'Só o dono do agente pode decidir.', flags: MessageFlags.Ephemeral });
+      }
+      return;
+    }
+    try {
+      await interaction.deferUpdate();
+      await this.inbox.enqueue(event.value);
+      const verdict = (event.value.payload as { verdict: string }).verdict;
+      await interaction.editReply({
+        content: `${interaction.message.content}\n\n${verdict === 'approved' ? '✅ Aprovado' : '❌ Rejeitado'}`,
+        components: [],
+      });
+    } catch (error: unknown) {
+      this.logger.error(`approval click failed interaction=${interaction.id}`, error instanceof Error ? error.stack : error);
+    }
   }
 
   private async onMessage(message: Message, ownerId: string): Promise<void> {

@@ -127,11 +127,19 @@ export const approvals = pgTable(
     sessionId: uuid('session_id')
       .notNull()
       .references(() => sessions.id),
+    userId: uuid('user_id').notNull(),
+    callId: text('call_id').notNull(),
     toolName: text('tool_name').notNull(),
     arguments: jsonb('arguments').notNull(),
     status: text('status').notNull().default('pending'),
     decidedBy: text('decided_by'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   },
-  (table) => [check('approvals_status_check', sql`${table.status} in ('pending', 'approved', 'rejected', 'expired')`)],
+  (table) => [
+    index('approvals_session_status_idx').on(table.sessionId, table.status),
+    index('approvals_status_expires_idx').on(table.status, table.expiresAt),
+    check('approvals_status_check', sql`${table.status} in ('pending', 'approved', 'rejected', 'expired')`),
+  ],
 );

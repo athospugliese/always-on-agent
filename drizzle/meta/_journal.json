@@ -15,6 +15,13 @@
       "when": 1794784020443,
       "tag": "0001_outbox_lease",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794786822768,
+      "tag": "0002_approvals",
+      "breakpoints": true
     }
   ]
 }
