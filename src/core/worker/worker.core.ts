@@ -143,3 +143,8 @@ export const planDeferral = (
     pendingState: encodePendingState({ state, callIds: requests.map((request) => request.callId), replyTo }),
   };
 };
+
+export type AbortPlan = Readonly<{ kind: 'retry' }> | Readonly<{ kind: 'fail' }>;
+
+export const planAbort = (attempts: number, maxAttempts: number): AbortPlan =>
+  attempts < maxAttempts ? { kind: 'retry' } : { kind: 'fail' };

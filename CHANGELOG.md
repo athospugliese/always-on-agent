@@ -5,9 +5,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-15
+
 ### Added
 - Entrega idempotente no Discord: cada linha da outbox vira um `nonce` com `enforce_nonce`. Um reenvio depois de crash entre o envio e o `markSent` não duplica a mensagem.
 - Testes de integração de robustez: uma run retomada que falha no modelo faz retry e executa a ação aprovada uma única vez; eventos órfãos de um worker morto são recuperados pelo sweep e respondidos uma vez.
+
+### Fixed
+- Uma run que lança exceção respeita `RUN_MAX_ATTEMPTS`. Antes, um evento envenenado ficava em retry a cada 5 s para sempre e travava a inbox do usuário.
+- `markSent` e `markFailed` só valem para o dono do lease atual. O lease da outbox caiu para 45 s, dentro da janela de deduplicação do `nonce` do Discord.
+
+### Security
+- Risco aceito: a entrega por webhook é at-least-once. Um crash entre o POST e o `markSent` repete o post.
 
 ## [0.4.0] - 2026-11-15
 

@@ -101,10 +101,13 @@ Convenções:
 | attempts | int default 0 | |
 | run_id | uuid | |
 | created_at / sent_at | timestamptz | |
-| locked_until | timestamptz null | lease do dispatcher; outra entrega só depois que vencer |
+| locked_until | timestamptz null | lease do dispatcher (45 s); outra entrega só depois que vencer |
 
 - `INDEX (status, created_at)`.
 - O dispatcher envia e marca. Uma linha por envio; nunca reenviar `sent`.
+- `markSent`/`markFailed` só valem para quem tem o lease atual (`attempts` igual ao do claim).
+- Discord: `nonce` = 25 primeiros caracteres do id, com `enforce_nonce`. O Discord só dedupe por alguns minutos, por isso o lease fica em 45 s.
+- Webhook: at-least-once (risco aceito). Um crash entre o POST e o `markSent` repete o post.
 
 ## approvals
 

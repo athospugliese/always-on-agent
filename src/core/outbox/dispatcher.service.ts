@@ -8,7 +8,7 @@ import { idempotencyKeyFor, planDelivery } from './outbox.core';
 import { OutboxRepository, type OutboxMessage } from './outbox.repository';
 
 const BATCH_SIZE = 20;
-const LEASE_MS = 120_000;
+const LEASE_MS = 45_000;
 
 @Injectable()
 export class DispatcherService {
@@ -48,14 +48,14 @@ export class DispatcherService {
     const plan = planDelivery(outcome, message.attempts, this.config.outboxMaxAttempts);
     switch (plan.kind) {
       case 'markSent':
-        await this.repository.markSent(message.id);
+        await this.repository.markSent(message.id, message.attempts);
         this.logger.log(`outbox sent id=${message.id} channel=${message.channel}`);
         return;
       case 'retryLater':
         this.logger.warn(`outbox retry id=${message.id} attempts=${String(message.attempts)} reason=${plan.reason}`);
         return;
       case 'markFailed':
-        await this.repository.markFailed(message.id);
+        await this.repository.markFailed(message.id, message.attempts);
         this.logger.error(`outbox failed id=${message.id} reason=${plan.reason}`);
         return;
       default:
