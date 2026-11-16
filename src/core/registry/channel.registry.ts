@@ -5,8 +5,13 @@ export type DeliveryError = Readonly<{ kind: 'transient' | 'permanent'; reason: 
 
 export interface ChannelSender {
   readonly channel: string;
-  send(address: string, text: string): Promise<Result<void, DeliveryError>>;
-  sendApprovalRequest?(address: string, text: string, approvalId: string): Promise<Result<void, DeliveryError>>;
+  send(address: string, text: string, idempotencyKey: string): Promise<Result<void, DeliveryError>>;
+  sendApprovalRequest?(
+    address: string,
+    text: string,
+    approvalId: string,
+    idempotencyKey: string,
+  ): Promise<Result<void, DeliveryError>>;
 }
 
 @Injectable()

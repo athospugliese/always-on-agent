@@ -44,6 +44,11 @@ export const describeSendError = (error: SendError): string => {
   }
 };
 
+export const MAX_IDEMPOTENCY_KEY_LENGTH = 25;
+
+export const idempotencyKeyFor = (outboxId: string): string =>
+  outboxId.replaceAll('-', '').slice(0, MAX_IDEMPOTENCY_KEY_LENGTH);
+
 export type DeliveryPlan =
   | Readonly<{ kind: 'markSent' }>
   | Readonly<{ kind: 'retryLater'; reason: string }>

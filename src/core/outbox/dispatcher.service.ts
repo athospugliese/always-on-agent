@@ -4,7 +4,7 @@ import type { AppConfig } from '../config/config.core';
 import { ChannelRegistry, type DeliveryError } from '../registry/channel.registry';
 import { assertNever } from '../shared/assert-never';
 import { err, type Result } from '../shared/result';
-import { planDelivery } from './outbox.core';
+import { idempotencyKeyFor, planDelivery } from './outbox.core';
 import { OutboxRepository, type OutboxMessage } from './outbox.repository';
 
 const BATCH_SIZE = 20;
@@ -33,13 +33,14 @@ export class DispatcherService {
     if (!sender) {
       return err({ kind: 'transient', reason: `no sender for ${message.channel}` });
     }
+    const key = idempotencyKeyFor(message.id);
     if (message.kind === 'message') {
-      return sender.send(message.address, message.text);
+      return sender.send(message.address, message.text, key);
     }
     if (message.approvalId === null || sender.sendApprovalRequest === undefined) {
       return err({ kind: 'permanent', reason: `${message.channel} cannot deliver approval requests` });
     }
-    return sender.sendApprovalRequest(message.address, message.text, message.approvalId);
+    return sender.sendApprovalRequest(message.address, message.text, message.approvalId, key);
   }
 
   private async deliver(message: OutboxMessage): Promise<void> {

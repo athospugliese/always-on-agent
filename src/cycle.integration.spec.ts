@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { ConsoleLogger, type INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { assistantMessage, functionCall, ScriptedModel } from '@openai/agents/testing';
+import { assistantMessage, functionCall, modelError, ScriptedModel } from '@openai/agents/testing';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGENT_MODEL } from './core/agent/agent.service';
@@ -16,6 +16,7 @@ import { TimersModule } from './features/timers/timers.module';
 import { WebhooksModule } from './features/webhooks/webhooks.module';
 import { WebhookSender } from './features/webhooks/webhooks.sender';
 import { SchedulerService } from './core/scheduler/scheduler.service';
+import { SweepService } from './core/worker/sweep.service';
 
 const replyTurn = (text: string) => [
   [functionCall('send', { text }, { callId: `call-${randomUUID()}` })],
@@ -241,5 +242,47 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await waitFor(async () => (await outboxOf(userId)).some((row) => (row.body as { text: string }).text === 'ok, não postei'));
     expect(posted.some((post) => post.text === 'NÃO POSTAR')).toBe(false);
     expect(JSON.stringify(model.lastCall?.request.input)).toContain('rejeitou');
+  });
+
+  it('retries a resumed run that crashed and executes the approved action exactly once', async () => {
+    const userId = randomUUID();
+    userIds.push(userId);
+    model.enqueue([
+      functionCall('webhook_post', { webhook: 'anuncios', content: 'post resiliente' }, { callId: `call-${randomUUID()}` }),
+    ]);
+    await inbox.enqueue(message(userId, `rs-${userId}`, 'anuncie'));
+    await waitFor(async () => (await sessionOf(userId))?.status === 'awaiting_approval');
+    const [pending] = await db.select().from(approvals).where(eq(approvals.userId, userId));
+
+    model.enqueue(modelError(new Error('connection reset')), ...replyTurn('postado depois do retry'));
+    await decide(userId, pending?.id ?? '', 'approved', `rs-ok-${userId}`);
+    await waitFor(async () => (await sessionOf(userId))?.status === 'active', 30_000);
+    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
+    await waitFor(() => Promise.resolve(posted.some((post) => post.text === 'post resiliente')));
+    expect(posted.filter((post) => post.text === 'post resiliente')).toHaveLength(1);
+    const decided = (await eventsOf(userId)).find((event) => event.kind === 'approval.decided');
+    expect(decided?.attempts).toBe(2);
+  });
+
+  it('recovers events orphaned by a dead worker and answers once', async () => {
+    const userId = randomUUID();
+    userIds.push(userId);
+    await db.insert(events).values({
+      id: randomUUID(),
+      userId,
+      source: 'discord',
+      sourceId: `orphan-${userId}`,
+      kind: 'message.received',
+      payload: { channelId: 'chan-test', text: 'oi de novo' },
+      status: 'processing',
+      attempts: 1,
+      runId: randomUUID(),
+    });
+    model.enqueue(...replyTurn('voltei'));
+    await app.get(SweepService).sweep(new Date());
+    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
+    const [event] = await eventsOf(userId);
+    expect(event?.attempts).toBe(2);
+    expect(await outboxOf(userId)).toHaveLength(1);
   });
 });
