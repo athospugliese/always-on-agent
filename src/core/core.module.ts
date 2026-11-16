@@ -1,0 +1,79 @@
+import { BullModule } from '@nestjs/bullmq';
+import { Global, Inject, Module, type OnApplicationBootstrap } from '@nestjs/common';
+import { AGENT_MODEL, AgentService } from './agent/agent.service';
+import { APP_CONFIG, ConfigModule } from './config/config.module';
+import type { AppConfig } from './config/config.core';
+import { DbModule } from './db/db.module';
+import { InboxRepository } from './inbox/inbox.repository';
+import { ApprovalRepository } from './approval/approval.repository';
+import { InboxService } from './inbox/inbox.service';
+import { MemoryRepository } from './memory/memory.repository';
+import { DispatcherProcessor } from './outbox/dispatcher.processor';
+import { DispatcherService } from './outbox/dispatcher.service';
+import { OutboxRepository } from './outbox/outbox.repository';
+import { ChannelRegistry } from './registry/channel.registry';
+import { EventRouter } from './registry/event.router';
+import { ToolRegistry } from './registry/tool.registry';
+import { SessionRepository } from './session/session.repository';
+import { SchedulerProcessor } from './scheduler/scheduler.processor';
+import { SchedulerService } from './scheduler/scheduler.service';
+import { TimerRepository } from './scheduler/timer.repository';
+import { OUTBOX_QUEUE, RUNS_QUEUE, TIMERS_QUEUE, TriggerService } from './trigger/trigger.service';
+import { RunProcessor } from './worker/run.processor';
+import { RunService } from './worker/run.service';
+import { SweepService } from './worker/sweep.service';
+import { UserLockService } from './worker/user-lock.service';
+
+const DISPATCH_INTERVAL_MS = 2_000;
+
+@Global()
+@Module({
+  imports: [
+    ConfigModule,
+    DbModule,
+    BullModule.forRootAsync({
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig) => ({
+        prefix: config.queuePrefix,
+        connection: { url: config.redisUrl, maxRetriesPerRequest: null },
+      }),
+    }),
+    BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }),
+  ],
+  providers: [
+    { provide: AGENT_MODEL, inject: [APP_CONFIG], useFactory: (config: AppConfig) => config.modelFast },
+    AgentService,
+    ToolRegistry,
+    EventRouter,
+    ChannelRegistry,
+    InboxRepository,
+    InboxService,
+    TriggerService,
+    SessionRepository,
+    OutboxRepository,
+    MemoryRepository,
+    ApprovalRepository,
+    TimerRepository,
+    SchedulerService,
+    SchedulerProcessor,
+    DispatcherService,
+    DispatcherProcessor,
+    UserLockService,
+    RunService,
+    SweepService,
+    RunProcessor,
+  ],
+  exports: [InboxService, ToolRegistry, EventRouter, ChannelRegistry],
+})
+export class CoreModule implements OnApplicationBootstrap {
+  constructor(
+    private readonly trigger: TriggerService,
+    private readonly sweeper: SweepService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    await this.trigger.scheduleSweeps(this.config.sweepIntervalMs, DISPATCH_INTERVAL_MS);
+    await this.sweeper.sweep(new Date());
+  }
+}

@@ -15,7 +15,7 @@ Convenções:
 |---|---|---|
 | id | uuid PK | |
 | user_id | uuid | dono da inbox |
-| source | text | `telegram`, `timer`, `approval`, ... |
+| source | text | `discord`, `timer`, `approval`, ... |
 | source_id | text | ID da origem; dedupe |
 | kind | text | tipo do evento (`message.received`, `timer.due`, `approval.decided`) |
 | payload | jsonb | |
@@ -27,8 +27,9 @@ Convenções:
 
 - `UNIQUE (source, source_id)`.
 - `INDEX (user_id, status, created_at)`.
-- Ao claim, `pending` vira `processing` em lote, sob `pg_advisory_xact_lock(hashtext(user_id))`.
-- `processing` antigo (crash) volta para `pending` via sweep.
+- Ao claim, `pending` vira `processing` em lote. O worker segura `pg_try_advisory_lock(hashtext(user_id))` (nível de sessão) durante toda a run.
+- `processing` órfão (crash) volta para `pending` via sweep, que só age se conseguir o lock do usuário (nenhuma run ativa).
+- A run é atômica: itens da sessão, linhas da outbox e `done` dos eventos são gravados numa única transação no fim da run.
 
 ## timers
 
@@ -46,7 +47,10 @@ Convenções:
 
 - `INDEX (status, due_at)`.
 - No disparo, insere em `events` com `source='timer'` e `source_id = timer.id || ':' || due_at`, o que torna o disparo idempotente.
-- Depois: follow-up vira `done`; schedule tem o `due_at` avançado.
+- Depois: follow-up vira `done`; schedule tem o `due_at` avançado (ocorrências perdidas durante downtime são puladas).
+- `rrule`: RFC 5545 sem `DTSTART`/`TZID` (FREQ=DAILY, WEEKLY ou MONTHLY). A âncora é `created_at`, e o horário é local em `timezone`.
+- `payload`: `{ note, replyTo }`. O evento `timer.due` leva `{ timerId, timerKind, dueAt, note, replyTo }`.
+- Criação e cancelamento entram na transação da run. Um job atrasado `tick-<id>-<dueMs>` dispara na hora, e o tick periódico (15 s) cobre perdas.
 
 ## sessions
 
@@ -55,7 +59,7 @@ Convenções:
 | id | uuid PK | |
 | user_id | uuid | |
 | status | text | `active` / `awaiting_approval` / `closed` |
-| pending_state | text null | `RunState.toString()` quando aguarda aprovação |
+| pending_state | text null | JSON `{ state, callIds, replyTo }`; `state` = `RunState.toString()` quando aguarda aprovação |
 | pending_version | int default 0 | consumo atômico da aprovação |
 | created_at / updated_at | timestamptz | |
 
@@ -97,6 +101,7 @@ Convenções:
 | attempts | int default 0 | |
 | run_id | uuid | |
 | created_at / sent_at | timestamptz | |
+| locked_until | timestamptz null | lease do dispatcher; outra entrega só depois que vencer |
 
 - `INDEX (status, created_at)`.
 - O dispatcher envia e marca. Uma linha por envio; nunca reenviar `sent`.
@@ -107,11 +112,17 @@ Convenções:
 |---|---|---|
 | id | uuid PK | |
 | session_id | uuid FK | |
+| user_id | uuid | |
+| call_id | text | `callId` da tool call interrompida; liga a decisão ao RunState |
 | tool_name | text | |
 | arguments | jsonb | |
 | status | text | `pending` → `approved` / `rejected` / `expired` |
 | decided_by | text null | |
 | decided_at | timestamptz null | |
+| created_at | timestamptz | |
+| expires_at | timestamptz | 24 h; o sweep marca `expired`, tratado como rejeição |
 
 - A decisão é consumida via `UPDATE ... WHERE id=$1 AND status='pending' RETURNING`.
 - Se 0 linhas forem afetadas, a decisão é ignorada (replay).
+- Enquanto a sessão está `awaiting_approval`, a run só consome eventos `approval.decided`. Os outros eventos esperam a retomada.
+- O pedido sai pela outbox com `kind='approval_request'` e `body = { address, text, approvalId }`. O clique gera `approval.decided` com `source_id = interaction:<id>`.

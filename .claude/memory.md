@@ -39,19 +39,28 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - [x] Canal do Discord a resumir: guild `753750142980456559`, canal `1571275417292374108`.
   - No `.env`: `DISCORD_GUILD_ID` e `DISCORD_DIGEST_CHANNEL_IDS`, separados por vírgula.
   - Seed inicial. Depois, a lista de canais vai para a memória do usuário, editável por mensagem.
-- [ ] `DISCORD_BOT_TOKEN` no `.env`. Habilitar o intent `MessageContent` no Developer Portal.
+- [x] Usuário do Discord: `user_id = uuidv5(discordUserId)`. Só mensagens de `DISCORD_OWNER_ID=1072187000846811216` viram evento (DM ou menção ao bot). A resposta vai para o mesmo canal.
+- [x] `DISCORD_BOT_TOKEN` e `DISCORD_OWNER_ID` no `.env` (2026-11-15). O token em uso vazou no chat: **trocar por um novo**.
+  - DM com o bot é barrada pelo Discord (Clyde: "não pôde ser entregue"); menção no servidor funciona. Habilitar o intent `MessageContent` no Developer Portal.
 - [ ] Chave OpenAI: o usuário quer reaproveitar a do projeto `iron-web`.
   - Só existe `.env.example` lá, e a leitura foi negada pela permissão.
   - Pendente: o usuário colocar a chave no `.env` local.
-- [ ] Remote no GitHub (o repo local já existe, sem commits).
-- [ ] Confirmar a sintaxe `{{from.feature}}` do eslint-plugin-boundaries na versão instalada.
+- [x] Remote: https://github.com/athospugliese/always-on-agent (privado), branch `main`.
+- [x] eslint-plugin-boundaries 7.4: regra `boundaries/dependencies` com `policies`; feature só importa a própria via `captured: { feature: '{{ from.element.captured.feature }}' }`. Precisa de `import/resolver` com `.ts`.
+- TypeScript 6.0.x: typescript-eslint 8.72 não suporta TS 7. `tsx` descartado (esbuild não emite decorator metadata); dev usa `nest start -b swc`.
 - [ ] Deploy futuro: Railway ou outro (ambiente local já decidido).
+
+## Riscos conhecidos
+
+- `memory_write` em `instructions.md` sem approval: prompt injection persistente se a run ler conteúdo externo (digest). Na fatia 4, colocar `needsApproval` para `instructions.md`.
+- Token do bot do Discord em uso vazou no chat: trocar.
+- Timezone vem de `DEFAULT_TIMEZONE` (env). O `CLAUDE.md` pede timezone na memória do usuário: ler de `instructions.md`/notas com fallback no env (fazer junto com o digest).
 
 ## Roadmap de fatias
 
-1. [ ] Inbox + worker + agente respondendo mensagem via `send` (ciclo básico).
-2. [ ] Memória: instruções e notas carregadas no início da run.
-3. [ ] Timers: follow-up e schedule.
+1. [x] Inbox + worker + agente respondendo mensagem via `send` (ciclo básico). Fechada em 2026-11-15 (v0.1.0).
+2. [x] Memória: instruções e notas carregadas no início da run. Fechada em 2026-11-15 (v0.2.0).
+3. [x] Timers: follow-up e schedule. Fechada em 2026-11-15 (v0.3.0).
 4. [ ] Deferred approval: pausar, aprovar pelo canal, retomar.
 5. [ ] Robustez: matar o worker no meio da run → retry sem duplicar.
 
@@ -63,3 +72,17 @@ e esperar aprovação antes de uma ação de escrita.
 ## Log
 
 - 2026-11-15: projeto criado; só documentação, sem código ainda.
+- 2026-11-15: fatia 1 fechada (branch `feat/slice-1-basic-cycle`, v0.1.0).
+  - verify-cycle: checks 1-5 e 9 PASS; 6-8 SKIP. Teste feito via `npm run inject`, porque o Discord estava desabilitado (faltava `DISCORD_BOT_TOKEN` ou `DISCORD_OWNER_ID` no `.env`).
+  - Decisões: run atômica (sessão + outbox + eventos numa transação); trigger com delay de 1 s como janela de lote; jobId `run-<userId>`; lease na outbox; `lockDuration` de 10 s nos workers BullMQ.
+  - Pendente: entrega real no Discord (token novo + `DISCORD_OWNER_ID` no `.env`); `npm run test:integration` não pode rodar com a app no ar (compartilham a fila).
+  - Achados da revisão adiados: `lockDuration` (o BullMQ renova o lock sozinho), config do Discord via `APP_CONFIG`, `openFor` ao entrar `awaiting_approval` (fatia 4).
+- 2026-11-15: ciclo confirmado no Discord real: menção `@Ferrobô tester` → run → resposta no mesmo canal.
+- 2026-11-15: fatia 2 fechada (branch `feat/slice-2-memory`, v0.2.0).
+  - Check 7 (memória) PASS no Discord real: "sempre responda em inglês" foi gravado em `instructions.md` e respeitado depois do restart.
+  - O agente grava `instructions.md` e `notes/<nome>.md` (decisão do usuário). Escritas em buffer, commitadas na transação da run. O preâmbulo não é gravado na sessão.
+  - Menção ao cargo gerenciado do bot chega sem texto quando falta o intent `MessageContent`. Recomendado ativar o intent no Developer Portal (o digest vai precisar).
+- 2026-11-15: fatia 3 fechada (branch `feat/slice-3-timers`, v0.3.0).
+  - Check 6 PASS no Discord real: "me lembre de beber água daqui a 2 minutos" criou o follow-up, que disparou na hora (`timer.due` → run → "Reminder: drink some water! 💧") e ficou `done`.
+  - RRULE via lib `rrule`, sem DTSTART/TZID, exigindo BYHOUR/BYMINUTE. Conversão de wall time com `Intl`, cobrindo gap e sobreposição de DST.
+  - Disparo: job atrasado `tick-<id>-<dueMs>` na hora certa + tick periódico de 15 s. O schedule pula ocorrências perdidas em downtime.

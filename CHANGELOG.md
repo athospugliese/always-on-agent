@@ -6,9 +6,84 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ## [Unreleased]
 
 ### Added
+- Deferred approval: a tool com `needsApproval` encerra a run. O `RunState` vai para a sessão, e o pedido sai pela outbox com botões Aprovar/Rejeitar no Discord.
+- O clique só faz `deferUpdate` e grava `approval.decided`. A run seguinte consome a decisão de forma atômica e retoma o `RunState`. Uma decisão repetida é ignorada.
+- Enquanto há aprovação pendente, só decisões são processadas. As outras mensagens esperam a retomada. Uma aprovação não decidida expira em 24 h e vale como rejeição.
+- Slice `webhooks`: tool `webhook_post` para webhooks do Discord nomeados em `DISCORD_WEBHOOKS`. O agente só vê o nome, e a URL é resolvida no dispatcher.
+- Prefixo configurável das filas do BullMQ (`QUEUE_PREFIX`). Os testes de integração usam um prefixo próprio e não disputam jobs com a app.
+
+### Changed
+- `memory_write` em `instructions.md` e `timer_schedule` passam a pedir aprovação.
+- O contexto da run vai ao SDK como objeto serializável (`{ userId, runId, runtime }`), para caber no `RunState`.
+
+### Security
+- Fechado o risco de prompt injection persistente: o agente não altera `instructions.md` sem aprovação.
+
+## [0.3.0] - 2026-11-15
+
+### Added
+- Timers: o scheduler transforma timers vencidos em eventos `timer.due` idempotentes (`source_id = <id>:<due_at>`). Follow-up vira `done`; schedule avança para a próxima ocorrência local.
+- Recorrência via RRULE (lib `rrule`) com conversão de timezone IANA, incluindo horário de verão.
+- Slice `timers`: tools `timer_followup`, `timer_schedule`, `timer_list` e `timer_cancel`, e handler de `timer.due` que responde no canal onde o timer foi criado.
+- A run informa a hora atual ao modelo, com o timezone padrão `DEFAULT_TIMEZONE` (`America/Sao_Paulo`).
+
+### Fixed
+- Conversão de horário local em transição de horário de verão: horário inexistente avança para o primeiro instante válido; horário ambíguo usa a primeira ocorrência.
+- Schedules exigem `BYHOUR` e `BYMINUTE`, para não herdar minutos e segundos da criação.
+- O log do scheduler mostra o motivo de um schedule cancelado.
+
+## [0.2.0] - 2026-11-15
+
+### Added
+- O Discord aceita menção ao cargo gerenciado do bot, e o log de mensagem ignorada mostra o autor.
+- Memória por usuário: `instructions.md` e `notes/index.md` entram no início de toda run, depois das instruções estáveis e antes dos eventos.
+- Slice `memory`: tools `memory_read`, `memory_list` e `memory_write`. A escrita só vale para `instructions.md` e `notes/<nome>.md`.
+- As escritas de memória entram na mesma transação da run (sessão, outbox e eventos).
+
+### Changed
+- O preâmbulo de memória vai ao modelo em toda run, mas não fica gravado na sessão. Assim, uma instrução revogada não sobrevive no histórico.
+
+### Security
+- `memory_write` rejeita conteúdo com cara de segredo (chaves `sk-`, tokens do Discord, webhooks, chaves privadas).
+- O log de mensagens ignoradas do Discord não grava mais o ID de outros usuários.
+- Risco conhecido: o agente grava `instructions.md` sem approval. Um conteúdo externo pode virar instrução persistente (prompt injection). O approval entra na fatia 4.
+
+### Fixed
+- Erro `50035 Invalid Form Body` do Discord é tratado como permanente: a mensagem falha sem retry.
+
+## [0.1.0] - 2026-11-15
+
+### Added
 - Documentação de arquitetura do agente always-on (inbox, timers, memória, permissões, outbox) em `.claude/CLAUDE.md`.
 - Referência do OpenAI Agents SDK, modelo de dados e glossário em `.claude/docs/`.
 - Skills `vertical-slice`, `verify-cycle` e `git-workflow`, e subagent `architecture-reviewer`.
 - `docker-compose.yml` com Postgres 17 e Redis 7.4 (AOF, `noeviction`).
 - `tsconfig.json` estrito e `eslint.config.mjs` com boundaries, proibição de comentários e regras de pure core.
 - Hooks do Claude Code: lint por arquivo editado e typecheck ao finalizar.
+- Scaffold do projeto: NestJS 12 com Fastify, build e watch via SWC, Vitest com `unplugin-swc` e config do Drizzle.
+- `.env.example` com as variáveis da fatia 1.
+- Schema do Drizzle (`events`, `timers`, `sessions`, `session_items`, `memory`, `outbox`, `approvals`) e migration inicial.
+- Core do agente: `Result`, inbox com dedupe e claim em lote, trigger BullMQ (`run-<userId>`), worker com advisory lock por usuário, `PostgresSession`, agente do Agents SDK, outbox e dispatcher.
+- Run atômica: sessão, outbox e status dos eventos gravados numa única transação no fim da run.
+- Sweep periódico: devolve eventos `processing` órfãos para `pending` e redispara usuários com eventos antigos.
+- Registries do core (`ToolRegistry`, `EventRouter`, `ChannelRegistry`) para as slices registrarem tools, tipos de evento e canais.
+- Slice `discord`: listener do Gateway (DMs e menções ao bot, só do `DISCORD_OWNER_ID`) que grava `message.received` na inbox, e entrega da outbox no mesmo canal.
+- Slice `chat`: handler de `message.received` e tool `send`, que valida a mensagem e a coloca na outbox.
+- Janela de lote: o trigger da run espera `RUN_TRIGGER_DELAY_MS` (1 s) para juntar mensagens em rajada.
+- Script `npm run inject` para gravar um evento direto na inbox sem o Discord.
+- Teste de integração do ciclo com `ScriptedModel` (`npm run test:integration`): resposta, dedupe e lote.
+
+### Changed
+- O tipo de evento `message.received` passa a viver no core da inbox, compartilhado pelas slices `discord` e `chat`.
+- jobId do trigger passa a ser `run-<userId>`, porque o BullMQ proíbe `:` em jobId.
+- Data model e glossário citam o Discord como canal, no lugar do Telegram.
+- ESLint migrado para `defineConfig` e para a regra `boundaries/dependencies` do eslint-plugin-boundaries v7 (captura `{{ from.element.captured.feature }}`).
+- TypeScript fixado em 6.0.x, a maior versão suportada pelo typescript-eslint.
+- Memória do projeto registra o remote do GitHub e o mapeamento do usuário do Discord.
+
+### Fixed
+- A outbox grava um lease (`locked_until`) no claim, para que um job de dispatch lento ou repetido não reenvie a mesma mensagem.
+- `popItem` e `clearSession` da sessão entram na transação final da run, sem apagar itens fora dela.
+- Runs com retry ou erro inesperado devolvem os eventos e agendam um novo trigger em 5 s, sem esperar o sweep.
+- O cálculo de `seq` da sessão trava a linha da sessão (`for update`).
+- Recuperação após crash do worker: o sweep redispara a run logo após liberar eventos órfãos, e o BullMQ detecta o job travado em cerca de 10 s, não 30 s.

@@ -107,7 +107,7 @@ recebe evento(s) → trabalha dentro de uma **sessão** (transcript de mensagens
 ## Regras de arquitetura
 
 - O handler grava o evento no Postgres (`source_id` UNIQUE) e então faz
-  `queue.add('run', { userId }, { jobId: \`run:${userId}\` })`. O jobId fixo junta gatilhos repetidos.
+  `queue.add('run', { userId }, { jobId: \`run-${userId}\` })`. O jobId fixo junta gatilhos repetidos (o BullMQ proíbe `:` em jobId).
 - O processor pega `pg_advisory_lock` do usuário, lê **todos** os eventos pendentes, executa uma run e marca os eventos.
 - Um sweep periódico re-enfileira usuários com eventos pendentes antigos (defesa contra perda no Redis).
 - Timers: a tabela `timers` é a fonte da verdade. Jobs atrasados / `upsertJobScheduler` do BullMQ só disparam.

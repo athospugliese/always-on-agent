@@ -1,0 +1,64 @@
+import { tool } from '@openai/agents';
+import { z } from 'zod';
+import { runtimeOf } from '../../core/agent/run-context';
+import {
+  describeMemoryError,
+  INSTRUCTIONS_PATH,
+  planMemoryWrite,
+  validateReadPath,
+} from '../../core/memory/memory.core';
+
+const contextOf = runtimeOf;
+
+const NO_CONTEXT = 'Contexto da run indisponível.';
+
+export const memoryReadTool = tool({
+  name: 'memory_read',
+  description: 'Lê um arquivo da memória do usuário, por exemplo notes/crypto.md.',
+  parameters: z.object({ path: z.string() }),
+  execute: async ({ path }, runContext): Promise<string> => {
+    const context = contextOf(runContext);
+    if (context === undefined) {
+      return NO_CONTEXT;
+    }
+    const valid = validateReadPath(path);
+    if (!valid.ok) {
+      return describeMemoryError(valid.error);
+    }
+    return (await context.readMemory(valid.value)) ?? `${path} não existe.`;
+  },
+});
+
+export const memoryListTool = tool({
+  name: 'memory_list',
+  description: 'Lista os arquivos da memória do usuário.',
+  parameters: z.object({}),
+  execute: async (_input, runContext): Promise<string> => {
+    const context = contextOf(runContext);
+    if (context === undefined) {
+      return NO_CONTEXT;
+    }
+    const paths = await context.listMemory();
+    return paths.length === 0 ? 'Memória vazia.' : paths.join('\n');
+  },
+});
+
+export const memoryWriteTool = tool({
+  name: 'memory_write',
+  description:
+    'Grava (substitui) um arquivo da memória: instructions.md ou notes/<nome>.md. Vale ao fim da run. Alterar instructions.md pede aprovação do usuário.',
+  parameters: z.object({ path: z.string(), content: z.string() }),
+  needsApproval: (_runContext, { path }) => Promise.resolve(path === INSTRUCTIONS_PATH),
+  execute: ({ path, content }, runContext): string => {
+    const context = contextOf(runContext);
+    if (context === undefined) {
+      return NO_CONTEXT;
+    }
+    const planned = planMemoryWrite(path, content);
+    if (!planned.ok) {
+      return describeMemoryError(planned.error);
+    }
+    context.stageMemory(planned.value);
+    return `${path} gravado.`;
+  },
+});

@@ -1,0 +1,83 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, asc, eq, lte } from 'drizzle-orm';
+import { DB, type Database, type Executor } from '../db/db.module';
+import { timers } from '../db/schema';
+import type { Timer, TimerKind, TimerOp, TimerPayload, TimerUpdate } from './scheduler.core';
+
+type TimerRow = typeof timers.$inferSelect;
+
+const toTimer = (row: TimerRow): Timer => ({
+  id: row.id,
+  userId: row.userId,
+  kind: row.kind as TimerKind,
+  dueAt: row.dueAt,
+  rrule: row.rrule,
+  timezone: row.timezone,
+  payload: row.payload as TimerPayload,
+  createdAt: row.createdAt,
+});
+
+@Injectable()
+export class TimerRepository {
+  constructor(@Inject(DB) private readonly db: Database) {}
+
+  async listActive(userId: string): Promise<ReadonlyArray<Timer>> {
+    const rows = await this.db
+      .select()
+      .from(timers)
+      .where(and(eq(timers.userId, userId), eq(timers.status, 'active')))
+      .orderBy(asc(timers.dueAt));
+    return rows.map(toTimer);
+  }
+
+  async applyOps(executor: Executor, userId: string, ops: ReadonlyArray<TimerOp>): Promise<void> {
+    for (const op of ops) {
+      switch (op.kind) {
+        case 'create':
+          await executor.insert(timers).values({
+            id: op.timer.id,
+            userId: op.timer.userId,
+            kind: op.timer.kind,
+            dueAt: op.timer.dueAt,
+            rrule: op.timer.rrule,
+            timezone: op.timer.timezone,
+            payload: op.timer.payload,
+            status: 'active',
+            createdAt: op.timer.createdAt,
+          });
+          break;
+        case 'cancel':
+          await executor
+            .update(timers)
+            .set({ status: 'cancelled' })
+            .where(and(eq(timers.id, op.timerId), eq(timers.userId, userId), eq(timers.status, 'active')));
+          break;
+      }
+    }
+  }
+
+  async lockDue(executor: Executor, now: Date, limit: number): Promise<ReadonlyArray<Timer>> {
+    const rows = await executor
+      .select()
+      .from(timers)
+      .where(and(eq(timers.status, 'active'), lte(timers.dueAt, now)))
+      .orderBy(asc(timers.dueAt))
+      .limit(limit)
+      .for('update', { skipLocked: true });
+    return rows.map(toTimer);
+  }
+
+  async applyUpdate(executor: Executor, timerId: string, update: TimerUpdate): Promise<void> {
+    switch (update.kind) {
+      case 'done':
+        await executor.update(timers).set({ status: 'done' }).where(eq(timers.id, timerId));
+        return;
+      case 'cancelled':
+        await executor.update(timers).set({ status: 'cancelled' }).where(eq(timers.id, timerId));
+        return;
+      case 'advance':
+        await executor.update(timers).set({ dueAt: update.dueAt }).where(eq(timers.id, timerId));
+        return;
+    }
+  }
+}

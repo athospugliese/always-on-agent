@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { err, ok } from '../shared/result';
+import { buildRunInput, type DescribeEvent } from './inbox.core';
+import type { InboxEvent } from './inbox.types';
+
+const event = (id: string, at: string, payload: unknown, kind = 'message.received'): InboxEvent => ({
+  id,
+  userId: 'user-1',
+  source: 'discord',
+  sourceId: `src-${id}`,
+  kind,
+  payload,
+  attempts: 1,
+  createdAt: new Date(at),
+});
+
+const describeText: DescribeEvent = (inboxEvent) => {
+  const payload = inboxEvent.payload as { text: string; channelId?: string };
+  return inboxEvent.kind === 'message.received'
+    ? ok({
+        text: payload.text,
+        replyTo: payload.channelId ? { channel: 'discord', address: payload.channelId } : null,
+      })
+    : err({ kind: 'unknownEventKind', eventId: inboxEvent.id, eventKind: inboxEvent.kind });
+};
+
+describe('buildRunInput', () => {
+  it('rejects an empty batch', () => {
+    expect(buildRunInput([], describeText)).toEqual(err({ kind: 'emptyBatch' }));
+  });
+
+  it('merges a batch in chronological order and keeps the latest reply target', () => {
+    const result = buildRunInput(
+      [
+        event('b', '2026-11-15T10:00:02Z', { text: 'segunda', channelId: 'c2' }),
+        event('a', '2026-11-15T10:00:01Z', { text: 'primeira', channelId: 'c1' }),
+        event('c', '2026-11-15T10:00:03Z', { text: 'terceira' }),
+      ],
+      describeText,
+    );
+    expect(result).toEqual(
+      ok({
+        text: [
+          'Novos eventos desde a última run:',
+          '[2026-11-15T10:00:01.000Z] message.received: primeira',
+          '[2026-11-15T10:00:02.000Z] message.received: segunda',
+          '[2026-11-15T10:00:03.000Z] message.received: terceira',
+        ].join('\n'),
+        replyTo: { channel: 'discord', address: 'c2' },
+        eventIds: ['a', 'b', 'c'],
+      }),
+    );
+  });
+
+  it('returns the first describe error', () => {
+    const result = buildRunInput([event('x', '2026-11-15T10:00:00Z', {}, 'mystery')], describeText);
+    expect(result).toEqual(err({ kind: 'unknownEventKind', eventId: 'x', eventKind: 'mystery' }));
+  });
+});
