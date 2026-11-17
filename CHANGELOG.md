@@ -5,6 +5,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+### Added
+- README com visão geral, arquitetura e instruções para rodar e testar.
+
 ## [0.5.0] - 2026-11-15
 
 ### Added
