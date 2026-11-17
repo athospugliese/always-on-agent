@@ -36,16 +36,12 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
   - `gpt-6-astra` ($10/$50 por MTok) só se a qualidade exigir.
 - [x] Fontes do digest: **Discord** (canais escolhidos, últimas 24h) + **Hacker News**.
   - Fontes futuras: GitHub, Google Calendar, cotações.
-- [x] Canal do Discord a resumir: guild `753750142980456559`, canal `1571275417292374108`.
-  - No `.env`: `DISCORD_GUILD_ID` e `DISCORD_DIGEST_CHANNEL_IDS`, separados por vírgula.
+- [x] Canais do Discord a resumir: configurados no `.env` em `DISCORD_GUILD_ID` e `DISCORD_DIGEST_CHANNEL_IDS` (separados por vírgula).
   - Seed inicial. Depois, a lista de canais vai para a memória do usuário, editável por mensagem.
-- [x] Usuário do Discord: `user_id = uuidv5(discordUserId)`. Só mensagens de `DISCORD_OWNER_ID=1072187000846811216` viram evento (DM ou menção ao bot). A resposta vai para o mesmo canal.
-- [x] `DISCORD_BOT_TOKEN` e `DISCORD_OWNER_ID` no `.env` (2026-11-15). O token em uso vazou no chat: **trocar por um novo**.
-  - DM com o bot é barrada pelo Discord (Clyde: "não pôde ser entregue"); menção no servidor funciona. Habilitar o intent `MessageContent` no Developer Portal.
-- [ ] Chave OpenAI: o usuário quer reaproveitar a do projeto `iron-web`.
-  - Só existe `.env.example` lá, e a leitura foi negada pela permissão.
-  - Pendente: o usuário colocar a chave no `.env` local.
-- [x] Remote: https://github.com/athospugliese/always-on-agent (privado), branch `main`.
+- [x] Usuário do Discord: `user_id = uuidv5(discordUserId)`. Só mensagens de `DISCORD_OWNER_ID` viram evento (DM ou menção ao bot). A resposta vai para o mesmo canal.
+- [x] `DISCORD_BOT_TOKEN`, `DISCORD_OWNER_ID` e `OPENAI_API_KEY` no `.env` local.
+  - DM do usuário para o bot pode ser barrada pelo Discord; menção no servidor funciona. Habilitar o intent `MessageContent` no Developer Portal.
+- [x] Remote: https://github.com/athospugliese/always-on-agent, branch `main`.
 - [x] eslint-plugin-boundaries 7.4: regra `boundaries/dependencies` com `policies`; feature só importa a própria via `captured: { feature: '{{ from.element.captured.feature }}' }`. Precisa de `import/resolver` com `.ts`.
 - TypeScript 6.0.x: typescript-eslint 8.72 não suporta TS 7. `tsx` descartado (esbuild não emite decorator metadata); dev usa `nest start -b swc`.
 - [ ] Deploy futuro: Railway ou outro (ambiente local já decidido).
@@ -53,7 +49,6 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 ## Riscos conhecidos
 
 - `memory_write` em `instructions.md` sem approval: prompt injection persistente se a run ler conteúdo externo (digest). Na fatia 4, colocar `needsApproval` para `instructions.md`.
-- Token do bot do Discord em uso vazou no chat: trocar.
 - Timezone vem de `DEFAULT_TIMEZONE` (env). O `CLAUDE.md` pede timezone na memória do usuário: ler de `instructions.md`/notas com fallback no env (fazer junto com o digest).
 
 ## Roadmap de fatias
