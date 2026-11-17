@@ -62,7 +62,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 2. [x] Memória: instruções e notas carregadas no início da run. Fechada em 2026-11-15 (v0.2.0).
 3. [x] Timers: follow-up e schedule. Fechada em 2026-11-15 (v0.3.0).
 4. [x] Deferred approval: pausar, aprovar pelo canal, retomar. Fechada em 2026-11-15 (v0.4.0).
-5. [ ] Robustez: matar o worker no meio da run → retry sem duplicar.
+5. [x] Robustez: matar o worker no meio da run → retry sem duplicar. Fechada em 2026-11-15 (v0.5.0).
 
 ## Critério de sucesso
 
@@ -92,3 +92,8 @@ e esperar aprovação antes de uma ação de escrita.
   - Durante `awaiting_approval`, só `approval.decided` é processado; o resto espera.
   - `QUEUE_PREFIX` separa as filas do teste e da app. Banco ainda compartilhado.
   - Pendente: `DISCORD_WEBHOOKS` no `.env` para testar `webhook_post` de verdade; fatia 5 (robustez) e digest.
+- 2026-11-15: fatia 5 fechada (branch `feat/slice-5-robustness`, v0.5.0). Roadmap 1 a 5 completo.
+  - `kill -9` real no meio da run: reprocessado em 16 s, 1 mensagem enviada.
+  - Nonce do Discord por linha da outbox, lease de 45 s com fencing por `attempts`, teto de tentativas também em exceções.
+  - Testes de integração: retomada com falha do modelo faz retry e executa a ação 1 vez; órfão recuperado pelo sweep.
+  - Próximo: digest (discord-source + hn-source + schedule diário, timezone na memória). Requer o intent `MessageContent`.

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { outbox } from '../db/schema';
 import type { OutboxDraft } from './outbox.core';
@@ -88,11 +88,17 @@ export class OutboxRepository {
       .map(toMessage);
   }
 
-  async markSent(id: string): Promise<void> {
-    await this.db.update(outbox).set({ status: 'sent', sentAt: sql`now()` }).where(eq(outbox.id, id));
+  async markSent(id: string, claimedAttempts: number): Promise<void> {
+    await this.db
+      .update(outbox)
+      .set({ status: 'sent', sentAt: sql`now()`, lockedUntil: null })
+      .where(and(eq(outbox.id, id), eq(outbox.attempts, claimedAttempts)));
   }
 
-  async markFailed(id: string): Promise<void> {
-    await this.db.update(outbox).set({ status: 'failed' }).where(eq(outbox.id, id));
+  async markFailed(id: string, claimedAttempts: number): Promise<void> {
+    await this.db
+      .update(outbox)
+      .set({ status: 'failed', lockedUntil: null })
+      .where(and(eq(outbox.id, id), eq(outbox.attempts, claimedAttempts)));
   }
 }

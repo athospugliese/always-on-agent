@@ -4,11 +4,11 @@ import type { AppConfig } from '../config/config.core';
 import { ChannelRegistry, type DeliveryError } from '../registry/channel.registry';
 import { assertNever } from '../shared/assert-never';
 import { err, type Result } from '../shared/result';
-import { planDelivery } from './outbox.core';
+import { idempotencyKeyFor, planDelivery } from './outbox.core';
 import { OutboxRepository, type OutboxMessage } from './outbox.repository';
 
 const BATCH_SIZE = 20;
-const LEASE_MS = 120_000;
+const LEASE_MS = 45_000;
 
 @Injectable()
 export class DispatcherService {
@@ -33,13 +33,14 @@ export class DispatcherService {
     if (!sender) {
       return err({ kind: 'transient', reason: `no sender for ${message.channel}` });
     }
+    const key = idempotencyKeyFor(message.id);
     if (message.kind === 'message') {
-      return sender.send(message.address, message.text);
+      return sender.send(message.address, message.text, key);
     }
     if (message.approvalId === null || sender.sendApprovalRequest === undefined) {
       return err({ kind: 'permanent', reason: `${message.channel} cannot deliver approval requests` });
     }
-    return sender.sendApprovalRequest(message.address, message.text, message.approvalId);
+    return sender.sendApprovalRequest(message.address, message.text, message.approvalId, key);
   }
 
   private async deliver(message: OutboxMessage): Promise<void> {
@@ -47,14 +48,14 @@ export class DispatcherService {
     const plan = planDelivery(outcome, message.attempts, this.config.outboxMaxAttempts);
     switch (plan.kind) {
       case 'markSent':
-        await this.repository.markSent(message.id);
+        await this.repository.markSent(message.id, message.attempts);
         this.logger.log(`outbox sent id=${message.id} channel=${message.channel}`);
         return;
       case 'retryLater':
         this.logger.warn(`outbox retry id=${message.id} attempts=${String(message.attempts)} reason=${plan.reason}`);
         return;
       case 'markFailed':
-        await this.repository.markFailed(message.id);
+        await this.repository.markFailed(message.id, message.attempts);
         this.logger.error(`outbox failed id=${message.id} reason=${plan.reason}`);
         return;
       default:

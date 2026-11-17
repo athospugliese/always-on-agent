@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePendingState, maxAttemptsOf, planDeferral, planRunOutcome } from './worker.core';
+import { decodePendingState, maxAttemptsOf, planAbort, planDeferral, planRunOutcome } from './worker.core';
 
 const draft = { channel: 'discord', kind: 'message' as const, body: { address: 'c', text: 'oi' } };
 
@@ -87,5 +87,12 @@ describe('deferral', () => {
     expect(decodePendingState('nope')).toBeNull();
     expect(decodePendingState('{"state":1}')).toBeNull();
     expect(decodePendingState('{"state":"s","callIds":[],"replyTo":{"channel":1}}')).toBeNull();
+  });
+});
+
+describe('planAbort', () => {
+  it('retries a crashed run until the attempt budget is spent', () => {
+    expect(planAbort(1, 3)).toEqual({ kind: 'retry' });
+    expect(planAbort(3, 3)).toEqual({ kind: 'fail' });
   });
 });

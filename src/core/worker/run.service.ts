@@ -30,6 +30,7 @@ import { UserLockService } from './user-lock.service';
 import {
   decodePendingState,
   maxAttemptsOf,
+  planAbort,
   planDeferral,
   planRunOutcome,
   type PendingState,
@@ -227,12 +228,25 @@ export class RunService {
     try {
       return await this.apply(frame, await execute());
     } catch (error: unknown) {
-      await this.inbox.release(eventIds);
-      await this.trigger.triggerRetry(frame.userId, RETRY_DELAY_MS);
+      const abort = planAbort(
+        maxAttemptsOf(frame.claimed.map((event) => event.attempts)),
+        this.config.runMaxAttempts,
+      );
       this.logger.error(
-        `run aborted run=${frame.runId} user=${frame.userId}`,
+        `run aborted run=${frame.runId} user=${frame.userId} next=${abort.kind}`,
         error instanceof Error ? error.stack : error,
       );
+      if (abort.kind === 'fail') {
+        await this.db.transaction(async (tx) => {
+          if (frame.resuming) {
+            await this.sessions.setPending(tx, frame.sessionId, null);
+          }
+          await this.inbox.markFailedWith(tx, eventIds);
+        });
+        return 'failed';
+      }
+      await this.inbox.release(eventIds);
+      await this.trigger.triggerRetry(frame.userId, RETRY_DELAY_MS);
       return 'retry';
     }
   }

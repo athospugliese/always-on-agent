@@ -74,11 +74,16 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
     await this.client.login(token);
   }
 
-  async send(address: string, text: string): Promise<Result<void, DeliveryError>> {
-    return this.deliver(address, { content: text });
+  async send(address: string, text: string, idempotencyKey: string): Promise<Result<void, DeliveryError>> {
+    return this.deliver(address, idempotencyKey, { content: text });
   }
 
-  async sendApprovalRequest(address: string, text: string, approvalId: string): Promise<Result<void, DeliveryError>> {
+  async sendApprovalRequest(
+    address: string,
+    text: string,
+    approvalId: string,
+    idempotencyKey: string,
+  ): Promise<Result<void, DeliveryError>> {
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(approvalCustomId(approvalId, 'approved'))
@@ -89,11 +94,12 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
         .setLabel('Rejeitar')
         .setStyle(ButtonStyle.Danger),
     );
-    return this.deliver(address, { content: text, components: [row] });
+    return this.deliver(address, idempotencyKey, { content: text, components: [row] });
   }
 
   private async deliver(
     address: string,
+    idempotencyKey: string,
     message: Readonly<{ content: string; components?: ReadonlyArray<ActionRowBuilder<ButtonBuilder>> }>,
   ): Promise<Result<void, DeliveryError>> {
     try {
@@ -108,6 +114,8 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
         content: message.content,
         components: [...(message.components ?? [])],
         allowedMentions: { parse: [] },
+        nonce: idempotencyKey,
+        enforceNonce: true,
       });
       return ok(undefined);
     } catch (error: unknown) {
