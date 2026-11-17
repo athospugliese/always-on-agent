@@ -8,6 +8,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ### Added
 - README com visão geral, arquitetura e instruções para rodar e testar.
 
+### Removed
+- IDs reais do Discord e notas internas removidos da documentação e dos testes, antes de abrir o repositório.
+
 ## [0.5.0] - 2026-11-15
 
 ### Added

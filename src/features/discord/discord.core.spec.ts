@@ -10,7 +10,7 @@ import {
   userIdForDiscordUser,
 } from './discord.core';
 
-const owner = '1072187000846811216';
+const owner = '100000000000000001';
 const bot = '999';
 
 const message = {
