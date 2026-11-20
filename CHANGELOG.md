@@ -8,9 +8,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ### Added
 - Plano incorpora o artigo "Building effective agent automations": marcador por fonte, fonte ilegível nunca vira silêncio, efeito só depois da entrega, heartbeat de rotina, tetos de turnos, tempo e gasto visíveis e fuso da pessoa.
 - Fatia 7 (automações confiáveis) no plano e no roadmap, com prompt de implementação.
+- Plano incorpora o artigo "Scaling Managed Agents": a sessão é um log completo e a janela de contexto é só uma visão dela, com compactação reversível, releitura do histórico, checkpoint por turno em runs longas e tempo até a primeira resposta.
+- Fatia 8 (sessão como log) no plano e no roadmap, com prompt de implementação.
 
 ### Changed
-- Fases do plano a partir de Conversas renumeradas de 7–15 para 8–16.
+- Fases do plano a partir de Conversas renumeradas de 7–15 para 9–17.
 
 ## [0.6.0] - 2026-11-20
 

@@ -194,6 +194,32 @@ Um agente no Claude Managed Agents roda por cron, lê Slack e GitHub, guarda o q
 
 Confirma o marcador por fonte, a memória guardando ponteiros e a entrega idempotente. A outbox com `nonce` e fencing já cobre o "Already posted?".
 
-O que falta para nós entra na fase 7 (automações confiáveis) e na fase 10 (digest), conforme `coworkers-plan.md` §8.10.
+O que falta para nós entra na fase 7 (automações confiáveis) e na fase 11 (digest), conforme `coworkers-plan.md` §8.10.
 
 Não adotar: `permission_policy: always_allow` para tools de MCP. Lá isso existe porque ninguém está presente para aprovar; aqui a aprovação diferida resolve.
+
+## 6. Scaling Managed Agents (anthropic.com, 08/04/2026)
+
+Artigo de Lance Martin, Gabe Cemaj e Michael Cohen: https://www.anthropic.com/research/managed-agents
+
+### Como funciona
+
+- **Três peças com interfaces estáveis:** sessão (log append-only de tudo o que aconteceu), harness (o loop que chama o modelo e roteia as tool calls) e sandbox (onde o código roda). Cada uma pode falhar ou ser trocada sem afetar as outras.
+- **Interfaces** (tabela do artigo):
+  - Session: `getSession(id)`, `getEvents(id)` (pendentes) e `emitEvent(id, event)`. Qualquer log append-only consumível a partir de qualquer ponto e com append idempotente, como Postgres ou SQLite.
+  - Orchestration: `wake(session_id)`. Qualquer agendador que chama com um ID e faz retry, como cron ou consumidor de fila.
+  - Harness: loop que faz `yield Effect<T>` e grava o progresso na sessão.
+  - Sandbox: `provision({resources})` e `execute(name, input) -> String`.
+  - Resources: `[{source_ref, mount_path}]`. Tools: `{name, description, input_schema}`.
+- **Primeiro desenho, num container só:** o container virou um "pet". Se caía, a sessão se perdia, e depurar exigia shell num ambiente com dados do usuário.
+- **Desacoplado:** o sandbox vira tool e é descartável. O harness também: um novo chama `wake`, lê a sessão e retoma do último evento.
+- **Credenciais:** no desenho acoplado, uma injeção de prompt só precisava fazer o modelo ler o próprio ambiente. O artigo considera insuficiente restringir o escopo do token. A correção estrutural é o token nunca ser alcançável de onde o código gerado roda: a credencial entra ao montar o recurso (clone do git) ou fica num cofre atrás de um proxy de MCP, com token ligado à sessão.
+- **A sessão não é a janela de contexto:** compactar e cortar tomam decisões irreversíveis. A sessão guarda tudo, e `getEvents` permite reler por posição. A transformação do que entra na janela (cache, engenharia de contexto) fica no harness.
+- **Escala:** sandbox montado só quando uma tool precisa. O tempo até o primeiro token caiu cerca de 60% no p50 e mais de 90% no p95.
+- **Suposições envelhecem:** o reset de contexto que um modelo precisava virou peso morto no seguinte.
+
+### Conclusões
+
+Valida o nosso desenho: log no Postgres, trigger com retry, worker sem estado e tools como interface. O artigo não trata de aprovação humana, timers, memória, outbox, idempotência de efeitos nem protocolo entre agentes; nisso o plano já vai além.
+
+O que falta para nós entra na fatia 8 (sessão como log), conforme `coworkers-plan.md` §8.11.

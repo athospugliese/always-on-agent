@@ -4,7 +4,7 @@ Pré-requisito: as fatias 6a, 6b e 6c mergeadas na main. Se a 6c não estiver na
 
 Antes de qualquer código, leia: .claude/CLAUDE.md, .claude/memory.md, .claude/docs/coworkers-plan.md (seções 6, 7, 8.9 e 8.10), .claude/docs/references-review.md (seção 5), .claude/docs/data-model.md, .claude/docs/openai-agents-sdk.md, .claude/docs/glossary.md e as skills vertical-slice, git-workflow e verify-cycle. Siga tudo o que está lá: Nest + Fastify, Drizzle, BullMQ só como trigger, functional core / imperative shell, Result, nenhum comentário no código.
 
-Objetivo: toda rotina agendada roda no fuso da pessoa, com tetos de turnos, tempo e gasto que avisam em vez de silenciar. Uma entrega que falha não avança a memória que dependia dela e volta ao agente como evento. Uma rotina que não rodou gera alerta. Esta fatia não inclui o digest nem fontes externas: ela prepara a base que o digest (fase 10) vai usar.
+Objetivo: toda rotina agendada roda no fuso da pessoa, com tetos de turnos, tempo e gasto que avisam em vez de silenciar. Uma entrega que falha não avança a memória que dependia dela e volta ao agente como evento. Uma rotina que não rodou gera alerta. Esta fatia não inclui o digest nem fontes externas: ela prepara a base que o digest (fase 11) vai usar.
 
 Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no CHANGELOG.md no mesmo commit.
 
@@ -34,4 +34,4 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
 - Ao fim de cada etapa, me mande 1 a 3 linhas com o que foi feito, o commit e o que vem a seguir.
 - Se uma decisão não estiver nos docs, pergunte antes de inventar. Em especial: onde fica o fuso na memória da pessoa, o múltiplo e o N da calibração do teto, o prazo do heartbeat e o nome do comando de import das rotinas.
 - Não abra PR nem faça merge sem eu pedir.
-- Fora do escopo: digest, fontes externas, marca de conteúdo externo e conversas (fase 8).
+- Fora do escopo: digest, fontes externas, marca de conteúdo externo e conversas (fase 9).

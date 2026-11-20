@@ -46,7 +46,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - TypeScript 6.0.x: typescript-eslint 8.72 não suporta TS 7. `tsx` descartado (esbuild não emite decorator metadata); dev usa `nest start -b swc`.
 - [ ] Deploy futuro: Railway ou outro (ambiente local já decidido).
 
-- [x] Evolução para espaço de AI coworkers: plano em `.claude/docs/coworkers-plan.md` (fases 6 a 16).
+- [x] Evolução para espaço de AI coworkers: plano em `.claude/docs/coworkers-plan.md` (fases 6 a 17).
   - 2026-11-20: inbox e lock por `(agent_id, conversation_id)`; bot único do Discord com nome e avatar por agente via webhook por canal (DM sai com a identidade do bot).
   - Em aberto: se a PoC vira produto (muda o fora de escopo do `CLAUDE.md`), UI, hospedagem, cofre de credenciais.
 
@@ -66,7 +66,8 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 6b. [ ] Agentes como entidade: migration com org, pessoa e agente padrão, lock por agente e conversa, tools por agente (v0.7.0).
 6c. [ ] Guardas de run: uso, orçamento, anti-loop, corte de resultado de tool, prioridade para pessoas (v0.8.0).
 7. [ ] Automações confiáveis: rotina em arquivo, fuso da pessoa, tetos visíveis, efeito só após a entrega, heartbeat (v0.9.0). Prompt: `.claude/prompts/fatia-7.md`.
-8 a 10. [ ] Conversas, agente ↔ agente, digest multiagente (ver `coworkers-plan.md` §6).
+8. [ ] Sessão como log: compactação reversível, releitura do histórico, checkpoint por turno, tempo até a primeira resposta (v0.10.0). Prompt: `.claude/prompts/fatia-8.md`.
+9 a 11. [ ] Conversas, agente ↔ agente, digest multiagente (ver `coworkers-plan.md` §6).
 
 Prompt de implementação da fase 6: `.claude/prompts/fase-6.md`.
 O digest com um agente só (hn-source) foi adiado em 2026-11-20 para depois da fase 6.
