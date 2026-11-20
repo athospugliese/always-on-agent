@@ -11,6 +11,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Decisões do plano: inbox e lock por agente e conversa; bot único do Discord com identidade por agente via webhook.
 - Plano incorpora ideias do Tucano e do OpenBot: roteador com modelo barato, classes de tool, aprovação da chamada exata, memória com origem e esquecimento, modo objetivo, gateway MCP por agente, desfazer e resumo de conversa.
 - Revisão completa de referências (Tucano, OpenBot, MCP, A2A, CaMeL, Letta, LangGraph, DBOS, AgentKit, Graphiti, mem0), com backlog de ideias por fase e lista do que não adotar.
+- Tabela de fases do plano cita os itens do backlog da revisão em cada fase.
 
 ### Added
 - README com visão geral, arquitetura e instruções para rodar e testar.

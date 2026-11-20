@@ -174,15 +174,15 @@ Cada fase é uma ou mais fatias ponta a ponta, com o mesmo processo de sempre: b
 
 | Fase | Entrega | Critério de saída |
 |---|---|---|
-| 6. Agentes como entidade | Tabela `agents`, `agent_id` nas tabelas, instruções e tools por agente, lock por agente | Dois agentes no mesmo Discord, cada um com instruções próprias, sem misturar sessão e memória |
-| 7. Conversas | `conversations`, sessão por `(agent, conversation)`, roteamento por menção + roteador com modelo barato (§8.1), resumo de conversa | Um agente mantém contextos separados em dois canais |
-| 8. Agente ↔ agente | `message_agent`, `agent_grants`, envelope, limites de profundidade e quantidade, `correlationId`, modo objetivo (§8.5) | A delega para B, B responde, A consolida; um loop forçado é cortado no limite |
-| 9. Digest multiagente | Orquestrador como objetivo com teto de turnos + agentes de fonte (`discord-source`, `hn-source`), schedule com horário e timezone na memória | Digest diário entregue; sem repetir itens (`sent/recent.md`) |
-| 10. Ambiente de deploy | Dockerfile, `ROLE`, CI, staging no Railway, OpenTelemetry | Deploy de staging pelo CI; trace de uma run de ponta a ponta |
-| 11. Multiusuário | `orgs`, `people`, `memberships`, identidades externas, aprovação por papel, `audit_log` com a chamada exata aprovada (§8.3), memória com origem e esquecimento (§8.4) | Duas pessoas na mesma org; só quem tem o papel aprova; tudo auditado |
-| 12. Control plane e UI | API REST + WebSocket, UI web: agentes, conversas, aprovações, timers, auditoria; desfazer para ações internas (§8.7) | Criar e configurar um agente pela UI, sem mexer em `.env` |
+| 6. Agentes como entidade | Tabela `agents`, `agent_id` nas tabelas, instruções e tools por agente, lock por agente e conversa; recibos de uso, orçamento, travas anti-loop, corte de resultado de tool, prioridade para pessoas (§8.9) | Dois agentes no mesmo Discord, cada um com instruções próprias, sem misturar sessão e memória |
+| 7. Conversas | `conversations`, sessão por `(agent, conversation)`, roteamento por menção + router híbrido (§8.1, §8.9), resumo de conversa | Um agente mantém contextos separados em dois canais |
+| 8. Agente ↔ agente | `message_agent`, `agent_grants`, envelope, limites de profundidade e quantidade, `correlationId`, modo objetivo (§8.5); ciclo A2A da delegação, handoff tipado com resposta literal, `ask_person`, Agent Card, triagem de passagem de vez (§8.9) | A delega para B, B responde, A consolida; um loop forçado é cortado no limite |
+| 9. Digest multiagente | Orquestrador como objetivo com teto de turnos + agentes de fonte (`discord-source`, `hn-source`), schedule com horário e timezone na memória; origem marcada no conteúdo externo, fadiga e limites de rotina, política de ocorrência perdida (§8.9) | Digest diário entregue; sem repetir itens (`sent/recent.md`) |
+| 10. Ambiente de deploy | Dockerfile, `ROLE`, CI, staging no Railway, OpenTelemetry, teste kill-restart automatizado (§8.9) | Deploy de staging pelo CI; trace de uma run de ponta a ponta |
+| 11. Multiusuário | `orgs`, `people`, `memberships`, identidades externas, aprovação por papel, `audit_log` com a chamada exata aprovada (§8.3), memória com origem e esquecimento (§8.4); iniciador na auditoria, escopo de permissão, memória com evidência e metadados, validade temporal, consolidação agendada, código de vínculo (§8.9) | Duas pessoas na mesma org; só quem tem o papel aprova; tudo auditado |
+| 12. Control plane e UI | API REST + WebSocket, UI web: agentes, conversas, aprovações, timers, auditoria; desfazer para ações internas (§8.7); pausar tudo, `Idempotency-Key` na API, export de auditoria seguro (§8.9) | Criar e configurar um agente pela UI, sem mexer em `.env` |
 | 13. Segundo canal | Slack (Socket Mode) usando o `ChannelRegistry` | Mesmo agente atende Discord e Slack, com identidade da pessoa unificada |
-| 14. Políticas e credenciais | Classes de tool leitura/escrita/sensível (§8.2), `policies` (deny antes de allow), cofre de credenciais, conectores por org, gateway MCP por agente (§8.6) | Tool bloqueada por política sem chegar a pedir aprovação; nenhuma credencial em `.env` de agente |
+| 14. Políticas e credenciais | Classes de tool leitura/escrita/sensível (§8.2), `policies` (deny antes de allow), cofre de credenciais, conectores por org, gateway MCP por agente (§8.6); ordem de decisão, piso de classe e tool nova desligada (§8.9) | Tool bloqueada por política sem chegar a pedir aprovação; nenhuma credencial em `.env` de agente |
 | 15. Multi-tenant em produção | RLS, orçamento por org, rate limits, backups, runbooks | Duas orgs isoladas em produção, com alertas e restauração testada |
 
 ## 7. Lacunas a resolver antes de implementar
