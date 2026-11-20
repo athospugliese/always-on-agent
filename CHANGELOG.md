@@ -13,6 +13,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Revisão completa de referências (Tucano, OpenBot, MCP, A2A, CaMeL, Letta, LangGraph, DBOS, AgentKit, Graphiti, mem0), com backlog de ideias por fase e lista do que não adotar.
 - Tabela de fases do plano cita os itens do backlog da revisão em cada fase.
 - README com visão geral, arquitetura e instruções para rodar e testar.
+- Prompt de implementação da fase 6 (base de engenharia, agentes como entidade e guardas de run), com etapas, critérios de saída e regras de trabalho.
+- Roadmap do projeto estendido com as fatias 6a, 6b e 6c e a convenção de branch e versão para fatias com letra.
 
 ### Changed
 - Plano revisado: lock por agente e conversa aplicado em todo o documento, transcript da conversa separado da sessão do agente, conversa obrigatória para timers e delegações, mensagem entre agentes gravada na transação da run, fase 6 dividida em base de engenharia, agentes e guardas, classes de tool antecipadas para a fase 9 e lease no lugar do advisory lock de sessão.

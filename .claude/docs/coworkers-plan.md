@@ -385,7 +385,7 @@ A revisão completa de Tucano, OpenBot e outras fontes está em `references-revi
 ## 9. Decisões em aberto
 
 - **Objetivo:** a PoC vira produto? Isso tira "multiusuário real" do fora de escopo do `CLAUDE.md`. Trava as fases 11 em diante.
-- **Digest antes da fase 6:** o digest com um agente só é o caso de uso do `CLAUDE.md` e roda na base atual. Recomendação: fazer o `hn-source` antes da 6, porque prova conteúdo externo e rotina diária com pouco código. O `discord-source` depende do intent `MessageContent`.
+- **Digest com um agente só:** decidido em 2026-11-20 deixar o `hn-source` para depois da fase 6. O `discord-source` depende do intent `MessageContent`.
 - **UI:** web própria (React + AG-UI?) ou só canais de chat no começo.
 - **Hospedagem:** Railway até qual escala; quando migrar para Kubernetes.
 - **Cofre de credenciais:** qual provedor.

@@ -62,6 +62,13 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 3. [x] Timers: follow-up e schedule. Fechada em 2026-11-15 (v0.3.0).
 4. [x] Deferred approval: pausar, aprovar pelo canal, retomar. Fechada em 2026-11-15 (v0.4.0).
 5. [x] Robustez: matar o worker no meio da run → retry sem duplicar. Fechada em 2026-11-15 (v0.5.0).
+6a. [ ] Base de engenharia: CI, banco de teste separado, seeds (v0.6.0).
+6b. [ ] Agentes como entidade: migration com org, pessoa e agente padrão, lock por agente e conversa, tools por agente (v0.7.0).
+6c. [ ] Guardas de run: uso, orçamento, anti-loop, corte de resultado de tool, prioridade para pessoas (v0.8.0).
+7 a 9. [ ] Conversas, agente ↔ agente, digest multiagente (ver `coworkers-plan.md` §6).
+
+Prompt de implementação da fase 6: `.claude/prompts/fase-6.md`.
+O digest com um agente só (hn-source) foi adiado em 2026-11-20 para depois da fase 6.
 
 ## Critério de sucesso
 
