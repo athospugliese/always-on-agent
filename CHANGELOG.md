@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-20
+
 ### Added
 - Inbox, lock, sessão e dedupe por agente e conversa: duas conversas do mesmo agente rodam em paralelo, e uma aprovação pendente numa conversa não trava as outras.
 - Agentes definidos no banco, com versões imutáveis e ponteiro para a versão ativa. O agente do SDK é montado por run a partir da versão ativa, com o subconjunto de tools dela.
