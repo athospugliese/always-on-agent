@@ -253,6 +253,8 @@ O desenho das seções 2 a 6 deixa perguntas que travam a implementação. Cada 
 
 ## 8. Referências incorporadas
 
+Revisão completa das fontes: `.claude/docs/references-review.md`.
+
 Ideias tiradas de projetos parecidos e adaptadas ao nosso modelo de servidor always-on:
 - [Tucano](https://github.com/eduwxyz/tucano): app desktop, local-first, multiagente sobre CLIs.
 - [OpenBot](https://github.com/CopilotKit/openbot): workspace self-hosted de AI coworkers.
@@ -324,6 +326,42 @@ Concretiza a compactação da §7.2. A cada N mensagens (ex.: 50) ou acima de um
 
 - O resumo é gravado na memória da conversa, e os itens antigos da sessão são substituídos por um marcador com o resumo.
 - Fatos duráveis vão para a memória do agente ou da pessoa, com origem registrada (§8.4).
+
+### 8.9 Backlog da revisão completa
+
+A revisão completa de Tucano, OpenBot e outras fontes está em `references-review.md`. As ideias abaixo complementam as seções 8.1 a 8.8. Cada uma entra como item da fatia indicada.
+
+| Ideia | Mecanismo | Origem | Fase |
+|---|---|---|---|
+| Medição de uso | Tabela de recibos por run: modelo, tokens de entrada, saída e cache, ms, custo e o item de trabalho | Tucano | 6 |
+| Orçamento real | O cache lido conta 10%. Teto por resposta: o run fica `paused`, e o comando `continue` libera (até 2 automáticos). Aviso a 80% do orçamento mensal | Tucano | 6 |
+| Travas anti-loop | Mesma chamada com o mesmo resultado: aviso na 3ª, parada na 5ª. Oito erros de tool seguidos: parada. Run sem sinal por N min: evento `run.stalled` | Tucano, OpenBot | 6 |
+| Corte de resultado de tool | Resultado acima de 40 KB é truncado com aviso para estreitar a busca | Tucano | 6 |
+| Hora fora do topo do prompt | A hora vai no cabeçalho de cada evento, não no início da mensagem, para preservar o cache | Tucano | 6 |
+| Prioridade para pessoas | Fila ou prioridade separada: resposta a pessoa e a aprovação passa à frente de rotinas e repasses | Tucano | 6 |
+| Router híbrido | Regras em código primeiro (`approval.decided`, comando, nome do agente, dono da thread). O modelo barato fica só para o resto, com saída por schema e `callCount` no estado | Inngest AgentKit, Tucano | 7 |
+| Triagem de passagem de vez | Agente que menciona outro passa por uma triagem: agradecimento e confirmação não passam, e agente ocupado só recebe se houver novidade | Tucano | 8 |
+| Ciclo de vida da delegação | A tabela `agent_requests` usa estados no estilo A2A (`submitted`, `working`, `input_required`, `completed`, `failed`, `canceled`, `rejected`). Cutucão, desistência e expiração com prazos, e flags de aviso idempotente (`told`, `late_told`) | A2A, Tucano | 8 |
+| Handoff tipado e resposta literal | `message_agent` recebe tarefa, restrições e critério de boa resposta. A resposta entra na conversa literalmente, com atribuição, sem novo passe do modelo | OpenBot | 8 |
+| `ask_person` sempre disponível | Tool padrão para o agente perguntar a uma pessoa, independente de concessões | OpenBot | 8 |
+| Agent Card | Cada agente tem `card` (descrição, skills, de quem aceita pedidos). Router e delegação usam só os cards, que formam um prefixo estável e cacheável | A2A | 8 |
+| Origem marcada no conteúdo | A run fica marcada (`tainted`) quando lê fonte externa. Com a marca, tools `write`/`sensitive` exigem aprovação, decidido pela função pura `decideApproval(class, taint, policy)`. Conteúdo externo vai delimitado no prompt | CaMeL, Tucano | 9 |
+| Fadiga de rotina | Aviso na primeira falha depois de um sucesso; desliga após 10 falhas seguidas; religar zera a contagem | OpenBot | 9 |
+| Limites de rotina | Intervalo mínimo de 15 min e máximo de 20 rotinas ativas por pessoa, validados no servidor | OpenBot | 9 |
+| Política de ocorrência perdida | Uma ocorrência perdida roda uma vez só se for de menos de 12 h; nunca acumula; é pulada se a anterior ainda roda. Hoje só pulamos | Tucano, OpenBot | 9 |
+| Iniciador na auditoria | `initiator_kind` (`person`, `routine`, `handoff`, `memory`, `system`) e `initiator_id` em toda linha, com o filtro "ninguém olhando" | OpenBot | 11 |
+| Escopo de permissão | "Permitir nesta conversa" vale só para o mesmo agente, tool, destino e conta. "Sempre permitir" nunca vale para alto risco | OpenBot, Tucano | 11, 14 |
+| Ordem de decisão | Classe e tipo da ação → regras (a mais restritiva vence) → modo vigilante. O tipo vem do nome da tool, nunca do conteúdo | OpenBot | 14 |
+| Memória com evidência | A extração automática só grava o que a pessoa disse ou confirmou, com os IDs das mensagens. Memória de DM é privada | Tucano | 11 |
+| Metadados de memória | `description`, `char_limit` e `read_only` por arquivo; memória de org é read-only para agentes; versões em `memory_revisions` | Letta | 11 |
+| Validade temporal de fatos | `valid_from` e `invalidated_at`: uma contradição invalida o fato, não apaga | Graphiti | 11 |
+| Consolidação agendada | Um schedule ou o gatilho "N runs" gera o evento `memory.consolidate`, com modelo barato e tools só de memória. Threads quietas por 10 min | Letta, Tucano | 11 |
+| Piso de classe e tool nova desligada | A classe declarada pelo conector (annotations MCP) é um piso que a configuração local não afrouxa. Tool nova de conector entra desligada até revisão | Tucano, MCP | 14 |
+| Pausar tudo | Flag global consultada pelo worker e pelo scheduler. Ao retomar, as rotinas perdidas seguem a política de ocorrência perdida | Tucano | 12 |
+| Idempotency-Key na API | Toda escrita no control plane exige a chave | OpenBot | 12 |
+| Código de vínculo de canal | Uso único, válido por 10 min, recusado se for postado em canal compartilhado | OpenBot, Tucano | 11 |
+| Teste kill-restart automatizado | Teste de integração que mata o worker no meio da run, com fixtures de respostas reais gravadas | Tucano | 10 |
+| Export de auditoria seguro | Teto de linhas com aviso de corte e proteção contra fórmula em CSV | OpenBot | 12 |
 
 ## 9. Decisões em aberto
 

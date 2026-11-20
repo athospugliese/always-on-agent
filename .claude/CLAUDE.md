@@ -13,6 +13,7 @@ Referências e skills do projeto:
 - `.claude/docs/data-model.md`: schema (fonte da verdade). Ler antes de mexer em tabelas.
 - `.claude/docs/glossary.md`: nomes oficiais dos conceitos.
 - `.claude/docs/coworkers-plan.md`: plano de longo prazo (multiagente, multiusuário, ambiente, fases 6 a 15).
+- `.claude/docs/references-review.md`: revisão de projetos de referência (Tucano, OpenBot e outros) e o que não adotar.
 - Subagent `architecture-reviewer`: revisão do diff contra a arquitetura. Rodar antes de abrir PR.
 
 Regras aplicadas por ferramenta: ESLint (`eslint.config.mjs`: boundaries, sem comentários, pure core) e hooks em `.claude/hooks/`.
