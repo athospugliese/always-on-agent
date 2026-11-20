@@ -46,6 +46,10 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - TypeScript 6.0.x: typescript-eslint 8.72 não suporta TS 7. `tsx` descartado (esbuild não emite decorator metadata); dev usa `nest start -b swc`.
 - [ ] Deploy futuro: Railway ou outro (ambiente local já decidido).
 
+- [x] Evolução para espaço de AI coworkers: plano em `.claude/docs/coworkers-plan.md` (fases 6 a 15).
+  - 2026-11-20: inbox e lock por `(agent_id, conversation_id)`; bot único do Discord com nome e avatar por agente via webhook por canal (DM sai com a identidade do bot).
+  - Em aberto: se a PoC vira produto (muda o fora de escopo do `CLAUDE.md`), UI, hospedagem, cofre de credenciais.
+
 ## Riscos conhecidos
 
 - `memory_write` em `instructions.md` sem approval: prompt injection persistente se a run ler conteúdo externo (digest). Na fatia 4, colocar `needsApproval` para `instructions.md`.

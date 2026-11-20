@@ -187,13 +187,25 @@ Cada fase é uma ou mais fatias ponta a ponta, com o mesmo processo de sempre: b
 
 ## 7. Lacunas a resolver antes de implementar
 
+### Decididas (2026-11-20)
+
+- **Lock e inbox por `(agent_id, conversation_id)`.**
+  - Só aquela conversa espera por run ou por aprovação.
+  - A memória de agente e de org usa versão otimista por arquivo (`updated_at`); o conflito vira retry da run.
+- **Identidade de saída: um bot único.** Cada agente aparece com nome e avatar próprios via webhook do Discord.
+  - O bot cria e reaproveita um webhook por canal. Precisa da permissão `Manage Webhooks`. O webhook guarda o `webhook_id`, e o token fica no cofre.
+  - O envio usa `username` e `avatar_url` do agente. O dispatcher ganha o canal `discord-agent`.
+  - Botões de aprovação funcionam porque o webhook pertence à aplicação do bot. Os cliques chegam pelo Gateway como hoje.
+  - Em DM e em threads sem webhook, a mensagem sai com a identidade do bot e o nome do agente no início do texto.
+  - Entrada: a menção é sempre ao bot. O agente é escolhido pelas regras de roteamento (nome do agente no texto, dono da thread, agente padrão do canal). Slash commands (`/ask <agente>`) ficam como evolução.
+
 O desenho das seções 2 a 6 deixa perguntas que travam a implementação. Cada lacuna abaixo tem uma proposta e a fase que precisa resolvê-la.
 
 ### 7.1 Modelo de execução
 
 | Lacuna | Por que trava | Proposta | Fase |
 |---|---|---|---|
-| **Granularidade do lock** | Com lock por agente, uma run lenta numa conversa atrasa todas as outras desse agente. Com lock por conversa, o agente pode rodar em paralelo consigo mesmo e disputar memória e timers. | Inbox e lock por `(agent_id, conversation_id)`. A memória de agente e de org é gravada com merge por arquivo (`updated_at` como versão otimista), e o conflito vira retry da run. | 6–7 |
+| **Granularidade do lock** (decidida) | Com lock por agente, uma run lenta numa conversa atrasa todas as outras desse agente. Com lock por conversa, o agente pode rodar em paralelo consigo mesmo e disputar memória e timers. | Inbox e lock por `(agent_id, conversation_id)`. A memória de agente e de org é gravada com merge por arquivo (`updated_at` como versão otimista), e o conflito vira retry da run. | 6–7 |
 | **Aprovação pendente bloqueia tudo** | Hoje `awaiting_approval` segura a inbox inteira do usuário. Por agente, uma aprovação travaria o agente em todas as conversas. | O estado pendente fica na sessão `(agent, conversation)`. Só aquela conversa espera; as outras seguem. | 7 |
 | **Fan-out de uma mensagem para vários agentes** | O dedupe atual é `UNIQUE (source, source_id)`. A mesma mensagem não consegue virar evento em duas inboxes. | O dedupe passa a ser `UNIQUE (agent_id, source, source_id)`. O roteador do gateway decide os destinatários (menção, participação na conversa, regra de interesse) e grava um evento por agente na mesma transação. | 6 |
 | **Roteamento de entrada** | Não está definido quem decide para qual agente vai uma mensagem sem menção. | Regras em ordem: menção explícita → agente dono da thread → agente padrão do canal → ignorar. As regras ficam em `conversations` e são avaliadas por função pura. | 7 |
@@ -216,7 +228,7 @@ O desenho das seções 2 a 6 deixa perguntas que travam a implementação. Cada 
 |---|---|---|---|
 | **Formato de definição do agente** | Não está definido se agente é código, YAML ou registro no banco, nem como ele é versionado. | Registro no banco (`agents` + `agent_versions` imutáveis), com import e export em YAML para revisão em PR. A versão ativa é um ponteiro. | 6 |
 | **Tools por agente** | O `ToolRegistry` atual é global: toda slice registra para o único agente. | O catálogo de tools continua sendo registrado pelas slices; cada agente escolhe um subconjunto e uma configuração (ex.: quais webhooks). O agente é montado por run a partir da versão ativa. | 6 |
-| **Identidade de saída** | Num canal com vários agentes, todos responderiam como o mesmo bot. | Decidir entre um bot por agente e um bot único com nome e avatar por mensagem (webhook do Discord por agente). | 6 |
+| **Identidade de saída** (decidida) | Num canal com vários agentes, todos responderiam como o mesmo bot. | Bot único + webhook por canal com nome e avatar do agente (ver "Decididas"). | 6 |
 | **Provedor de modelo** | Hoje só OpenAI. Agentes podem precisar de modelos diferentes, e o provedor pode cair. | Modelo por versão de agente. Fallback configurável para outro modelo do mesmo provedor. Outros provedores via endpoint compatível ou adaptador do SDK. | 10 |
 
 ### 7.4 Segurança
