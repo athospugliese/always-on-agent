@@ -12,6 +12,7 @@ Referências e skills do projeto:
 - Skill `git-workflow`: commit, PR, review e merge.
 - `.claude/docs/data-model.md`: schema (fonte da verdade). Ler antes de mexer em tabelas.
 - `.claude/docs/glossary.md`: nomes oficiais dos conceitos.
+- `.claude/docs/coworkers-plan.md`: plano de longo prazo (multiagente, multiusuário, ambiente, fases 6 a 15).
 - Subagent `architecture-reviewer`: revisão do diff contra a arquitetura. Rodar antes de abrir PR.
 
 Regras aplicadas por ferramenta: ESLint (`eslint.config.mjs`: boundaries, sem comentários, pure core) e hooks em `.claude/hooks/`.
