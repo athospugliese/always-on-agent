@@ -38,6 +38,7 @@ export default defineConfig(
         { type: 'testing', pattern: 'src/testing/**' },
         { type: 'app', pattern: 'src' },
       ],
+      'boundaries/files': [{ pattern: 'src/**/*.spec.ts', category: 'test' }],
     },
     rules: {
       'local/no-comments': 'error',
@@ -46,6 +47,7 @@ export default defineConfig(
         {
           default: 'disallow',
           policies: [
+            { from: { file: { categories: 'test' } }, allow: { to: { element: { types: ['core', 'feature', 'testing', 'app'] } } } },
             { from: { element: { type: 'core' } }, allow: { to: { element: { type: 'core' } } } },
             {
               from: { element: { type: 'feature' } },

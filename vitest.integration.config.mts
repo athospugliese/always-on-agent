@@ -1,8 +1,12 @@
 import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
-import { DEFAULT_TEST_DATABASE_URL } from './src/testing/test-database';
+import { resolveTestDatabaseUrl } from './src/testing/test-database.core';
 
-const databaseUrl = process.env.TEST_DATABASE_URL?.trim() || DEFAULT_TEST_DATABASE_URL;
+const resolved = resolveTestDatabaseUrl(process.env);
+if (!resolved.ok) {
+  throw new Error(resolved.error.message);
+}
+const databaseUrl = resolved.value.url;
 
 export default defineConfig({
   plugins: [swc.vite({ module: { type: 'es6' } })],

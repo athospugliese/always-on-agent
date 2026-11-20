@@ -23,6 +23,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ### Changed
 - `npm test` roda só os testes unitários; os testes de integração passam a rodar por `npm run test:integration` com a app no ar, porque não compartilham mais o banco com ela.
 - README documenta o `npm run seed` na subida local e o banco de teste separado usado pelos testes de integração e pelo CI.
+- A guarda do banco de teste virou pure core (`test-database.core.ts`) e passou a valer também na carga da configuração dos testes, que antes resolvia a URL por conta própria e não a aplicava.
+- Especificações ganharam a categoria `test` nos boundaries do ESLint, para poderem usar os helpers de `src/testing` sem abrir esse acesso ao código de produção.
+- A resolução do usuário dono do seed virou função pura com `Result` (`seed.core.ts`), e o contexto do Nest passa a fechar em `finally`, para não deixar o pool aberto quando a escrita falha.
+- `DATABASE_URL` do CI aponta para o banco de teste, para nenhum passo do pipeline conseguir escrever no banco da app.
 - Plano revisado: lock por agente e conversa aplicado em todo o documento, transcript da conversa separado da sessão do agente, conversa obrigatória para timers e delegações, mensagem entre agentes gravada na transação da run, fase 6 dividida em base de engenharia, agentes e guardas, classes de tool antecipadas para a fase 9 e lease no lugar do advisory lock de sessão.
 
 ### Removed

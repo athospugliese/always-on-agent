@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_TEST_DATABASE_URL, resolveTestDatabaseUrl } from './test-database';
+import { DEFAULT_TEST_DATABASE_URL, resolveTestDatabaseUrl } from './test-database.core';
 
 describe('resolveTestDatabaseUrl', () => {
   it('falls back to the local agent_test database', () => {

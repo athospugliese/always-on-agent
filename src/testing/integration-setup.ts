@@ -1,7 +1,7 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
-import { resolveTestDatabaseUrl } from './test-database';
+import { resolveTestDatabaseUrl } from './test-database.core';
 
 const MIGRATIONS_FOLDER = 'drizzle';
 
