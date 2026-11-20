@@ -9,6 +9,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Plano técnico de longo prazo para evoluir a PoC a um espaço de AI coworkers: modelo de dados, conexão entre agentes, ambiente e fases.
 - Lacunas de implementação do plano (execução, dados, agentes, segurança, operação), cada uma com proposta e fase.
 - Decisões do plano: inbox e lock por agente e conversa; bot único do Discord com identidade por agente via webhook.
+- Plano incorpora ideias do Tucano e do OpenBot: roteador com modelo barato, classes de tool, aprovação da chamada exata, memória com origem e esquecimento, modo objetivo, gateway MCP por agente, desfazer e resumo de conversa.
 
 ### Added
 - README com visão geral, arquitetura e instruções para rodar e testar.
