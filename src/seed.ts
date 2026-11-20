@@ -16,7 +16,7 @@ import { ConfigModule } from './core/config/config.module';
 import { DB, type Database, DbModule } from './core/db/db.module';
 import { memory } from './core/db/schema';
 import { OrgRepository } from './core/org/org.repository';
-import { conversationIdForChannel, DEFAULT_AGENT_SLUG, DISCORD_SOURCE } from './features/discord/discord.core';
+import { DEFAULT_AGENT_SLUG, DISCORD_SOURCE } from './features/discord/discord.core';
 import { sendTool } from './features/chat/chat.tools';
 import { memoryListTool, memoryReadTool, memoryWriteTool } from './features/memory/memory.tools';
 import {
@@ -91,7 +91,7 @@ const seedAgent = async (
           slug: definition.slug,
           displayName: definition.displayName,
           avatarUrl: definition.avatarUrl,
-          homeConversationId: conversationIdForChannel(`home:${orgId}:${definition.slug}`),
+          homeConversationId: randomUUID(),
           version: {
             instructions: definition.instructions,
             model: definition.model,

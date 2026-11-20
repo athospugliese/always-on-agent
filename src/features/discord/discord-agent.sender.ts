@@ -8,6 +8,8 @@ import {
 } from 'discord.js';
 import type { ChannelSender, Delivery, DeliveryError } from '../../core/registry/channel.registry';
 import { err, ok, type Result } from '../../core/shared/result';
+
+type WebhookLookupError = DeliveryError | Readonly<{ kind: 'noWebhookChannel'; reason: string }>;
 import { approvalCustomId, DISCORD_AGENT_CHANNEL } from './discord.core';
 import { DiscordGateway, toDeliveryError } from './discord.gateway';
 
@@ -21,8 +23,14 @@ export class DiscordAgentSender implements ChannelSender {
 
   constructor(private readonly gateway: DiscordGateway) {}
 
+  private withAgentName(delivery: Delivery): Delivery {
+    return delivery.identity === null
+      ? delivery
+      : { ...delivery, text: `**${delivery.identity.name}**: ${delivery.text}` };
+  }
+
   async send(delivery: Delivery): Promise<Result<void, DeliveryError>> {
-    return this.post(delivery, []);
+    return this.post(delivery, [], null);
   }
 
   async sendApprovalRequest(delivery: Delivery, approvalId: string): Promise<Result<void, DeliveryError>> {
@@ -36,16 +44,24 @@ export class DiscordAgentSender implements ChannelSender {
         .setLabel('Rejeitar')
         .setStyle(ButtonStyle.Danger),
     );
-    return this.post(delivery, [row]);
+    return this.post(delivery, [row], approvalId);
   }
 
   private async post(
     delivery: Delivery,
     components: ReadonlyArray<ActionRowBuilder<ButtonBuilder>>,
+    approvalId: string | null,
   ): Promise<Result<void, DeliveryError>> {
     const webhook = await this.webhookFor(delivery.address);
     if (!webhook.ok) {
-      return webhook;
+      if (webhook.error.kind !== 'noWebhookChannel') {
+        return err(webhook.error);
+      }
+      this.logger.log(`agent reply falls back to the bot identity channel=${delivery.address}`);
+      const fallback = this.withAgentName(delivery);
+      return approvalId === null
+        ? this.gateway.send(fallback)
+        : this.gateway.sendApprovalRequest(fallback, approvalId);
     }
     try {
       const identity = delivery.identity;
@@ -63,7 +79,7 @@ export class DiscordAgentSender implements ChannelSender {
     }
   }
 
-  private async webhookFor(channelId: string): Promise<Result<Webhook, DeliveryError>> {
+  private async webhookFor(channelId: string): Promise<Result<Webhook, WebhookLookupError>> {
     const cached = this.webhooks.get(channelId);
     if (cached !== undefined) {
       return ok(cached);
@@ -71,7 +87,7 @@ export class DiscordAgentSender implements ChannelSender {
     try {
       const channel = await this.gateway.client.channels.fetch(channelId);
       if (channel === null || channel.type !== ChannelType.GuildText) {
-        return err({ kind: 'permanent', reason: `channel ${channelId} does not accept webhooks` });
+        return err({ kind: 'noWebhookChannel', reason: `channel ${channelId} does not accept webhooks` });
       }
       const existing = (await channel.fetchWebhooks()).find(
         (hook) => hook.name === AGENT_WEBHOOK_NAME && hook.owner?.id === this.gateway.client.user?.id,

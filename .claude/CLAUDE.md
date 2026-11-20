@@ -112,7 +112,7 @@ recebe evento(s) → trabalha dentro de uma **sessão** (transcript de mensagens
 - O handler grava o evento no Postgres (`UNIQUE (agent_id, source, source_id)`) e então faz
   `queue.add('run', { agentId, conversationId }, { jobId: \`run-${agentId}-${conversationId}\` })`. O jobId fixo junta gatilhos repetidos (o BullMQ proíbe `:` em jobId).
 - O processor pega `pg_try_advisory_lock(hashtextextended('<agentId>:<conversationId>', 0))`, lê **todos** os eventos pendentes daquele par, executa uma run e marca os eventos.
-- A mesma mensagem pode virar um evento para mais de um agente: o dedupe é por agente, e o roteamento escolhe os agentes por função pura.
+- A mesma mensagem pode virar um evento para mais de um agente: o dedupe é por agente, e o roteamento escolhe os agentes por função pura (nome do agente no texto → agente padrão, hoje global em `DISCORD_DEFAULT_AGENT` → ignorar).
 - Um sweep periódico re-enfileira as inboxes com eventos pendentes antigos (defesa contra perda no Redis).
 - Timers: a tabela `timers` é a fonte da verdade. Jobs atrasados / `upsertJobScheduler` do BullMQ só disparam.
   Quando um timer vence, ele **insere um evento na inbox**; nunca executa o agente direto.

@@ -207,7 +207,7 @@ export class RunService {
       this.logger.log(`approval recorded agent=${base.agentId} pending=${String(plan.pending)}`);
       return 'committed';
     }
-    const resumeAgent = await this.agents.resolveVersion(pending.agentVersionId);
+    const resumeAgent = await this.agents.resolveVersion(base.agentId, pending.agentVersionId);
     if (!resumeAgent.ok) {
       return this.abandonPending(
         base,

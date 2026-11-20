@@ -19,12 +19,18 @@ export class OrgRepository {
     return row ?? null;
   }
 
-  async personByIdentity(provider: string, externalId: string): Promise<Person | null> {
+  async personByIdentity(orgId: string, provider: string, externalId: string): Promise<Person | null> {
     const [row] = await this.db
       .select({ id: people.id, orgId: people.orgId, displayName: people.displayName })
       .from(personIdentities)
       .innerJoin(people, eq(people.id, personIdentities.personId))
-      .where(and(eq(personIdentities.provider, provider), eq(personIdentities.externalId, externalId)))
+      .where(
+        and(
+          eq(people.orgId, orgId),
+          eq(personIdentities.provider, provider),
+          eq(personIdentities.externalId, externalId),
+        ),
+      )
       .limit(1);
     return row ?? null;
   }

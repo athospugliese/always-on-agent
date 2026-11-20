@@ -16,6 +16,8 @@ A partir da fatia 6b, todo trabalho pertence a uma organização, a um agente e 
 - `org_id`: tenant. Toda consulta filtra por ele.
 - `agent_id`: quem executa a run. A inbox, a sessão e a memória de agente são por agente.
 - `conversation_id`: onde o trabalho acontece. Derivado do canal por função pura, com `uuidv5` sobre `discord:channel:<channelId>` (DM e thread usam o próprio ID de canal do Discord). A tabela `conversations` só nasce na fase 7; até lá a coluna é um `uuid` sem FK.
+  - O backfill da 6b não tinha o canal nas linhas antigas (`sessions` nunca guardou canal), então ele apontou tudo para a `home_conversation_id` do agente padrão e a sessão legada foi fechada. O canal real do Discord começa com sessão nova; a memória, que é o que carrega a preferência aprendida, foi preservada.
+  - O **agente padrão** usado quando ninguém é citado é global (`DISCORD_DEFAULT_AGENT`), não por canal. O padrão por canal depende de `conversations` e entra na fase 7.
 - `person_id`: a pessoa envolvida, quando houver. Substitui o `user_id` das fatias 1 a 5. É nulo em eventos que nenhuma pessoa originou (timer, rotina).
 
 A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas do mesmo agente rodam em paralelo, e uma aprovação pendente numa conversa não trava as outras.
@@ -80,7 +82,7 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | instructions | text | prompt base |
 | model | text | alias `fast` / `strong`, resolvido por run a partir de `OPENAI_MODEL_FAST` e `OPENAI_MODEL_STRONG` |
 | tool_names | text[] | subconjunto do `ToolRegistry` global |
-| tool_config | jsonb | configuração por tool (ex.: quais webhooks) |
+| tool_config | jsonb | configuração por tool (ex.: quais webhooks). Gravada na 6b e ainda não lida na montagem das tools: a lista de webhooks continua global. Passa a valer junto com as classes de tool (fase 9) |
 | created_at | timestamptz | |
 
 - `UNIQUE (agent_id, version)`. Linhas **imutáveis**: mudar instruções ou tools cria uma versão nova e move o ponteiro.
@@ -206,7 +208,7 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | conversation_id | uuid | |
 | channel | text | `discord`, `discord-agent`, `webhook` |
 | kind | text | `message` / `approval_request` |
-| body | jsonb | |
+| body | jsonb | `{ address, text, approvalId? }` mais `identity` (`{ name, avatarUrl }`), o retrato da identidade do agente no momento da run |
 | status | text | `pending` → `sent` / `failed` |
 | attempts | int default 0 | |
 | run_id | uuid | |
@@ -217,7 +219,9 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 - O dispatcher envia e marca. Uma linha por envio; nunca reenviar `sent`.
 - `markSent`/`markFailed` só valem para quem tem o lease atual (`attempts` igual ao do claim).
 - `discord`: `nonce` = 25 primeiros caracteres do id, com `enforce_nonce`. O Discord só dedupe por alguns minutos, por isso o lease fica em 45 s.
-- `discord-agent`: webhook por canal, criado e reaproveitado pelo bot (exige `Manage Webhooks`), com `username` e `avatar_url` do agente. Em DM e em thread sem webhook, sai com a identidade do bot e o nome do agente no início do texto.
+- `discord-agent`: webhook por canal, criado e reaproveitado pelo bot (exige `Manage Webhooks`), com `username` e `avatar_url` do agente. Em DM, thread e qualquer canal que não aceite webhook, cai para o canal `discord`, com a identidade do bot e o nome do agente no início do texto.
+- `discord-agent` é **at-least-once**: a rota de webhook do Discord não aceita `nonce`/`enforce_nonce`, então um crash entre o POST e o `markSent` repete a mensagem. Só o canal `discord` tem entrega exatamente-uma-vez.
+- A identidade sai do `body`, e não do `agent_id`, para a mensagem já entregue não mudar de nome quando o agente for renomeado.
 - `webhook`: at-least-once (risco aceito). Um crash entre o POST e o `markSent` repete o post.
 
 ## approvals

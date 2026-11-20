@@ -150,13 +150,16 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
       }
       return;
     }
-    const scope = await this.approvals.scopeOf(button.value.approvalId);
-    if (scope === null) {
-      await interaction.reply({ content: 'Esse pedido de aprovação não existe mais.', flags: MessageFlags.Ephemeral });
-      return;
-    }
     try {
       await interaction.deferUpdate();
+      const scope = await this.approvals.scopeOf(button.value.approvalId);
+      if (scope === null) {
+        await interaction.followUp({
+          content: 'Esse pedido de aprovação não existe mais.',
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
       await this.inbox.enqueue(approvalEventFor(snapshot, button.value, scope));
       await interaction.editReply({
         content: `${interaction.message.content}\n\n⏳ Decisão recebida: ${button.value.verdict === 'approved' ? 'aprovar' : 'rejeitar'}`,
@@ -192,7 +195,12 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
         this.logger.warn(`discord message ignored id=${message.id} reason=${decision.reason}`);
         return;
       }
-      const person = await this.orgs.personByIdentity(DISCORD_SOURCE, addressed.value.authorId);
+      const person = await this.orgs.personByIdentity(org.id, DISCORD_SOURCE, addressed.value.authorId);
+      if (person === null) {
+        this.logger.warn(
+          `discord person not linked id=${message.id}: falling back to the derived person id. Run npm run seed.`,
+        );
+      }
       const personId = person?.id ?? personIdForDiscordUser(addressed.value.authorId);
       await this.inbox.enqueue(messageEventFor(addressed.value, decision.agent, personId));
       this.logger.log(`discord routed id=${message.id} agent=${decision.agent.slug} reason=${decision.reason}`);

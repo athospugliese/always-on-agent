@@ -94,16 +94,23 @@ export class AgentRepository {
     return ok({ identity, version: toVersion(row.version) });
   }
 
-  async resolveVersion(agentVersionId: string): Promise<Result<ResolvedAgent, AgentLookupError>> {
+  async resolveVersion(
+    agentId: string,
+    agentVersionId: string,
+  ): Promise<Result<ResolvedAgent, AgentLookupError>> {
     const [row] = await this.db
       .select({ agent: agents, version: agentVersions })
       .from(agentVersions)
       .innerJoin(agents, eq(agents.id, agentVersions.agentId))
-      .where(eq(agentVersions.id, agentVersionId))
+      .where(and(eq(agentVersions.id, agentVersionId), eq(agentVersions.agentId, agentId)))
       .limit(1);
-    return row === undefined
-      ? err({ kind: 'versionGone', agentVersionId })
-      : ok({ identity: toIdentity(row.agent), version: toVersion(row.version) });
+    if (row === undefined) {
+      return err({ kind: 'versionGone', agentVersionId });
+    }
+    const identity = toIdentity(row.agent);
+    return identity.status === 'disabled'
+      ? err({ kind: 'agentDisabled', slug: identity.slug })
+      : ok({ identity, version: toVersion(row.version) });
   }
 
   async insertAgent(executor: Executor, agent: NewAgent, versionId: string): Promise<AgentIdentity> {
