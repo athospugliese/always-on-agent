@@ -62,13 +62,13 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | slug | text | nome curto usado no roteamento e no `npm run inject --agent` |
 | display_name | text | nome exibido no Discord (webhook `username`) |
 | avatar_url | text null | webhook `avatar_url` |
-| active_version_id | uuid null FK agent_versions | ponteiro para a versão em uso |
+| home_conversation_id | uuid | conversa própria do agente; rotinas e backfill usam ela |
 | status | text | `active` / `disabled` |
 | created_at / updated_at | timestamptz | |
 
 - `UNIQUE (org_id, slug)`.
-- `active_version_id` é `DEFERRABLE INITIALLY DEFERRED`, porque agente e primeira versão nascem na mesma transação.
 - Um agente `disabled` não recebe evento: o roteamento o ignora.
+- O ponteiro para a versão ativa fica em `agent_active_versions`, e não como coluna aqui, para não criar FK circular entre `agents` e `agent_versions`.
 
 ## agent_versions
 
@@ -84,8 +84,18 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | created_at | timestamptz | |
 
 - `UNIQUE (agent_id, version)`. Linhas **imutáveis**: mudar instruções ou tools cria uma versão nova e move o ponteiro.
-- Import e export em YAML para revisão em PR. O banco continua sendo a fonte da verdade.
+- Import e export em Markdown com frontmatter (`agents/<slug>.md`): o frontmatter traz `slug`, `display_name`, `model`, `tools` e `tool_config`, e o corpo do arquivo é o `instructions`. O banco continua sendo a fonte da verdade.
 - O agente do SDK é montado por run a partir da versão ativa.
+
+## agent_active_versions
+
+| coluna | tipo | nota |
+|---|---|---|
+| agent_id | uuid PK FK agents | |
+| agent_version_id | uuid FK agent_versions | versão em uso |
+| updated_at | timestamptz | |
+
+- Trocar a versão ativa é um `UPDATE` de uma linha. As versões em si nunca mudam.
 
 ## events (inbox)
 
