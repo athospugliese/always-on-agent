@@ -19,6 +19,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - Tudo commitado por etapa verificada, numa branch por fatia; todo commit atualiza o `CHANGELOG.md` (Keep a Changelog).
 - Regras aplicadas por ESLint + hooks (lint por arquivo, tsc no Stop).
 - Estilo funcional: functional core, imperative shell; `Result` próprio; dados imutáveis; sem `fp-ts`/`Effect`.
+- 2026-11-20: dreaming e wiki por agente adotados na fatia 8 (saem do fora de escopo), a partir do artigo "The components of agent memory".
 - Ambiente local: `docker-compose.yml` só com Postgres 17 + Redis 7.4 (AOF ligado, `noeviction`).
   O NestJS roda no host (`npm run start:dev`) para ter hot reload e debug.
   Containerizar a app só depois da fatia 1, se for para o Railway ou precisar de mais réplicas.
@@ -66,7 +67,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 6b. [ ] Agentes como entidade: migration com org, pessoa e agente padrão, lock por agente e conversa, tools por agente (v0.7.0).
 6c. [ ] Guardas de run: uso, orçamento, anti-loop, corte de resultado de tool, prioridade para pessoas (v0.8.0).
 7. [ ] Automações confiáveis: rotina em arquivo, fuso da pessoa, tetos visíveis, efeito só após a entrega, heartbeat (v0.9.0). Prompt: `.claude/prompts/fatia-7.md`.
-8. [ ] Sessão como log: compactação reversível, releitura do histórico, checkpoint por turno, tempo até a primeira resposta (v0.10.0). Prompt: `.claude/prompts/fatia-8.md`.
+8. [ ] Sessão e memória em camadas: compactação reversível, releitura e busca, checkpoint por turno, tempo até a primeira resposta, contexto injetado com teto, wiki por agente mantida por dreaming (v0.10.0). Prompt: `.claude/prompts/fatia-8.md`.
 9 a 11. [ ] Conversas, agente ↔ agente, digest multiagente (ver `coworkers-plan.md` §6).
 
 Prompt de implementação da fase 6: `.claude/prompts/fase-6.md`.

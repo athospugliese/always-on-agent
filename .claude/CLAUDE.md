@@ -15,7 +15,7 @@ Referências e skills do projeto:
 - `.claude/docs/coworkers-plan.md`: plano de longo prazo (multiagente, multiusuário, ambiente, fases 6 a 17).
 - `.claude/prompts/fase-6.md`: prompt de implementação da fase 6 (6a, 6b e 6c).
 - `.claude/prompts/fatia-7.md`: prompt de implementação da fatia 7 (automações confiáveis).
-- `.claude/prompts/fatia-8.md`: prompt de implementação da fatia 8 (sessão como log).
+- `.claude/prompts/fatia-8.md`: prompt de implementação da fatia 8 (sessão e memória em camadas).
 - `.claude/docs/references-review.md`: revisão de projetos de referência (Tucano, OpenBot e outros) e o que não adotar.
 - Subagent `architecture-reviewer`: revisão do diff contra a arquitetura. Rodar antes de abrir PR.
 
@@ -60,7 +60,7 @@ recebe evento(s) → trabalha dentro de uma **sessão** (transcript de mensagens
    - Store durável próprio, fora do worker.
    - Guardar só o que o agente não consegue consultar de novo; senão, guardar um ponteiro.
    - Tipos: instruções do usuário (carregadas em toda run), notas do usuário (índice carregado no início, arquivos sob demanda), mensagens já enviadas (evita repetir), progresso por tarefa (permite retomar).
-   - "Dreaming" (curadoria offline): fora do escopo da PoC.
+   - "Dreaming" (curadoria offline): entra na fatia 8, mantendo uma wiki por agente (ver `coworkers-plan.md` §8.12).
    - Contexto inicial enxuto e com cache. Antes de compactar ou trocar de sessão, salvar fatos importantes na memória.
 4. **Permissões** (área de maior risco: a run usa o acesso do usuário sem supervisão)
    - Credenciais injetadas fora do agente (proxy); o agente nunca vê segredos.
@@ -152,4 +152,4 @@ src/features/   chat, followup, approval, digest, ... (cada uma: module + tools 
 
 ## Fora do escopo da PoC
 
-Dreaming, proxy de credenciais (usar env vars e documentar o risco), multiusuário real, evals de volume.
+Proxy de credenciais (usar env vars e documentar o risco), multiusuário real, evals de volume.

@@ -10,8 +10,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Fatia 7 (automações confiáveis) no plano e no roadmap, com prompt de implementação.
 - Plano incorpora o artigo "Scaling Managed Agents": a sessão é um log completo e a janela de contexto é só uma visão dela, com compactação reversível, releitura do histórico, checkpoint por turno em runs longas e tempo até a primeira resposta.
 - Fatia 8 (sessão como log) no plano e no roadmap, com prompt de implementação.
+- Plano incorpora o artigo "The components of agent memory": memória em camadas, contexto injetado com teto, nota com evidência e status, busca em memória e transcripts, e wiki por agente mantida por dreaming, com análise dos limites da evidência.
 
 ### Changed
+- Dreaming sai do fora de escopo da PoC e entra na fatia 8, que passa a se chamar "Sessão e memória em camadas".
 - Fases do plano a partir de Conversas renumeradas de 7–15 para 9–17.
 
 ## [0.6.0] - 2026-11-20

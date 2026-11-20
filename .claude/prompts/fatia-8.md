@@ -1,26 +1,55 @@
-Vamos implementar a fatia 8 do plano de AI coworkers: sessão como log (branch feat/slice-8-session-log, versão 0.10.0).
+Vamos implementar a fatia 8 do plano de AI coworkers: sessão e memória em camadas (branch feat/slice-8-session-memory, versão 0.10.0).
 
 Pré-requisito: a fatia 7 mergeada na main. Se não estiver, pare e me avise.
 
-Antes de qualquer código, leia: .claude/CLAUDE.md, .claude/memory.md, .claude/docs/coworkers-plan.md (seções 6, 7.2 e 8.11), .claude/docs/references-review.md (seção 6), .claude/docs/data-model.md, .claude/docs/openai-agents-sdk.md, .claude/docs/glossary.md e as skills vertical-slice, git-workflow e verify-cycle. Siga tudo o que está lá: Nest + Fastify, Drizzle, BullMQ só como trigger, functional core / imperative shell, Result, nenhum comentário no código.
+Antes de qualquer código, leia: .claude/CLAUDE.md, .claude/memory.md, .claude/docs/coworkers-plan.md (seções 6, 7.2, 8.11 e 8.12), .claude/docs/references-review.md (seções 6 e 7), .claude/docs/data-model.md, .claude/docs/openai-agents-sdk.md, .claude/docs/glossary.md e as skills vertical-slice, git-workflow e verify-cycle. Siga tudo o que está lá: Nest + Fastify, Drizzle, BullMQ só como trigger, functional core / imperative shell, Result, nenhum comentário no código.
 
-Objetivo: a sessão vira um log completo, e a janela de contexto passa a ser só uma visão dela. Uma sessão grande é resumida sem perder nada, e o agente consegue reler o passado. Uma run longa que morre no meio retoma do último checkpoint sem repetir efeitos. Cada run registra o tempo até a primeira resposta.
+Objetivo:
+- A sessão vira um log completo, e a janela de contexto passa a ser só uma visão dela. Nada é apagado.
+- Uma run longa que morre no meio retoma do último checkpoint sem repetir efeitos.
+- A memória ganha camadas: contexto injetado pequeno, notas com evidência, uma wiki por agente mantida por dreaming e busca em tudo.
+- Escritas concorrentes de memória não perdem dados.
+- Temos um eval de memória para o modelo em uso.
 
 Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no CHANGELOG.md no mesmo commit.
 
 ## Etapas
 
 1. Criar a branch a partir da main atualizada.
-2. Desenho primeiro: atualizar o data-model.md com o item de resumo na sessão (que posição ele cobre), a marca de checkpoint nos itens da sessão e a coluna do tempo até a primeira resposta no registro de run da fatia 7. Me mostre o diff do data-model.md e espere meu ok antes da migration.
-3. Marca de tool só de leitura: cada tool do catálogo declara se é só de leitura. A marca é obrigatória no registro, e as tools atuais recebem o valor certo (`memory_read`, `memory_list`, `timer_list` são de leitura; `send`, `memory_write`, `timer_followup`, `timer_schedule`, `timer_cancel` e `webhook_post` são de escrita).
-4. Janela montada por função pura: a run monta o contexto a partir da sessão (último resumo + itens depois dele), sem apagar nada. A ordem preserva o cache: conteúdo estável primeiro, volátil no fim.
-5. Compactação reversível: acima de um limite de tokens, uma run de sistema grava um resumo como item novo da sessão e salva fatos importantes na memória. Os itens antigos continuam no banco. O limite fica na versão do agente.
-6. Releitura: tool só de leitura `session_read` para o agente reler trechos antigos da própria sessão, por posição ou por texto, com limite de tamanho no resultado.
-7. Checkpoint por turno: numa run, cada turno que só usou tools de leitura é gravado na sessão, numa transação curta, com a marca de checkpoint. Efeitos de escrita continuam em buffer até o commit final da run. No retry, a run parte do último checkpoint sem reenviar a entrada nem refazer as leituras já gravadas. Confira na doc do SDK como retomar uma run a partir da sessão; se o desenho não couber, pare e me mostre as opções. A aprovação diferida continua funcionando como hoje.
-8. Tempo até a primeira resposta: do evento gravado até a primeira linha da outbox enviada, gravado por run. Um comando ou consulta mostra p50 e p95 por agente.
-9. Limites na versão do agente: os limites das guardas da 6c (anti-loop, corte de resultado, tetos) e o limite de compactação passam a ser lidos da versão do agente, com padrão por env. Se a 6c já fez isso, só confira.
-10. Acrescentar ao verify-cycle os checks 18 (sessão acima do limite gera resumo, nenhum item apagado, e o agente relê um trecho antigo com `session_read`), 19 (`kill -9` no meio de uma run longa: o retry parte do checkpoint, sem repetir leitura gravada nem efeito) e 20 (tempo até a primeira resposta registrado e consultável). Rodar o verify-cycle (todos os checks) e o architecture-reviewer, e corrigir o que apontarem.
-11. Fechar: mover as entradas para [0.10.0] com a data, atualizar o roadmap e o log em .claude/memory.md, commit final e push da branch. Pare e me peça para abrir o PR.
+2. Desenho primeiro: atualizar o data-model.md com o item de resumo na sessão (que posição ele cobre), a marca de checkpoint nos itens da sessão, a coluna do tempo até a primeira resposta no registro de run da fatia 7, o índice full-text para a busca e o formato das páginas `wiki/*.md`. A wiki mora na tabela `memory`, sem tabela nova. Me mostre o diff do data-model.md e espere meu ok antes da migration.
+3. Escrita de memória com versão otimista: a escrita só vale se o `updated_at` gravado for o mesmo que a run leu; senão, a run faz retry. Hoje o `upsert` de `src/core/memory/memory.repository.ts` faz last-write-wins. Teste de integração com duas runs concorrentes de conversas diferentes do mesmo agente escrevendo o mesmo arquivo.
+4. Marca de tool só de leitura: cada tool do catálogo declara se é só de leitura. A marca é obrigatória no registro, e as tools atuais recebem o valor certo (`memory_read`, `memory_list`, `timer_list` são de leitura; `send`, `memory_write`, `timer_followup`, `timer_schedule`, `timer_cancel` e `webhook_post` são de escrita).
+5. Janela montada por função pura: a run monta o contexto a partir da sessão (último resumo + itens depois dele), sem apagar nada. A ordem preserva o cache: conteúdo estável primeiro, volátil no fim. O contexto injetado (`instructions.md` e `notes/index.md` de cada escopo) tem teto de linhas e de bytes; acima do teto, ele é cortado e o agente recebe um aviso para descer o detalhe para uma nota ou página com link.
+6. Compactação reversível: acima de um limite de tokens, uma run de sistema grava um resumo como item novo da sessão e salva fatos importantes na memória. Os itens antigos continuam no banco. O limite fica na versão do agente.
+7. Releitura e busca, as duas só de leitura:
+   - `session_read` relê trechos da própria sessão, por posição.
+   - `memory_search` busca por texto (full-text do Postgres) em notas, wiki e sessão.
+   - As duas têm limite de tamanho no resultado.
+8. Checkpoint por turno: numa run, cada turno que só usou tools de leitura é gravado na sessão, numa transação curta, com a marca de checkpoint. Efeitos de escrita continuam em buffer até o commit final da run. No retry, a run parte do último checkpoint sem reenviar a entrada nem refazer as leituras já gravadas. Confira na doc do SDK como retomar uma run a partir da sessão; se o desenho não couber, pare e me mostre as opções. A aprovação diferida continua funcionando como hoje.
+9. Tempo até a primeira resposta: do evento gravado até a primeira linha da outbox enviada, gravado por run. Um comando ou consulta mostra p50 e p95 por agente.
+10. Limites na versão do agente: os limites das guardas da 6c (anti-loop, corte de resultado, tetos), o limite de compactação e o teto do contexto injetado são lidos da versão do agente, com padrão por env. Se a 6c já fez parte disso, só confira.
+11. Notas com evidência e instrução de leitura:
+    - O prompt base de todo agente passa a mandar ler o índice e as notas relevantes antes de agir.
+    - O prompt também manda escrever nota como regra + como o agente sabe que vale (IDs dos itens da sessão) + status `confirmado` ou `não confirmado`.
+    - `memory_write` no escopo da pessoa recusa fato sem evidência, por função pura. Notas sobre o próprio trabalho do agente não têm essa exigência.
+12. Wiki por agente mantida por dreaming:
+    - Uma rotina da fatia 7 por agente gera o evento `memory.dream`, numa conversa própria.
+    - A run de dreaming usa só tools de leitura, `memory_search` e escrita em `wiki/*` e `notes/*`. Ela nunca escreve no contexto injetado.
+    - A run corrige notas pelo transcript, cria e liga páginas com `[[página]]`, mantém `wiki/index.md`, junta duplicadas e consolida o que mudou desde a última passada.
+    - Lint por função pura: links para páginas inexistentes e páginas sem link de entrada viram tarefa da passada seguinte.
+    - Teto de tamanho: se a wiki passar de uma fração configurável do material de origem, a passada funde e resume em vez de criar.
+    - Teto de gasto próprio (fatia 7) e custo em `run_usage`.
+    - `wiki/index.md` entra no índice do contexto injetado como link, não como conteúdo.
+13. Eval de memória: comando `npm run eval:memory` que roda fora do CI, com o modelo real. Cada caso é uma sessão nova, e a memória é carregada de um caso para o outro. O relatório mostra a nota por caso, a taxa de leitura da memória e o ganho com e sem memória. Os casos ficam versionados no repositório.
+14. Acrescentar ao verify-cycle:
+    - check 18: sessão acima do limite gera resumo, nenhum item apagado, e o agente relê um trecho antigo com `session_read`;
+    - check 19: `kill -9` no meio de uma run longa; o retry parte do checkpoint, sem repetir leitura gravada nem efeito;
+    - check 20: tempo até a primeira resposta registrado e consultável;
+    - check 21: duas escritas concorrentes no mesmo arquivo de memória não perdem dados;
+    - check 22: uma nota errada é corrigida pelo dreaming a partir do transcript, e a wiki responde uma pergunta que cruza duas notas;
+    - check 23: contexto injetado acima do teto é cortado e avisa o agente.
+    Rodar o verify-cycle (todos os checks) e o architecture-reviewer, e corrigir o que apontarem.
+15. Fechar: mover as entradas para [0.10.0] com a data, atualizar o roadmap e o log em .claude/memory.md, commit final e push da branch. Pare e me peça para abrir o PR.
 
 ## Regras
 
@@ -28,6 +57,12 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
 - Se faltar alguma variável no .env, teste com `npm run inject` e me avise.
 - Nada de Co-Authored-By nos commits.
 - Ao fim de cada etapa, me mande 1 a 3 linhas com o que foi feito, o commit e o que vem a seguir.
-- Se uma decisão não estiver nos docs, pergunte antes de inventar. Em especial: o limite de tokens da compactação, quantos itens recentes entram na janela, o modelo da run de resumo e o formato da consulta de p50 e p95.
+- Se uma decisão não estiver nos docs, pergunte antes de inventar. Em especial:
+  - o limite de tokens da compactação e quantos itens recentes entram na janela;
+  - o modelo da run de resumo e o modelo do dreaming;
+  - o teto de linhas e de bytes do contexto injetado;
+  - a cadência e o teto de gasto do dreaming e a fração de tamanho da wiki;
+  - o formato da consulta de p50 e p95;
+  - quantos casos o eval de memória tem e de onde eles vêm.
 - Não abra PR nem faça merge sem eu pedir.
-- Fora do escopo: conversas e `conversation_messages` (fase 9), classes completas de tool e políticas (fases 11 e 16), sandbox.
+- Fora do escopo: conversas e `conversation_messages` (fase 9), classes completas de tool e políticas (fases 11 e 16), marca de conteúdo externo (fase 11), dreaming sobre memória de várias pessoas (fase 13), sandbox.

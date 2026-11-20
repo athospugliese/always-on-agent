@@ -163,7 +163,7 @@ Ficaram sem verificação: Temporal, Restate, AutoGen, CrewAI, Mastra, OpenHands
 ## 4. Não adotar
 
 - **Segundo motor de durabilidade** (Temporal, DBOS, Restate) e o **grafo/checkpointer do LangGraph**. Duplicam a fonte da verdade, e o Postgres com inbox e transação única já cobre isso.
-- **Grafo de conhecimento completo e banco vetorial.** Infra pesada, contra o princípio de guardar ponteiros e não conteúdo. Validade temporal e BM25 bastam por agora.
+- **Grafo de conhecimento completo e banco vetorial.** Infra pesada, contra o princípio de guardar ponteiros e não conteúdo. Validade temporal e BM25 bastam por agora. A wiki em Markdown com links entre páginas (§7) foi adotada: ela mora no store de memória e não exige grafo nem vetores.
 - **CaMeL completo** (interpretador restrito). Basta marcar a origem dos dados com uma política pura.
 - **Classificador de LLM como única defesa contra prompt injection.** Pode ser uma camada extra, nunca a barreira principal.
 - **Router 100% LLM ou chat em grupo livre** (estilo AutoGen). Usar router híbrido com limites.
@@ -223,3 +223,34 @@ Artigo de Lance Martin, Gabe Cemaj e Michael Cohen: https://www.anthropic.com/re
 Valida o nosso desenho: log no Postgres, trigger com retry, worker sem estado e tools como interface. O artigo não trata de aprovação humana, timers, memória, outbox, idempotência de efeitos nem protocolo entre agentes; nisso o plano já vai além.
 
 O que falta para nós entra na fatia 8 (sessão como log), conforme `coworkers-plan.md` §8.11.
+
+## 7. The components of agent memory (anthropic.com, 06/11/2026)
+
+Artigo de Lance Martin: https://www.anthropic.com/research/components-of-agent-memory
+
+### Como funciona
+
+- **Definição:** memória é o que o agente aprende com a experiência e guarda entre sessões como contexto legível. Não inclui ajuste de pesos, aprendizado dentro de uma conversa nem compactação.
+- **Hierarquia entre sessões**, da base ao topo: transcripts (log pesquisável), notas (observações relevantes escritas pelo modelo), representações (ex.: wikis, páginas ligadas por links) e contexto injetado (carregado em toda sessão).
+- **Dreaming:** passada offline que corrige notas comparando com os transcripts, monta representações e decide o que sobe para o contexto injetado. A analogia é a consolidação durante o sono.
+- **Memória como previsão:** escrever uma regra é apostar que ela vai valer depois. Uma nota errada desde o início, ou que envelhece, é lida e seguida em sessões futuras.
+- **CL-Bench (banco de dados, 30 perguntas, sessão nova por pergunta, gabarito depois de cada resposta):** com memória, Opus 5.5 0,655 → 0,838; Opus 5 0,564 → 0,828; Opus 4.7 0,383 → 0,700; Sonnet 5 0,306 → 0,610; Sonnet 4.6 0,330 → 0,364. Modelos melhores fecham o ciclo: regra + como sabem que vale + respostas anteriores + avisos.
+- **Regras fixas de escrita:** "record only failures" reduziu o ganho da memória (Opus 5 −0,234 e Opus 4.7 −0,150 em 3 runs; Sonnet 4.6 −0,020 em 1 run). O modelo mais fraco só ganhou com instrução explícita para ler a memória antes e testar hipóteses (0,364 → 0,641, 3 runs, desvio padrão alto).
+- **Relevância (Pokémon):** Sonnet 3.7 escreveu 413 arquivos e ganhou 1 insígnia; Fable 5 escreveu 10 arquivos, com um painel `global.md` (objetivo atual, plano, regras de uso da memória), e ganhou 4. Estado legível na tela não precisa ser guardado; estratégia e plano, sim.
+- **Dreaming corrige (Mt. Moon):** uma nota com a direção errada foi corrigida pelo transcript, e o agente avançou; sem a correção, voltou atrás e não passou da montanha.
+- **Wiki (documentos da Stainless, 25 perguntas, até 128 passadas):** wiki sozinha foi de 13% a 48%; busca sozinha, 53%; wiki com busca, de 54% a 61%, economizando cerca de 20 mil tokens por pergunta. A wiki foi de 103 páginas e 766 links para 222 páginas e 12.893 links.
+- **Wiki (Harvey LAB):** ajudou em perguntas que cruzam documentos (87% contra 73% da busca) e não ajudou em busca dentro de um documento. Numa tarefa, a wiki ficou 1,77 vez maior que o corpus, sem abstrair nada.
+- **Escritores concorrentes:** vários agentes num `provisions.md` compartilhado salvaram 41 de 57 fatos; com um dono por página, 57 de 57. Uma segunda passada consertou links para páginas inexistentes.
+- **Contexto injetado pequeno:** instrução longa reduz a aderência, e uma nota errada no topo contamina toda sessão. O Claude Code carrega só as primeiras 200 linhas ou 25 KB do `MEMORY.md`, que funciona como índice.
+- **Perguntas em aberto do próprio artigo:** quando escrever (na tarefa, perdendo foco, ou no dreaming, com atraso) e como manter a memória atual sem checar tudo. Sugestão não testada: focar no que muda e ajustar a cadência pela frequência de leitura.
+
+### Limites da evidência
+
+- Só modelos Claude. O nosso modelo rápido (`gpt-6-luna`) se parece mais com o modelo mais fraco do teste, que precisou de instrução explícita.
+- Poucas runs: Pokémon e Mt. Moon com 1 run por condição; "record only failures" com 1 a 3 runs; CL-Bench com uma tarefa só e gabarito, que o nosso assistente não tem.
+- No gráfico da wiki, o eixo é orçamento de dreaming (1M tokens por passada), não gasto medido. O ganho sobre a busca sozinha foi de 8 pontos.
+- Nada sobre segurança: os cenários são benignos e com uma pessoa só.
+
+### Conclusões
+
+Confirma guardar ponteiros, a sessão nunca apagada (fatia 8) e o contexto injetado pequeno com aprovação para subir. Adotamos a wiki com dreaming, com tetos de custo e de tamanho, lint de links e escrita só em `wiki/*` e `notes/*`. Regras de segurança da escrita (evidência para fatos sobre a pessoa, marca herdada, aprovação no contexto injetado) continuam, porque o artigo não trata de ataques. Detalhes em `coworkers-plan.md` §8.12.

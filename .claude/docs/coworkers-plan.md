@@ -186,12 +186,12 @@ A fase 6 é dividida em três partes, porque concentra a migração de schema e 
 | 6b. Agentes como entidade | Migration em três passos (§7.2) com org, pessoa e agente padrão; `agents` + `agent_versions`; `conversation_id` derivado do canal, thread ou DM; lock por agente e conversa; tools por agente; `schema_version` nos eventos; versão do agente no RunState pendente | Dois agentes no mesmo Discord, cada um com instruções próprias, sem misturar sessão e memória |
 | 6c. Guardas de run | `run_usage`, orçamento, travas anti-loop, corte de resultado de tool, hora no cabeçalho do evento, prioridade para pessoas (§8.9) | Run que estoura o orçamento fica `paused`; um loop forçado de tool é cortado |
 | 7. Automações confiáveis | Rotina declarada em arquivo, fuso da pessoa, teto de duração da run, pausa sempre visível, teto calibrado pelo uso, efeitos aplicados só após a entrega, `outbox.failed` de volta ao agente, heartbeat de rotina, registro de cada run com desfecho, falha ao ler preferências para a run (§8.10) | Rotina roda no fuso da pessoa; entrega que falha não avança a memória dependente e avisa o agente; rotina que não rodou dispara alerta; run que bate um teto avisa em vez de ficar em silêncio |
-| 8. Sessão como log | Compactação reversível (resumo como item novo, janela montada a cada run, nada apagado), tool de releitura do histórico, checkpoint por turno em runs longas com marca de tool só de leitura, tempo até a primeira resposta por run, limites das guardas na versão do agente (§8.11) | Sessão acima do limite é resumida sem apagar itens, e o agente relê um trecho antigo; run longa morta no meio retoma do checkpoint sem repetir efeito; p50 e p95 do tempo até a primeira resposta consultáveis |
+| 8. Sessão e memória em camadas | Compactação reversível (resumo como item novo, janela montada a cada run, nada apagado), tool de releitura do histórico, checkpoint por turno em runs longas com marca de tool só de leitura, tempo até a primeira resposta por run, limites das guardas na versão do agente (§8.11); teto do contexto injetado com índice e links, formato de nota com evidência e status, instrução de ler a memória antes de agir, escrita de memória com versão otimista, busca em memória e transcripts, wiki por agente mantida por dreaming agendado (corrige notas pelo transcript, cria e liga páginas, conserta links quebrados, controla o tamanho), eval de memória (§8.12) | Sessão acima do limite é resumida sem apagar itens, e o agente relê um trecho antigo; run longa morta no meio retoma do checkpoint sem repetir efeito; p50 e p95 do tempo até a primeira resposta consultáveis; uma nota errada é corrigida pelo dreaming a partir do transcript; a wiki responde uma pergunta que cruza duas notas; duas escritas concorrentes no mesmo arquivo não perdem dados |
 | 9. Conversas | Tabela `conversations`, `conversation_messages`, roteamento em código + router com modelo barato (§8.1, §8.9), resumo de conversa sobre a compactação da fase 8 (§8.8) | Um agente mantém contextos separados em dois canais e vê o que outro agente disse na mesma conversa |
 | 10. Agente ↔ agente | `message_agent`, `agent_grants`, envelope, conversa de delegação, limites de profundidade e quantidade, `correlationId`, modo objetivo (§8.5); ciclo A2A da delegação, handoff tipado com resposta literal, `ask_person`, Agent Card, triagem de passagem de vez (§8.9) | A delega para B, B responde, A consolida; um loop forçado é cortado no limite |
 | 11. Digest multiagente | Orquestrador como objetivo com teto de turnos + agentes de fonte (`discord-source`, `hn-source`), schedule com horário e timezone na memória; classes de tool (§8.2); origem marcada no conteúdo externo, fadiga e limites de rotina, política de ocorrência perdida (§8.9); fonte ilegível nunca vira silêncio, rechecagem antes de postar, registro do que foi reportado com status, regra de concisão, marca herdada pela memória (§8.10) | Digest diário entregue; sem repetir itens (`sent/recent.md`); tool de escrita pede aprovação numa run que leu fonte externa |
 | 12. Ambiente de deploy | Dockerfile, `ROLE`, staging no Railway, OpenTelemetry, lock que não depende de conexão de sessão (§7.5), teste kill-restart automatizado (§8.9) | Deploy de staging pelo CI; trace de uma run de ponta a ponta |
-| 13. Multiusuário | `memberships`, identidades externas, aprovação por papel, `audit_log` com a chamada exata aprovada (§8.3), memória com origem e esquecimento (§8.4); iniciador na auditoria, escopo de permissão, memória com evidência e metadados, validade temporal, consolidação agendada, código de vínculo (§8.9) | Duas pessoas na mesma org; só quem tem o papel aprova; tudo auditado |
+| 13. Multiusuário | `memberships`, identidades externas, aprovação por papel, `audit_log` com a chamada exata aprovada (§8.3), memória com origem e esquecimento (§8.4); iniciador na auditoria, escopo de permissão, memória com evidência e metadados, validade temporal, código de vínculo (§8.9); dreaming sobre memória de pessoas, com evidência obrigatória (§8.12) | Duas pessoas na mesma org; só quem tem o papel aprova; tudo auditado |
 | 14. Control plane e UI | API REST + WebSocket, UI web: agentes, conversas, aprovações, timers, auditoria; desfazer para ações internas (§8.7); pausar tudo, `Idempotency-Key` na API, export de auditoria seguro (§8.9) | Criar e configurar um agente pela UI, sem mexer em `.env` |
 | 15. Segundo canal | Slack (Socket Mode) usando o `ChannelRegistry` | Mesmo agente atende Discord e Slack, com identidade da pessoa unificada |
 | 16. Políticas e credenciais | `policies` por org (deny antes de allow) sobre as classes da fase 11, cofre de credenciais, conectores por org, gateway MCP por agente (§8.6); ordem de decisão, piso de classe e tool nova desligada (§8.9); credencial trocada na saída da rede, só para hosts permitidos (§8.10) | Tool bloqueada por política sem chegar a pedir aprovação; nenhuma credencial em `.env` de agente |
@@ -379,7 +379,7 @@ A revisão completa de Tucano, OpenBot e outras fontes está em `references-revi
 | Memória com evidência | A extração automática só grava o que a pessoa disse ou confirmou, com os IDs das mensagens. Memória de DM é privada | Tucano | 13 |
 | Metadados de memória | `description`, `char_limit` e `read_only` por arquivo; memória de org é read-only para agentes; versões em `memory_revisions` | Letta | 13 |
 | Validade temporal de fatos | `valid_from` e `invalidated_at`: uma contradição invalida o fato, não apaga | Graphiti | 13 |
-| Consolidação agendada | Um schedule ou o gatilho "N runs" gera o evento `memory.consolidate`, com modelo barato e tools só de memória. Threads quietas por 10 min | Letta, Tucano | 13 |
+| Consolidação agendada | Um schedule ou o gatilho "N runs" gera o evento `memory.consolidate`, com modelo barato e tools só de memória. Threads quietas por 10 min | Letta, Tucano | 8 |
 | Piso de classe e tool nova desligada | A classe declarada pelo conector (annotations MCP) é um piso que a configuração local não afrouxa. Tool nova de conector entra desligada até revisão | Tucano, MCP | 16 |
 | Pausar tudo | Flag global consultada pelo worker e pelo scheduler. Ao retomar, as rotinas perdidas seguem a política de ocorrência perdida | Tucano | 14 |
 | Idempotency-Key na API | Toda escrita no control plane exige a chave | OpenBot | 14 |
@@ -429,6 +429,38 @@ O desenho já bate com o nosso: sessão = `events` + `session_items` (log append
 | Suposições do harness envelhecem | Os limites das guardas da 6c (anti-loop, corte de resultado, tetos) ficam na versão do agente, que inclui o modelo, e não fixos no código | 8 |
 | Credencial nunca alcançável pelo código gerado | Dois padrões: a credencial entra ao montar o recurso (ex.: clone do git) ou fica no cofre atrás do proxy, com token ligado à run. Restringir o escopo do token não basta | 16 |
 | Sandbox como tool | Se o ambiente de execução entrar (§9): `execute(name, input) -> string`, montado só quando uma tool precisar, descartável e sem credenciais dentro | §9 |
+
+### 8.12 Memória em camadas e wiki (artigo "The components of agent memory")
+
+Fonte: [anthropic.com/research/components-of-agent-memory](https://www.anthropic.com/research/components-of-agent-memory), 06/11/2026. Hierarquia de quatro camadas entre uma sessão e a próxima: transcripts (log pesquisável), notas escritas pelo agente, representações (wikis) e contexto injetado em toda sessão. O dreaming é uma passada offline que move informação entre as camadas. Análise e limites da evidência em `references-review.md` §7.
+
+Decisão de 2026-11-20: adotar a wiki e o dreaming na fatia 8. Isso tira "Dreaming" do fora de escopo do `CLAUDE.md`.
+
+Como as camadas viram o nosso modelo:
+
+| Camada do artigo | Nosso equivalente |
+|---|---|
+| Transcripts | `session_items`, nunca apagados (§8.11), com busca |
+| Notas | `notes/*.md` por escopo, escritas pelo agente na run |
+| Representações | `wiki/*.md` por agente, páginas ligadas por `[[página]]`, com `wiki/index.md` como entrada |
+| Contexto injetado | `instructions.md` + `notes/index.md` de cada escopo, com teto de tamanho |
+
+| Ideia | Mecanismo no nosso modelo | Fase |
+|---|---|---|
+| Contexto injetado pequeno | Teto de linhas e bytes no que é carregado em toda run (como as 200 linhas ou 25 KB do `MEMORY.md` do Claude Code). Acima do teto, o agente é avisado e o detalhe desce para uma nota ou página com link. Subir algo para o contexto injetado continua exigindo aprovação | 8 |
+| Nota com evidência e status | A nota traz a regra, como o agente sabe que ela vale (IDs dos itens da sessão) e o status `confirmado` ou `não confirmado`. Fatos sobre a pessoa exigem evidência; o que o agente aprende sobre o próprio trabalho é livre | 8 |
+| Ler antes de agir | Instrução explícita para ler o índice e as notas relevantes antes de agir. O artigo só viu ganho com instrução no modelo mais fraco, que é o nível do nosso `OPENAI_MODEL_FAST` | 8 |
+| Um escritor por arquivo | Escrita de memória com versão otimista (`updated_at` lido = `updated_at` gravado); conflito vira retry da run. Na wiki, uma página tem um dono por passada | 8 |
+| Busca em memória e transcripts | Tool só de leitura `memory_search` por texto (full-text do Postgres) em notas, wiki e sessão. No artigo, wiki com busca bateu cada uma sozinha | 8 |
+| Wiki mantida por dreaming | Uma rotina da fatia 7 gera o evento `memory.dream` para o agente, numa conversa própria. A run usa só tools de leitura, `memory_search` e escrita em `wiki/*` e `notes/*`; nunca escreve no contexto injetado. Ela corrige notas pelo transcript, cria e liga páginas, junta duplicadas e consolida o que mudou desde a última passada | 8 |
+| Lint da wiki | Função pura que acha links para páginas inexistentes e páginas sem nenhum link de entrada. A passada seguinte conserta | 8 |
+| Teto de tamanho da wiki | Se a wiki passar de uma fração configurável do material de origem, a passada resume e funde páginas em vez de criar. No artigo, uma wiki ficou 1,77 vez maior que o corpus e não abstraía nada | 8 |
+| Custo do dreaming | Cada passada tem teto de gasto próprio (fatia 7) e registro em `run_usage`. Cadência configurável, priorizando o que mudou e o que é mais lido | 8 |
+| Eval de memória | Harness com sessão nova por caso e memória carregada de um caso para o outro: nota por caso, taxa de leitura da memória e ganho com e sem memória para o modelo em uso | 8 |
+| Marca herdada pela wiki | Página escrita a partir de transcript com conteúdo externo herda a marca (§8.10) | 11 |
+| Dreaming sobre memória de pessoas | Com várias pessoas, o dreaming só promove fato sobre uma pessoa com evidência dela, e nunca mistura memória de DM com a de canal | 13 |
+
+O que o artigo não cobre e continua sendo nosso: segurança da memória (injeção, escrita adversária), aprovação, origem, esquecimento e validade temporal.
 
 ## 9. Decisões em aberto
 
