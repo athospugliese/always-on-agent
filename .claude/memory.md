@@ -62,7 +62,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 3. [x] Timers: follow-up e schedule. Fechada em 2026-11-15 (v0.3.0).
 4. [x] Deferred approval: pausar, aprovar pelo canal, retomar. Fechada em 2026-11-15 (v0.4.0).
 5. [x] Robustez: matar o worker no meio da run → retry sem duplicar. Fechada em 2026-11-15 (v0.5.0).
-6a. [ ] Base de engenharia: CI, banco de teste separado, seeds (v0.6.0).
+6a. [x] Base de engenharia: CI, banco de teste separado, seeds. Fechada em 2026-11-20 (v0.6.0).
 6b. [ ] Agentes como entidade: migration com org, pessoa e agente padrão, lock por agente e conversa, tools por agente (v0.7.0).
 6c. [ ] Guardas de run: uso, orçamento, anti-loop, corte de resultado de tool, prioridade para pessoas (v0.8.0).
 7 a 9. [ ] Conversas, agente ↔ agente, digest multiagente (ver `coworkers-plan.md` §6).
@@ -103,3 +103,11 @@ e esperar aprovação antes de uma ação de escrita.
   - Nonce do Discord por linha da outbox, lease de 45 s com fencing por `attempts`, teto de tentativas também em exceções.
   - Testes de integração: retomada com falha do modelo faz retry e executa a ação 1 vez; órfão recuperado pelo sweep.
   - Próximo: digest (discord-source + hn-source + schedule diário, timezone na memória). Requer o intent `MessageContent`.
+- 2026-11-20: fatia 6a fechada (branch `feat/slice-6a-engineering-base`, v0.6.0).
+  - Banco de teste `agent_test`, separado do banco da app. O container cria na primeira subida (`docker/postgres/init/`); em volume já existente, quem cria é a preparação da suíte, que também aplica as migrations. A suíte recusa qualquer banco cujo nome não termine em `_test`, e a guarda roda tanto na carga da configuração quanto no setup.
+  - Com banco e `QUEUE_PREFIX` próprios, `npm run test:integration` passou 9/9 **com `npm run start:dev` no ar e o bot conectado ao Discord**: a app fez 0 runs e 0 erros durante a suíte, e o banco dela ficou intacto. Resolve a pendência da fatia 1.
+  - `npm test` roda só os unitários (85). Configuração de integração separada em `vitest.integration.config.mts`.
+  - `npm run seed` idempotente: garante `instructions.md` e `notes/index.md` do dono com `onConflictDoNothing`, sem sobrescrever (preservou o "sempre responda em inglês" gravado na fatia 2). Org, pessoa e agentes entram na 6b.
+  - CI em `.github/workflows/ci.yml`: lint, typecheck, unitários, integração (Postgres 17 + Redis 7.4 como services) e build, com o Node do `.nvmrc` e sem segredo nenhum. Só executa de verdade quando o PR abre.
+  - Boundaries: specs ganharam a categoria `test` (`boundaries/files`) para usar `src/testing` sem liberar esse acesso ao código de produção. Verificado por probe: core de produção importando `testing` falha o lint; spec passa.
+  - architecture-reviewer: nenhum invariante quebrado. 6 dos 8 achados corrigidos. Recusados: reusar `MemoryRepository` no seed (o `upsert` dele sobrescreve, e o seed não pode) e fazer `npm run seed` buildar sozinho (segue o padrão do `npm run inject`).

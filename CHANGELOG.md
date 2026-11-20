@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-20
+
 ### Added
 - Plano técnico de longo prazo para evoluir a PoC a um espaço de AI coworkers: modelo de dados, conexão entre agentes, ambiente e fases.
 - Lacunas de implementação do plano (execução, dados, agentes, segurança, operação), cada uma com proposta e fase.
