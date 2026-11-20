@@ -1,0 +1,23 @@
+import swc from 'unplugin-swc';
+import { defineConfig } from 'vitest/config';
+import { DEFAULT_TEST_DATABASE_URL } from './src/testing/test-database';
+
+const databaseUrl = process.env.TEST_DATABASE_URL?.trim() || DEFAULT_TEST_DATABASE_URL;
+
+export default defineConfig({
+  plugins: [swc.vite({ module: { type: 'es6' } })],
+  test: {
+    include: ['src/**/*.integration.spec.ts'],
+    globalSetup: ['./src/testing/integration-setup.ts'],
+    env: {
+      INTEGRATION: '1',
+      DATABASE_URL: databaseUrl,
+      TEST_DATABASE_URL: databaseUrl,
+      QUEUE_PREFIX: 'agent-test',
+    },
+    fileParallelism: false,
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+    environment: 'node',
+  },
+});

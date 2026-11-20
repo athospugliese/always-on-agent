@@ -22,7 +22,7 @@ export default defineConfig(
   {
     languageOptions: {
       parserOptions: {
-        projectService: { allowDefaultProject: ['*.config.ts', '*.config.mts'], defaultProject: 'tsconfig.json' },
+        projectService: { allowDefaultProject: ['*.config.ts', '*.config.mts', '*.config.mjs'], defaultProject: 'tsconfig.json' },
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -35,6 +35,7 @@ export default defineConfig(
       'boundaries/elements': [
         { type: 'core', pattern: 'src/core/**' },
         { type: 'feature', pattern: 'src/features/*', capture: ['feature'] },
+        { type: 'testing', pattern: 'src/testing/**' },
         { type: 'app', pattern: 'src' },
       ],
     },
@@ -55,6 +56,7 @@ export default defineConfig(
                 ],
               },
             },
+            { from: { element: { type: 'testing' } }, allow: { to: { element: { type: 'core' } } } },
             { from: { element: { type: 'app' } }, allow: { to: { element: { types: ['core', 'feature'] } } } },
           ],
         },

@@ -15,8 +15,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - README com visão geral, arquitetura e instruções para rodar e testar.
 - Prompt de implementação da fase 6 (base de engenharia, agentes como entidade e guardas de run), com etapas, critérios de saída e regras de trabalho.
 - Roadmap do projeto estendido com as fatias 6a, 6b e 6c e a convenção de branch e versão para fatias com letra.
+- Banco de teste `agent_test` separado do banco da app: criado na subida do container do Postgres e, em bancos já existentes, pela preparação da suíte, que aplica as migrations antes dos testes.
+- Configuração própria dos testes de integração (`vitest.integration.config.mts`), com `QUEUE_PREFIX` e banco de teste isolados, e recusa de rodar contra um banco cujo nome não termine em `_test`.
 
 ### Changed
+- `npm test` roda só os testes unitários; os testes de integração passam a rodar por `npm run test:integration` com a app no ar, porque não compartilham mais o banco com ela.
 - Plano revisado: lock por agente e conversa aplicado em todo o documento, transcript da conversa separado da sessão do agente, conversa obrigatória para timers e delegações, mensagem entre agentes gravada na transação da run, fase 6 dividida em base de engenharia, agentes e guardas, classes de tool antecipadas para a fase 9 e lease no lugar do advisory lock de sessão.
 
 ### Removed
