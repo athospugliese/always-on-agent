@@ -6,6 +6,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ## [Unreleased]
 
 ### Added
+- Backfill do schema antigo: uma org padrão, o dono virando pessoa com o mesmo id do antigo `user_id`, o agente atual virando o agente `ferro` com a versão 1, e as linhas existentes apontando para a conversa própria do agente. A memória do dono passa ao escopo `person`.
 - Tabelas `orgs`, `people`, `person_identities`, `agents`, `agent_versions` e `agent_active_versions`, e as colunas de escopo (`org_id`, `agent_id`, `conversation_id`, `person_id`) e `schema_version` nas tabelas existentes, todas nulas neste passo para o código da fatia anterior continuar funcionando.
 - Desenho do schema da fatia 6b no modelo de dados: `orgs`, `people`, `person_identities`, `agents` e `agent_versions`, e as colunas `org_id`, `agent_id`, `person_id` e `conversation_id` nas tabelas existentes.
 - Escopo de memória (`org`, `agent` e `person`), com o escopo `person` representando o par pessoa e agente, e a ordem de precedência no prompt.

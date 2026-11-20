@@ -29,6 +29,13 @@
       "when": 1795215804951,
       "tag": "0003_agents_step1_nullable",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795215886772,
+      "tag": "0004_agents_step2_backfill",
+      "breakpoints": true
     }
   ]
 }
