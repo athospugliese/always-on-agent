@@ -65,7 +65,7 @@ Tabelas novas:
 | `policies` | Regras allow/deny por org, agente e tool. |
 | `audit_log` | Append-only: quem fez o quê, por qual agente, em qual run, com qual aprovação. |
 
-Tabelas que entram junto com a fase que as usa: `run_usage` (6), `agent_requests` e `objectives` (8), `memory_revisions` e `memory_tombstones` (11).
+Tabelas que entram junto com a fase que as usa: `run_usage` (6), `agent_requests` e `objectives` (9), `memory_revisions` e `memory_tombstones` (12).
 
 Mudanças nas tabelas atuais:
 
@@ -185,19 +185,22 @@ A fase 6 é dividida em três partes, porque concentra a migração de schema e 
 | 6a. Base de engenharia | CI (lint, `tsc`, testes unitários e de integração com Postgres e Redis como services), banco de teste `agent_test` separado, seeds | PR roda o CI completo; `npm run test:integration` passa com a app no ar |
 | 6b. Agentes como entidade | Migration em três passos (§7.2) com org, pessoa e agente padrão; `agents` + `agent_versions`; `conversation_id` derivado do canal, thread ou DM; lock por agente e conversa; tools por agente; `schema_version` nos eventos; versão do agente no RunState pendente | Dois agentes no mesmo Discord, cada um com instruções próprias, sem misturar sessão e memória |
 | 6c. Guardas de run | `run_usage`, orçamento, travas anti-loop, corte de resultado de tool, hora no cabeçalho do evento, prioridade para pessoas (§8.9) | Run que estoura o orçamento fica `paused`; um loop forçado de tool é cortado |
-| 7. Conversas | Tabela `conversations`, `conversation_messages`, roteamento em código + router com modelo barato (§8.1, §8.9), resumo de conversa (§8.8) | Um agente mantém contextos separados em dois canais e vê o que outro agente disse na mesma conversa |
-| 8. Agente ↔ agente | `message_agent`, `agent_grants`, envelope, conversa de delegação, limites de profundidade e quantidade, `correlationId`, modo objetivo (§8.5); ciclo A2A da delegação, handoff tipado com resposta literal, `ask_person`, Agent Card, triagem de passagem de vez (§8.9) | A delega para B, B responde, A consolida; um loop forçado é cortado no limite |
-| 9. Digest multiagente | Orquestrador como objetivo com teto de turnos + agentes de fonte (`discord-source`, `hn-source`), schedule com horário e timezone na memória; classes de tool (§8.2); origem marcada no conteúdo externo, fadiga e limites de rotina, política de ocorrência perdida (§8.9) | Digest diário entregue; sem repetir itens (`sent/recent.md`); tool de escrita pede aprovação numa run que leu fonte externa |
-| 10. Ambiente de deploy | Dockerfile, `ROLE`, staging no Railway, OpenTelemetry, lock que não depende de conexão de sessão (§7.5), teste kill-restart automatizado (§8.9) | Deploy de staging pelo CI; trace de uma run de ponta a ponta |
-| 11. Multiusuário | `memberships`, identidades externas, aprovação por papel, `audit_log` com a chamada exata aprovada (§8.3), memória com origem e esquecimento (§8.4); iniciador na auditoria, escopo de permissão, memória com evidência e metadados, validade temporal, consolidação agendada, código de vínculo (§8.9) | Duas pessoas na mesma org; só quem tem o papel aprova; tudo auditado |
-| 12. Control plane e UI | API REST + WebSocket, UI web: agentes, conversas, aprovações, timers, auditoria; desfazer para ações internas (§8.7); pausar tudo, `Idempotency-Key` na API, export de auditoria seguro (§8.9) | Criar e configurar um agente pela UI, sem mexer em `.env` |
-| 13. Segundo canal | Slack (Socket Mode) usando o `ChannelRegistry` | Mesmo agente atende Discord e Slack, com identidade da pessoa unificada |
-| 14. Políticas e credenciais | `policies` por org (deny antes de allow) sobre as classes da fase 9, cofre de credenciais, conectores por org, gateway MCP por agente (§8.6); ordem de decisão, piso de classe e tool nova desligada (§8.9) | Tool bloqueada por política sem chegar a pedir aprovação; nenhuma credencial em `.env` de agente |
-| 15. Multi-tenant em produção | RLS, orçamento por org, rate limits, backups, runbooks | Duas orgs isoladas em produção, com alertas e restauração testada |
+| 7. Automações confiáveis | Rotina declarada em arquivo, fuso da pessoa, teto de duração da run, pausa sempre visível, teto calibrado pelo uso, efeitos aplicados só após a entrega, `outbox.failed` de volta ao agente, heartbeat de rotina, registro de cada run com desfecho, falha ao ler preferências para a run (§8.10) | Rotina roda no fuso da pessoa; entrega que falha não avança a memória dependente e avisa o agente; rotina que não rodou dispara alerta; run que bate um teto avisa em vez de ficar em silêncio |
+| 8. Conversas | Tabela `conversations`, `conversation_messages`, roteamento em código + router com modelo barato (§8.1, §8.9), resumo de conversa (§8.8) | Um agente mantém contextos separados em dois canais e vê o que outro agente disse na mesma conversa |
+| 9. Agente ↔ agente | `message_agent`, `agent_grants`, envelope, conversa de delegação, limites de profundidade e quantidade, `correlationId`, modo objetivo (§8.5); ciclo A2A da delegação, handoff tipado com resposta literal, `ask_person`, Agent Card, triagem de passagem de vez (§8.9) | A delega para B, B responde, A consolida; um loop forçado é cortado no limite |
+| 10. Digest multiagente | Orquestrador como objetivo com teto de turnos + agentes de fonte (`discord-source`, `hn-source`), schedule com horário e timezone na memória; classes de tool (§8.2); origem marcada no conteúdo externo, fadiga e limites de rotina, política de ocorrência perdida (§8.9); fonte ilegível nunca vira silêncio, rechecagem antes de postar, registro do que foi reportado com status, regra de concisão, marca herdada pela memória (§8.10) | Digest diário entregue; sem repetir itens (`sent/recent.md`); tool de escrita pede aprovação numa run que leu fonte externa |
+| 11. Ambiente de deploy | Dockerfile, `ROLE`, staging no Railway, OpenTelemetry, lock que não depende de conexão de sessão (§7.5), teste kill-restart automatizado (§8.9) | Deploy de staging pelo CI; trace de uma run de ponta a ponta |
+| 12. Multiusuário | `memberships`, identidades externas, aprovação por papel, `audit_log` com a chamada exata aprovada (§8.3), memória com origem e esquecimento (§8.4); iniciador na auditoria, escopo de permissão, memória com evidência e metadados, validade temporal, consolidação agendada, código de vínculo (§8.9) | Duas pessoas na mesma org; só quem tem o papel aprova; tudo auditado |
+| 13. Control plane e UI | API REST + WebSocket, UI web: agentes, conversas, aprovações, timers, auditoria; desfazer para ações internas (§8.7); pausar tudo, `Idempotency-Key` na API, export de auditoria seguro (§8.9) | Criar e configurar um agente pela UI, sem mexer em `.env` |
+| 14. Segundo canal | Slack (Socket Mode) usando o `ChannelRegistry` | Mesmo agente atende Discord e Slack, com identidade da pessoa unificada |
+| 15. Políticas e credenciais | `policies` por org (deny antes de allow) sobre as classes da fase 10, cofre de credenciais, conectores por org, gateway MCP por agente (§8.6); ordem de decisão, piso de classe e tool nova desligada (§8.9); credencial trocada na saída da rede, só para hosts permitidos (§8.10) | Tool bloqueada por política sem chegar a pedir aprovação; nenhuma credencial em `.env` de agente |
+| 16. Multi-tenant em produção | RLS, orçamento por org, rate limits, backups, runbooks | Duas orgs isoladas em produção, com alertas e restauração testada |
 
-Marco: as fases 6 a 9 entregam um espaço multiagente para uma pessoa, no Discord, ainda dentro do escopo da PoC. As fases 11 em diante só começam depois da decisão "a PoC vira produto?" (§9).
+A fase 7 vem antes das conversas porque prepara toda rotina agendada, e o digest (fase 10) depende dela.
 
-As tabelas `orgs` e `people` nascem na 6b com uma linha cada, para o `org_id` e o `person_id` existirem desde a primeira migration. A fase 11 acrescenta membros, papéis e vínculo de identidade, sem nova migração das tabelas antigas.
+Marco: as fases 6 a 10 entregam um espaço multiagente para uma pessoa, no Discord, ainda dentro do escopo da PoC. As fases 12 em diante só começam depois da decisão "a PoC vira produto?" (§9).
+
+As tabelas `orgs` e `people` nascem na 6b com uma linha cada, para o `org_id` e o `person_id` existirem desde a primeira migration. A fase 12 acrescenta membros, papéis e vínculo de identidade, sem nova migração das tabelas antigas.
 
 ## 7. Lacunas a resolver antes de implementar
 
@@ -219,13 +222,13 @@ O desenho das seções 2 a 6 deixa perguntas que travam a implementação. Cada 
 
 | Lacuna | Por que trava | Proposta | Fase |
 |---|---|---|---|
-| **Granularidade do lock** (decidida) | Com lock por agente, uma run lenta numa conversa atrasa todas as outras desse agente. Com lock por conversa, o agente pode rodar em paralelo consigo mesmo e disputar memória e timers. | Inbox e lock por `(agent_id, conversation_id)`. A memória de agente e de org é gravada com merge por arquivo (`updated_at` como versão otimista), e o conflito vira retry da run. | 6–7 |
+| **Granularidade do lock** (decidida) | Com lock por agente, uma run lenta numa conversa atrasa todas as outras desse agente. Com lock por conversa, o agente pode rodar em paralelo consigo mesmo e disputar memória e timers. | Inbox e lock por `(agent_id, conversation_id)`. A memória de agente e de org é gravada com merge por arquivo (`updated_at` como versão otimista), e o conflito vira retry da run. | 6–8 |
 | **Aprovação pendente bloqueia tudo** | Hoje `awaiting_approval` segura a inbox inteira do usuário. Por agente, uma aprovação travaria o agente em todas as conversas. | O estado pendente fica na sessão `(agent, conversation)`. Só aquela conversa espera; as outras seguem. | 6 |
 | **Fan-out de uma mensagem para vários agentes** | O dedupe atual é `UNIQUE (source, source_id)`. A mesma mensagem não consegue virar evento em duas inboxes. | O dedupe passa a ser `UNIQUE (agent_id, source, source_id)`. O gateway aplica as regras em código (função pura) e grava um evento por agente escolhido na mesma transação. Só a mensagem que as regras não resolvem vai para o roteador com modelo (§8.1). | 6 |
-| **Roteamento de entrada** | Não está definido quem decide para qual agente vai uma mensagem sem menção. | Regras em ordem: nome do agente no texto → agente dono da thread → roteador com modelo barato (§8.1) → agente padrão do canal → ignorar. As regras ficam em `conversations` e são avaliadas por função pura. | 7 |
-| **Trabalho sem conversa** | Com lock por `(agent, conversation)`, todo evento precisa de conversa. Timers, rotinas e pedidos de outro agente não têm uma. | `conversation_id` obrigatório em `events`, `timers` e `approvals`. O timer herda a conversa em que foi criado. Rotinas do agente (digest) rodam na conversa `home` do agente. Delegação usa a conversa `delegation:<correlationId>`. | 6–8 |
-| **Contexto da conversa em grupo** | Cada agente só recebe as mensagens roteadas para ele, e a sessão guarda só o transcript dele. Num canal com A e B, A não sabe o que B respondeu. | `conversation_messages` guarda o que todos disseram. A run carrega as últimas N mensagens da conversa como contexto, marcadas por autor, além da sessão própria do agente. | 7 |
-| **Espera por resposta de outro agente** | "A espera B" não tem estado definido. Sem isso, A não sabe o que já pediu, o que já recebeu e quando desistir. | Tabela `agent_requests (correlation_id, from, to, status, deadline)`. A resposta ou o timeout viram eventos. O estado da tarefa coordenada fica em `tasks/<correlationId>.md`. Cancelamento propaga um `notify` de cancelamento. | 8 |
+| **Roteamento de entrada** | Não está definido quem decide para qual agente vai uma mensagem sem menção. | Regras em ordem: nome do agente no texto → agente dono da thread → roteador com modelo barato (§8.1) → agente padrão do canal → ignorar. As regras ficam em `conversations` e são avaliadas por função pura. | 8 |
+| **Trabalho sem conversa** | Com lock por `(agent, conversation)`, todo evento precisa de conversa. Timers, rotinas e pedidos de outro agente não têm uma. | `conversation_id` obrigatório em `events`, `timers` e `approvals`. O timer herda a conversa em que foi criado. Rotinas do agente (digest) rodam na conversa `home` do agente. Delegação usa a conversa `delegation:<correlationId>`. | 6–9 |
+| **Contexto da conversa em grupo** | Cada agente só recebe as mensagens roteadas para ele, e a sessão guarda só o transcript dele. Num canal com A e B, A não sabe o que B respondeu. | `conversation_messages` guarda o que todos disseram. A run carrega as últimas N mensagens da conversa como contexto, marcadas por autor, além da sessão própria do agente. | 8 |
+| **Espera por resposta de outro agente** | "A espera B" não tem estado definido. Sem isso, A não sabe o que já pediu, o que já recebeu e quando desistir. | Tabela `agent_requests (correlation_id, from, to, status, deadline)`. A resposta ou o timeout viram eventos. O estado da tarefa coordenada fica em `tasks/<correlationId>.md`. Cancelamento propaga um `notify` de cancelamento. | 9 |
 | **RunState pendente durante deploy** | `RunState.fromString` exige o mesmo agente e as mesmas tools. Um deploy que muda instruções ou tools quebra a retomada de aprovações pendentes. | Gravar `agent_version_id` no estado pendente e retomar com aquela versão. Na incompatibilidade, rejeitar a aprovação com uma mensagem clara, em vez de falhar. Teste de contrato no CI que desserializa estados de versões anteriores. | 6 |
 
 ### 7.2 Dados
@@ -233,10 +236,10 @@ O desenho das seções 2 a 6 deixa perguntas que travam a implementação. Cada 
 | Lacuna | Por que trava | Proposta | Fase |
 |---|---|---|---|
 | **Migração do schema atual** | Os dados existentes são por `user_id`. Não está definido como eles viram `org`, `agent`, `person` e `conversation`. | Migration em três passos: adicionar colunas nulas → backfill (uma org padrão, um agente padrão, o dono vira `person`) → tornar as colunas `NOT NULL` e trocar os índices. Cada passo é um deploy compatível com o anterior. | 6 |
-| **Sessão cresce sem limite** | A sessão atual guarda tudo e carrega tudo a cada turno. O custo e a latência crescem até estourar o contexto. | Compactação: acima de N tokens, gerar um resumo, salvar fatos importantes na memória e substituir o histórico antigo por um marcador. Medir tokens por run para disparar a compactação. | 7 |
+| **Sessão cresce sem limite** | A sessão atual guarda tudo e carrega tudo a cada turno. O custo e a latência crescem até estourar o contexto. | Compactação: acima de N tokens, gerar um resumo, salvar fatos importantes na memória e substituir o histórico antigo por um marcador. Medir tokens por run para disparar a compactação. | 8 |
 | **Precedência da memória** | Com escopos org, agente e pessoa, não está definido quem vence quando dois escopos falam do mesmo assunto, nem a ordem no prompt. | Ordem fixa no prompt: org → agente → pessoa, com a mais específica por último. Conflito explícito resolvido por "pessoa vence agente vence org". A escrita em escopo org exige aprovação de admin. | 6 |
 | **Contratos de eventos** | Os payloads são validados com zod em cada slice, mas não têm versão. Um deploy pode receber eventos gravados pela versão anterior. | Campo `schema_version` no evento. Os handlers aceitam a versão atual e a anterior. Fixtures por versão nos testes. | 6 |
-| **Retenção e privacidade** | Transcripts, memória e auditoria guardam dados pessoais sem prazo nem forma de apagar. | Política de retenção por tabela, rotina de expurgo e exclusão por pessoa (LGPD). O `audit_log` guarda referências, não conteúdo. | 11 |
+| **Retenção e privacidade** | Transcripts, memória e auditoria guardam dados pessoais sem prazo nem forma de apagar. | Política de retenção por tabela, rotina de expurgo e exclusão por pessoa (LGPD). O `audit_log` guarda referências, não conteúdo. | 12 |
 
 ### 7.3 Agentes e tools
 
@@ -245,28 +248,28 @@ O desenho das seções 2 a 6 deixa perguntas que travam a implementação. Cada 
 | **Formato de definição do agente** | Não está definido se agente é código, YAML ou registro no banco, nem como ele é versionado. | Registro no banco (`agents` + `agent_versions` imutáveis), com import e export em YAML para revisão em PR. A versão ativa é um ponteiro. | 6 |
 | **Tools por agente** | O `ToolRegistry` atual é global: toda slice registra para o único agente. | O catálogo de tools continua sendo registrado pelas slices; cada agente escolhe um subconjunto e uma configuração (ex.: quais webhooks). O agente é montado por run a partir da versão ativa. | 6 |
 | **Identidade de saída** (decidida) | Num canal com vários agentes, todos responderiam como o mesmo bot. | Bot único + webhook por canal com nome e avatar do agente (ver "Decididas"). | 6 |
-| **Provedor de modelo** | Hoje só OpenAI. Agentes podem precisar de modelos diferentes, e o provedor pode cair. | Modelo por versão de agente. Fallback configurável para outro modelo do mesmo provedor. Outros provedores via endpoint compatível ou adaptador do SDK. | 10 |
+| **Provedor de modelo** | Hoje só OpenAI. Agentes podem precisar de modelos diferentes, e o provedor pode cair. | Modelo por versão de agente. Fallback configurável para outro modelo do mesmo provedor. Outros provedores via endpoint compatível ou adaptador do SDK. | 11 |
 
 ### 7.4 Segurança
 
 | Lacuna | Por que trava | Proposta | Fase |
 |---|---|---|---|
-| **Vínculo de identidade** | Hoje a pessoa é só um ID do Discord no `.env`. Não existe forma de provar que um ID de canal pertence a uma pessoa da org. | Fluxo de vínculo: a pessoa entra no control plane (OIDC), gera um código e confirma pelo canal. Só identidades vinculadas acionam agentes. | 11 |
-| **Autenticação do control plane** | A API e a UI não têm auth definida. | OIDC para pessoas; tokens de API com escopo por org para integrações. | 11–12 |
-| **Matriz de permissões** | Os papéis `owner`, `admin` e `member` existem no modelo, mas não há definição do que cada um pode fazer. | Tabela papel × ação (criar agente, editar instruções, aprovar tool X, ver auditoria), checada por função pura e coberta por testes. | 11 |
-| **Injeção vinda de conteúdo externo** | Digest, conectores e outros agentes trazem texto não confiável para dentro da run. | Marcar a origem de cada trecho do input. Um classificador barato na entrada das fontes externas. Tools de escrita exigem aprovação quando a run contém conteúdo externo. | 9 |
+| **Vínculo de identidade** | Hoje a pessoa é só um ID do Discord no `.env`. Não existe forma de provar que um ID de canal pertence a uma pessoa da org. | Fluxo de vínculo: a pessoa entra no control plane (OIDC), gera um código e confirma pelo canal. Só identidades vinculadas acionam agentes. | 12 |
+| **Autenticação do control plane** | A API e a UI não têm auth definida. | OIDC para pessoas; tokens de API com escopo por org para integrações. | 12–13 |
+| **Matriz de permissões** | Os papéis `owner`, `admin` e `member` existem no modelo, mas não há definição do que cada um pode fazer. | Tabela papel × ação (criar agente, editar instruções, aprovar tool X, ver auditoria), checada por função pura e coberta por testes. | 12 |
+| **Injeção vinda de conteúdo externo** | Digest, conectores e outros agentes trazem texto não confiável para dentro da run. | Marcar a origem de cada trecho do input. Um classificador barato na entrada das fontes externas. Tools de escrita exigem aprovação quando a run contém conteúdo externo. | 10 |
 
 ### 7.5 Operação e qualidade
 
 | Lacuna | Por que trava | Proposta | Fase |
 |---|---|---|---|
 | **Medição de uso** | O resultado da run tem `usage`, mas nada é gravado. Sem isso não há orçamento nem alerta de custo. | Tabela `run_usage (run_id, agent_id, org_id, model, input, output, cached)`, gravada na transação da run. | 6 |
-| **Justiça entre tenants** | Uma fila única deixa uma org barulhenta atrasar as outras. | Concorrência por org (BullMQ groups ou uma fila por org), mais orçamento por org. | 15 |
-| **Alta disponibilidade do gateway** | O gateway precisa ser único por bot. Se o processo cai, o canal fica mudo até alguém subir outro. | Eleição de líder com lease numa linha do Postgres: réplicas em espera assumem quando o lease vence. | 10 |
-| **Advisory lock e pool de conexões** | O lock de sessão (`pg_advisory_lock`) vive na conexão. Com PgBouncer em modo transação, ou se a conexão cair no meio da run, o lock some ou fica com outra conexão. | Trocar por lease com fencing numa tabela `run_leases (agent_id, conversation_id, holder, expires_at, token)`, o mesmo padrão já provado na outbox. O commit da run confere o token. | 10 |
-| **Eventos com falha** | Eventos `failed` ficam no banco sem nenhuma ferramenta para inspecionar ou reprocessar. | Tela e CLI de dead letter: ver o payload e o erro, reprocessar ou descartar, com auditoria. | 12 |
-| **Testes multiagente** | O `ScriptedModel` cobre um agente por vez. | Harness com um `ScriptedModel` por agente, cenários de delegação, loop e timeout, e evals de comportamento (o agente delega quando deve?) num conjunto fixo de casos. | 8 |
-| **Backup e recuperação** | Não há backup nem teste de restauração. | Backup gerenciado do Postgres com point-in-time recovery e restauração testada por runbook. O Redis é descartável por desenho: o sweep reconstrói os gatilhos. | 15 |
+| **Justiça entre tenants** | Uma fila única deixa uma org barulhenta atrasar as outras. | Concorrência por org (BullMQ groups ou uma fila por org), mais orçamento por org. | 16 |
+| **Alta disponibilidade do gateway** | O gateway precisa ser único por bot. Se o processo cai, o canal fica mudo até alguém subir outro. | Eleição de líder com lease numa linha do Postgres: réplicas em espera assumem quando o lease vence. | 11 |
+| **Advisory lock e pool de conexões** | O lock de sessão (`pg_advisory_lock`) vive na conexão. Com PgBouncer em modo transação, ou se a conexão cair no meio da run, o lock some ou fica com outra conexão. | Trocar por lease com fencing numa tabela `run_leases (agent_id, conversation_id, holder, expires_at, token)`, o mesmo padrão já provado na outbox. O commit da run confere o token. | 11 |
+| **Eventos com falha** | Eventos `failed` ficam no banco sem nenhuma ferramenta para inspecionar ou reprocessar. | Tela e CLI de dead letter: ver o payload e o erro, reprocessar ou descartar, com auditoria. | 13 |
+| **Testes multiagente** | O `ScriptedModel` cobre um agente por vez. | Harness com um `ScriptedModel` por agente, cenários de delegação, loop e timeout, e evals de comportamento (o agente delega quando deve?) num conjunto fixo de casos. | 9 |
+| **Backup e recuperação** | Não há backup nem teste de restauração. | Backup gerenciado do Postgres com point-in-time recovery e restauração testada por runbook. O Redis é descartável por desenho: o sweep reconstrói os gatilhos. | 16 |
 
 ## 8. Referências incorporadas
 
@@ -278,7 +281,7 @@ Ideias tiradas de projetos parecidos e adaptadas ao nosso modelo de servidor alw
 
 Ficam de fora a premissa "sem servidor, CLI local por turno" do Tucano e o computador isolado por Bot do OpenBot (ver §9).
 
-### 8.1 Roteador com modelo barato (fase 7)
+### 8.1 Roteador com modelo barato (fase 8)
 
 Para uma mensagem sem nome de agente numa conversa com vários agentes, uma chamada ao `OPENAI_MODEL_FAST` escolhe de 0 a 2 agentes, com base no papel e na descrição de cada um.
 
@@ -287,9 +290,9 @@ Para uma mensagem sem nome de agente numa conversa com vários agentes, uma cham
 - O custo é registrado em `run_usage` como run de sistema.
 - Menção explícita a agentes vai direto, até 3 destinatários, sem passar pelo roteador.
 
-### 8.2 Classes de tool (fase 9; política por org na fase 14)
+### 8.2 Classes de tool (fase 10; política por org na fase 15)
 
-As classes entram na fase 9, porque a regra de conteúdo externo (`decideApproval(class, taint, policy)`) depende delas. Até a fase 14, a política é fixa no código.
+As classes entram na fase 10, porque a regra de conteúdo externo (`decideApproval(class, taint, policy)`) depende delas. Até a fase 15, a política é fixa no código.
 
 Toda tool declara uma classe: `read`, `write` ou `sensitive`.
 
@@ -299,7 +302,7 @@ Toda tool declara uma classe: `read`, `write` ou `sensitive`.
 
 O `needsApproval` de cada tool passa a ser derivado da classe e da política por uma função pura, em vez de fixado tool a tool. A classe faz parte do catálogo de tools, e mudar a classe de uma tool exige nova versão do agente.
 
-### 8.3 Aprovar a chamada exata (fases 11 e 14)
+### 8.3 Aprovar a chamada exata (fases 12 e 15)
 
 A aprovação guarda a tool e os argumentos exatos (já em `approvals.arguments`).
 
@@ -307,14 +310,14 @@ A aprovação guarda a tool e os argumentos exatos (já em `approvals.arguments`
 - O `audit_log` registra pedido, argumentos, quem decidiu, quando e o resultado da execução. Esse registro é o recibo da ação.
 - Recusa aceita motivo, que vai ao modelo no lugar da mensagem padrão.
 
-### 8.4 Memória com origem e esquecimento (fase 11)
+### 8.4 Memória com origem e esquecimento (fase 12)
 
 Cada item de memória registra a origem: pessoa, agente, run e `correlationId`.
 
 - "Esquecer" grava uma lápide (`memory_tombstones`) com o hash do conteúdo esquecido. `memory_write` recusa reintroduzir esse conteúdo, salvo se a pessoa pedir de novo explicitamente.
 - A UI mostra de onde veio cada memória e permite esquecer.
 
-### 8.5 Modo objetivo (fases 8 e 9)
+### 8.5 Modo objetivo (fases 9 e 10)
 
 Um objetivo é uma tarefa com dono, teto de turnos (ex.: 12) e uma tool de conclusão (`complete_objective`, com resumo e resultado).
 
@@ -323,7 +326,7 @@ Um objetivo é uma tarefa com dono, teto de turnos (ex.: 12) e uma tool de concl
 - Delegações entre agentes dentro do objetivo herdam o `correlationId` e contam para o teto.
 - O orquestrador do digest é o primeiro objetivo recorrente: um schedule cria o objetivo diário.
 
-### 8.6 Gateway MCP por agente (fase 14)
+### 8.6 Gateway MCP por agente (fase 15)
 
 O catálogo de tools passa a ser exposto também por um servidor MCP interno.
 
@@ -332,14 +335,14 @@ O catálogo de tools passa a ser exposto também por um servidor MCP interno.
 - As credenciais dos conectores são resolvidas no servidor MCP. O agente nunca as vê.
 - Isso abre caminho para aceitar agentes de outros frameworks (decisão de interoperabilidade em §9): eles se conectam ao MCP com o token da run e herdam as mesmas permissões, aprovações e auditoria.
 
-### 8.7 Desfazer em vez de aprovar (fase 12)
+### 8.7 Desfazer em vez de aprovar (fase 13)
 
 Ações internas e reversíveis (criar agente, editar rotina, criar conversa) executam na hora e ficam com "Desfazer" por 24 h.
 
 - Implementação: um registro de compensação por ação, com o estado anterior, aplicado por uma função pura.
 - O que sai do sistema (canais, conectores, webhooks) ou consome orçamento continua pedindo aprovação.
 
-### 8.8 Resumo de conversa (fase 7)
+### 8.8 Resumo de conversa (fase 8)
 
 Concretiza a compactação da §7.2. A cada N mensagens (ex.: 50) ou acima de um limite de tokens, uma run de sistema gera um resumo da conversa.
 
@@ -358,36 +361,62 @@ A revisão completa de Tucano, OpenBot e outras fontes está em `references-revi
 | Corte de resultado de tool | Resultado acima de 40 KB é truncado com aviso para estreitar a busca | Tucano | 6 |
 | Hora fora do topo do prompt | A hora vai no cabeçalho de cada evento, não no início da mensagem, para preservar o cache | Tucano | 6 |
 | Prioridade para pessoas | Fila ou prioridade separada: resposta a pessoa e a aprovação passa à frente de rotinas e repasses | Tucano | 6 |
-| Router híbrido | Regras em código primeiro (`approval.decided`, comando, nome do agente, dono da thread). O modelo barato fica só para o resto, com saída por schema e `callCount` no estado | Inngest AgentKit, Tucano | 7 |
-| Triagem de passagem de vez | Agente que menciona outro passa por uma triagem: agradecimento e confirmação não passam, e agente ocupado só recebe se houver novidade | Tucano | 8 |
-| Ciclo de vida da delegação | A tabela `agent_requests` usa estados no estilo A2A (`submitted`, `working`, `input_required`, `completed`, `failed`, `canceled`, `rejected`). Cutucão, desistência e expiração com prazos, e flags de aviso idempotente (`told`, `late_told`) | A2A, Tucano | 8 |
-| Handoff tipado e resposta literal | `message_agent` recebe tarefa, restrições e critério de boa resposta. A resposta entra na conversa literalmente, com atribuição, sem novo passe do modelo | OpenBot | 8 |
-| `ask_person` sempre disponível | Tool padrão para o agente perguntar a uma pessoa, independente de concessões | OpenBot | 8 |
-| Agent Card | Cada agente tem `card` (descrição, skills, de quem aceita pedidos). Router e delegação usam só os cards, que formam um prefixo estável e cacheável | A2A | 8 |
-| Origem marcada no conteúdo | A run fica marcada (`tainted`) quando lê fonte externa. Com a marca, tools `write`/`sensitive` exigem aprovação, decidido pela função pura `decideApproval(class, taint, policy)`. Conteúdo externo vai delimitado no prompt | CaMeL, Tucano | 9 |
-| Fadiga de rotina | Aviso na primeira falha depois de um sucesso; desliga após 10 falhas seguidas; religar zera a contagem | OpenBot | 9 |
-| Limites de rotina | Intervalo mínimo de 15 min e máximo de 20 rotinas ativas por pessoa, validados no servidor | OpenBot | 9 |
-| Política de ocorrência perdida | Uma ocorrência perdida roda uma vez só se for de menos de 12 h; nunca acumula; é pulada se a anterior ainda roda. Hoje só pulamos | Tucano, OpenBot | 9 |
-| Iniciador na auditoria | `initiator_kind` (`person`, `routine`, `handoff`, `memory`, `system`) e `initiator_id` em toda linha, com o filtro "ninguém olhando" | OpenBot | 11 |
-| Escopo de permissão | "Permitir nesta conversa" vale só para o mesmo agente, tool, destino e conta. "Sempre permitir" nunca vale para alto risco | OpenBot, Tucano | 11, 14 |
-| Ordem de decisão | Classe e tipo da ação → regras (a mais restritiva vence) → modo vigilante. O tipo vem do nome da tool, nunca do conteúdo | OpenBot | 14 |
-| Memória com evidência | A extração automática só grava o que a pessoa disse ou confirmou, com os IDs das mensagens. Memória de DM é privada | Tucano | 11 |
-| Metadados de memória | `description`, `char_limit` e `read_only` por arquivo; memória de org é read-only para agentes; versões em `memory_revisions` | Letta | 11 |
-| Validade temporal de fatos | `valid_from` e `invalidated_at`: uma contradição invalida o fato, não apaga | Graphiti | 11 |
-| Consolidação agendada | Um schedule ou o gatilho "N runs" gera o evento `memory.consolidate`, com modelo barato e tools só de memória. Threads quietas por 10 min | Letta, Tucano | 11 |
-| Piso de classe e tool nova desligada | A classe declarada pelo conector (annotations MCP) é um piso que a configuração local não afrouxa. Tool nova de conector entra desligada até revisão | Tucano, MCP | 14 |
-| Pausar tudo | Flag global consultada pelo worker e pelo scheduler. Ao retomar, as rotinas perdidas seguem a política de ocorrência perdida | Tucano | 12 |
-| Idempotency-Key na API | Toda escrita no control plane exige a chave | OpenBot | 12 |
-| Código de vínculo de canal | Uso único, válido por 10 min, recusado se for postado em canal compartilhado | OpenBot, Tucano | 11 |
-| Teste kill-restart automatizado | Teste de integração que mata o worker no meio da run, com fixtures de respostas reais gravadas | Tucano | 10 |
-| Export de auditoria seguro | Teto de linhas com aviso de corte e proteção contra fórmula em CSV | OpenBot | 12 |
+| Router híbrido | Regras em código primeiro (`approval.decided`, comando, nome do agente, dono da thread). O modelo barato fica só para o resto, com saída por schema e `callCount` no estado | Inngest AgentKit, Tucano | 8 |
+| Triagem de passagem de vez | Agente que menciona outro passa por uma triagem: agradecimento e confirmação não passam, e agente ocupado só recebe se houver novidade | Tucano | 9 |
+| Ciclo de vida da delegação | A tabela `agent_requests` usa estados no estilo A2A (`submitted`, `working`, `input_required`, `completed`, `failed`, `canceled`, `rejected`). Cutucão, desistência e expiração com prazos, e flags de aviso idempotente (`told`, `late_told`) | A2A, Tucano | 9 |
+| Handoff tipado e resposta literal | `message_agent` recebe tarefa, restrições e critério de boa resposta. A resposta entra na conversa literalmente, com atribuição, sem novo passe do modelo | OpenBot | 9 |
+| `ask_person` sempre disponível | Tool padrão para o agente perguntar a uma pessoa, independente de concessões | OpenBot | 9 |
+| Agent Card | Cada agente tem `card` (descrição, skills, de quem aceita pedidos). Router e delegação usam só os cards, que formam um prefixo estável e cacheável | A2A | 9 |
+| Origem marcada no conteúdo | A run fica marcada (`tainted`) quando lê fonte externa. Com a marca, tools `write`/`sensitive` exigem aprovação, decidido pela função pura `decideApproval(class, taint, policy)`. Conteúdo externo vai delimitado no prompt | CaMeL, Tucano | 10 |
+| Fadiga de rotina | Aviso na primeira falha depois de um sucesso; desliga após 10 falhas seguidas; religar zera a contagem | OpenBot | 10 |
+| Limites de rotina | Intervalo mínimo de 15 min e máximo de 20 rotinas ativas por pessoa, validados no servidor | OpenBot | 10 |
+| Política de ocorrência perdida | Uma ocorrência perdida roda uma vez só se for de menos de 12 h; nunca acumula; é pulada se a anterior ainda roda. Hoje só pulamos | Tucano, OpenBot | 10 |
+| Iniciador na auditoria | `initiator_kind` (`person`, `routine`, `handoff`, `memory`, `system`) e `initiator_id` em toda linha, com o filtro "ninguém olhando" | OpenBot | 12 |
+| Escopo de permissão | "Permitir nesta conversa" vale só para o mesmo agente, tool, destino e conta. "Sempre permitir" nunca vale para alto risco | OpenBot, Tucano | 12, 15 |
+| Ordem de decisão | Classe e tipo da ação → regras (a mais restritiva vence) → modo vigilante. O tipo vem do nome da tool, nunca do conteúdo | OpenBot | 15 |
+| Memória com evidência | A extração automática só grava o que a pessoa disse ou confirmou, com os IDs das mensagens. Memória de DM é privada | Tucano | 12 |
+| Metadados de memória | `description`, `char_limit` e `read_only` por arquivo; memória de org é read-only para agentes; versões em `memory_revisions` | Letta | 12 |
+| Validade temporal de fatos | `valid_from` e `invalidated_at`: uma contradição invalida o fato, não apaga | Graphiti | 12 |
+| Consolidação agendada | Um schedule ou o gatilho "N runs" gera o evento `memory.consolidate`, com modelo barato e tools só de memória. Threads quietas por 10 min | Letta, Tucano | 12 |
+| Piso de classe e tool nova desligada | A classe declarada pelo conector (annotations MCP) é um piso que a configuração local não afrouxa. Tool nova de conector entra desligada até revisão | Tucano, MCP | 15 |
+| Pausar tudo | Flag global consultada pelo worker e pelo scheduler. Ao retomar, as rotinas perdidas seguem a política de ocorrência perdida | Tucano | 13 |
+| Idempotency-Key na API | Toda escrita no control plane exige a chave | OpenBot | 13 |
+| Código de vínculo de canal | Uso único, válido por 10 min, recusado se for postado em canal compartilhado | OpenBot, Tucano | 12 |
+| Teste kill-restart automatizado | Teste de integração que mata o worker no meio da run, com fixtures de respostas reais gravadas | Tucano | 11 |
+| Export de auditoria seguro | Teto de linhas com aviso de corte e proteção contra fórmula em CSV | OpenBot | 13 |
+
+### 8.10 Automações agendadas (artigo "Building effective agent automations")
+
+Fonte: [claude.dev](https://claude.dev/blog/building-effective-agent-automations/), 08/10/2026. Um agente agendado lê fontes (Slack, GitHub) e posta um resumo diário. O desenho tem seis partes: schedule, fontes, agente, destino, memória e guardrails. Análise em `references-review.md` §5.
+
+| Ideia | Mecanismo no nosso modelo | Fase |
+|---|---|---|
+| Agente separado da rotina | A definição do agente (modelo, tools, instruções) é versionada à parte. A rotina declara schedule, fuso, mensagem inicial, teto de gasto e acesso a cada escopo de memória (`read_only` ou `read_write`), em arquivo com import para o banco | 7 |
+| Fuso da pessoa | O cabeçalho do evento traz a hora no fuso da pessoa, lido da memória dela, com fallback no `DEFAULT_TIMEZONE`. Evita chamar hoje de "ontem" | 7 |
+| Tetos de turnos, tempo e gasto | Além de `AGENT_MAX_TURNS` e do orçamento da 6c, um teto de duração por run | 7 |
+| Pausa sempre visível | Run que bate qualquer teto avisa no canal. Um teto baixo demais não pode parecer um dia sem novidade | 7 |
+| Teto calibrado pelo uso | Teto padrão da rotina entre 3 e 5 vezes a mediana de custo das últimas runs dela em `run_usage`, calculado por função pura, com piso por env | 7 |
+| Efeito só depois da entrega | Uma linha da outbox pode levar escritas de memória pendentes (marcador, registro do que foi reportado). O dispatcher as aplica na mesma transação do `markSent`. Na falha definitiva, elas são descartadas | 7 |
+| Falha de entrega volta ao agente | A falha definitiva da outbox grava o evento `outbox.failed` na inbox da conversa de origem | 7 |
+| Heartbeat vigiado | Um sweep confere se cada ocorrência de rotina vencida gerou uma run registrada dentro do prazo. Se não gerou, manda um alerta ao dono | 7 |
+| Registro de cada run | A run grava o desfecho (`sent`, `silent`, `deferred`, `paused`, `failed`) e o que foi cortado. O heartbeat e a auditoria leem esse registro | 7 |
+| Preferências ilegíveis param a run | Se a memória exigida pela rotina não puder ser lida, a run para e avisa, em vez de rodar com valores padrão | 7 |
+| Marcador por fonte | Cursor por fonte em vez de janela fixa. Já estava no `CLAUDE.md` | 10 |
+| Fonte ilegível não é silêncio | A tool de fonte devolve erro como `Result`. O marcador daquela fonte não avança, o resumo sai com as outras fontes e termina citando a que falhou. Silêncio só vale se todas as fontes foram lidas | 10 |
+| Rechecar antes de postar | Cada item é conferido na fonte logo antes do envio. Link copiado do campo da fonte, nunca montado. Status afirmado ou item cortado | 10 |
+| Registro do que foi reportado | `sent/recent.md` vira registro com ID estável e último status. Item ainda aberto ganha uma linha "ainda esperando", sem repetir | 10 |
+| Regra de concisão | Um item só entra se a pessoa agiria hoje. Na dúvida, fica de fora. Contagem não é item | 10 |
+| Marca herdada pela memória | Memória escrita numa run marcada (conteúdo externo) carrega a marca. Uma run que lê essa memória também fica marcada | 10 |
+| Credencial na saída da rede | O agente só vê um placeholder. O proxy troca pela credencial do cofre na saída da rede, só para hosts permitidos | 15 |
+
+Não adotar: liberar tools com `always_allow` porque ninguém está presente. A aprovação diferida já resolve isso.
 
 ## 9. Decisões em aberto
 
-- **Objetivo:** a PoC vira produto? Isso tira "multiusuário real" do fora de escopo do `CLAUDE.md`. Trava as fases 11 em diante.
+- **Objetivo:** a PoC vira produto? Isso tira "multiusuário real" do fora de escopo do `CLAUDE.md`. Trava as fases 12 em diante.
 - **Digest com um agente só:** decidido em 2026-11-20 deixar o `hn-source` para depois da fase 6. O `discord-source` depende do intent `MessageContent`.
 - **UI:** web própria (React + AG-UI?) ou só canais de chat no começo.
 - **Hospedagem:** Railway até qual escala; quando migrar para Kubernetes.
 - **Cofre de credenciais:** qual provedor.
 - **Interoperabilidade:** expor agentes via AG-UI ou MCP para aceitar agentes de outros frameworks, como o OpenBot faz.
-- **Ambiente de execução:** dar computador isolado (navegador, arquivos) aos agentes. Recomendação: fora do plano até a fase 15.
+- **Ambiente de execução:** dar computador isolado (navegador, arquivos) aos agentes. Recomendação: fora do plano até a fase 16.

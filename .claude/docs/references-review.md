@@ -171,3 +171,29 @@ Ficaram sem verificação: Temporal, Restate, AutoGen, CrewAI, Mastra, OpenHands
 - **Memória compartilhada gravável por vários agentes.**
 - **Notificação ou push como entrega.** A entrega continua sendo outbox → inbox.
 - **Arquitetura de processo do Tucano** (CLI por turno, `--resume`) e **aprovação sem estado do OpenBot**.
+
+## 5. Building effective agent automations (claude.dev, 08/10/2026)
+
+Artigo de Lance Martin e CJ Avilla: https://claude.dev/blog/building-effective-agent-automations/
+
+Um agente no Claude Managed Agents roda por cron, lê Slack e GitHub, guarda o que mudou desde a última run e posta um resumo no Slack. O código de referência está em `anthropics/claude-quickstarts`, em `managed-agents/daily-brief`.
+
+### Como funciona
+
+- **Arquivos:** `agent.md` (modelo, tools, instruções), `deployment.md` (schedule, fuso, orçamento, mensagem inicial, memórias montadas com `read_only` ou `read_write`), `environment.yaml` (hosts permitidos), dois stores de memória e `vault.yaml`. O comando `ant apply` cria os recursos.
+- **Fontes:** só leitura, por MCP ou HTTPS. O sandbox vê um placeholder (`$SLACK_BOT_TOKEN`), e a plataforma troca pela credencial do cofre na saída da rede, só para hosts permitidos.
+- **Marcadores:** um por fonte, em `bookmarks.json`. "A common mistake is asking the agent to read a fixed window like 'the last 24 hours.'"
+- **Leitura que falha:** se um servidor MCP cai, a run começa sem as tools dele e o agente pode dizer "nada novo". A correção é manter o marcador, escrever com as outras fontes e citar a fonte que falhou no fim.
+- **Destino:** antes de postar, confere se o resumo de hoje já está no canal. Só conta como enviado com `"ok": true` e o ID da mensagem. Marcador e registro só avançam depois disso. Na dúvida, a run fica "maybe posted" e nada mais muda.
+- **Agente:** passo de decisão ("When unsure, leave it out") e passo de verificação, que recheca cada item na fonte antes de postar.
+- **Memória:** `preferences` é escrita pela pessoa e só lida pelo agente. `state` é do agente: marcadores, registro do que foi reportado, um registro por run, propostas de mudança nas preferências e notas sobre cada fonte. As preferências são relidas a cada run; se não puderem ser lidas, o agente para.
+- **Guardrails:** tokens só de leitura, hosts permitidos, teto de gasto por run de 3 a 5 vezes o custo normal (a run pausa com `budget_reached`). Os diagramas acrescentam tetos de turnos e de tempo e um "heartbeat that someone watches".
+- **Fuso:** o agente pode chamar hoje de "ontem" se calcular no fuso do servidor. O fuso da pessoa vai também na mensagem inicial.
+
+### Conclusões
+
+Confirma o marcador por fonte, a memória guardando ponteiros e a entrega idempotente. A outbox com `nonce` e fencing já cobre o "Already posted?".
+
+O que falta para nós entra na fase 7 (automações confiáveis) e na fase 10 (digest), conforme `coworkers-plan.md` §8.10.
+
+Não adotar: `permission_policy: always_allow` para tools de MCP. Lá isso existe porque ninguém está presente para aprovar; aqui a aprovação diferida resolve.
