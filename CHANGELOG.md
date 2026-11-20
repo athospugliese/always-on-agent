@@ -5,6 +5,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+### Added
+- Desenho do schema da fatia 6b no modelo de dados: `orgs`, `people`, `person_identities`, `agents` e `agent_versions`, e as colunas `org_id`, `agent_id`, `person_id` e `conversation_id` nas tabelas existentes.
+- Escopo de memória (`org`, `agent` e `person`), com o escopo `person` representando o par pessoa e agente, e a ordem de precedência no prompt.
+- Definição de agente em Markdown com frontmatter, modelo por alias (`fast` e `strong`) resolvido por run, e identidade de saída pelo canal `discord-agent`.
+
+### Changed
+- A inbox, o lock, a sessão e o dedupe de eventos passam a ser por agente e conversa, em vez de por usuário.
+
 ## [0.6.0] - 2026-11-20
 
 ### Added
