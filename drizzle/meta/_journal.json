@@ -43,6 +43,13 @@
       "when": 1795216167468,
       "tag": "0005_agents_step3_not_null",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795217073098,
+      "tag": "0006_agents_step4_drop_user_id",
+      "breakpoints": true
     }
   ]
 }

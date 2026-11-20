@@ -103,7 +103,6 @@ export const events = pgTable(
   'events',
   {
     id: uuid('id').primaryKey(),
-    userId: uuid('user_id'),
     orgId: uuid('org_id').notNull(),
     agentId: uuid('agent_id').notNull(),
     conversationId: uuid('conversation_id').notNull(),
@@ -135,7 +134,6 @@ export const timers = pgTable(
   'timers',
   {
     id: uuid('id').primaryKey(),
-    userId: uuid('user_id'),
     orgId: uuid('org_id').notNull(),
     agentId: uuid('agent_id').notNull(),
     conversationId: uuid('conversation_id').notNull(),
@@ -159,7 +157,6 @@ export const sessions = pgTable(
   'sessions',
   {
     id: uuid('id').primaryKey(),
-    userId: uuid('user_id'),
     orgId: uuid('org_id').notNull(),
     agentId: uuid('agent_id').notNull(),
     conversationId: uuid('conversation_id').notNull(),
@@ -194,7 +191,6 @@ export const memory = pgTable(
   'memory',
   {
     id: uuid('id').primaryKey(),
-    userId: uuid('user_id'),
     orgId: uuid('org_id').notNull(),
     scope: text('scope').notNull(),
     agentId: uuid('agent_id'),
@@ -222,7 +218,6 @@ export const outbox = pgTable(
   'outbox',
   {
     id: uuid('id').primaryKey(),
-    userId: uuid('user_id'),
     orgId: uuid('org_id').notNull(),
     agentId: uuid('agent_id').notNull(),
     conversationId: uuid('conversation_id').notNull(),
@@ -250,7 +245,6 @@ export const approvals = pgTable(
     sessionId: uuid('session_id')
       .notNull()
       .references(() => sessions.id),
-    userId: uuid('user_id'),
     orgId: uuid('org_id').notNull(),
     agentId: uuid('agent_id').notNull(),
     conversationId: uuid('conversation_id').notNull(),

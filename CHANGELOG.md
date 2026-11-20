@@ -27,6 +27,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - O modelo do agente é escolhido por alias (`fast` ou `strong`) na versão do agente e resolvido por run a partir do `.env`.
 - O `ChannelSender` recebe um objeto de entrega com a identidade do agente, em vez de endereço e texto soltos.
 
+### Removed
+- Coluna `user_id` das tabelas antigas, depois que todo o código passou a usar `org_id`, `agent_id`, `conversation_id` e `person_id`.
+
 ## [0.6.0] - 2026-11-20
 
 ### Added
