@@ -17,6 +17,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Roadmap do projeto estendido com as fatias 6a, 6b e 6c e a convenção de branch e versão para fatias com letra.
 - Banco de teste `agent_test` separado do banco da app: criado na subida do container do Postgres e, em bancos já existentes, pela preparação da suíte, que aplica as migrations antes dos testes.
 - Configuração própria dos testes de integração (`vitest.integration.config.mts`), com `QUEUE_PREFIX` e banco de teste isolados, e recusa de rodar contra um banco cujo nome não termine em `_test`.
+- `npm run seed`: script idempotente que garante a memória base do usuário dono (`instructions.md` e `notes/index.md`) sem sobrescrever o que já existe.
 
 ### Changed
 - `npm test` roda só os testes unitários; os testes de integração passam a rodar por `npm run test:integration` com a app no ar, porque não compartilham mais o banco com ela.
