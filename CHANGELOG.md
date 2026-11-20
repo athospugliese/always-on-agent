@@ -18,6 +18,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Banco de teste `agent_test` separado do banco da app: criado na subida do container do Postgres e, em bancos já existentes, pela preparação da suíte, que aplica as migrations antes dos testes.
 - Configuração própria dos testes de integração (`vitest.integration.config.mts`), com `QUEUE_PREFIX` e banco de teste isolados, e recusa de rodar contra um banco cujo nome não termine em `_test`.
 - `npm run seed`: script idempotente que garante a memória base do usuário dono (`instructions.md` e `notes/index.md`) sem sobrescrever o que já existe.
+- CI no GitHub Actions: lint, typecheck, testes unitários, testes de integração com Postgres 17 e Redis 7.4 como services e build, na versão do Node do `.nvmrc` e sem nenhum segredo (os testes usam o `ScriptedModel`, não a OpenAI).
 
 ### Changed
 - `npm test` roda só os testes unitários; os testes de integração passam a rodar por `npm run test:integration` com a app no ar, porque não compartilham mais o banco com ela.
