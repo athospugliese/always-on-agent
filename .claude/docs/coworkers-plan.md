@@ -24,7 +24,7 @@ A mudança central é de escopo: hoje a inbox, a sessão e a memória são por u
             │ conversas · aprovações · auditoria · conectores   │
             └───────────────────────┬──────────────────────────┘
                                     │ Postgres
- canais (Discord, Slack, web) ──▶ gateway ──▶ inbox(agent) ──▶ trigger ──▶ worker(agent)
+ canais (Discord, Slack, web) ──▶ gateway ──▶ inbox(agente, conversa) ──▶ trigger ──▶ worker
                                                   ▲                          │
                                                   │                    runtime do agente
                                                   │                 (Agents SDK + tools + políticas)
@@ -39,7 +39,7 @@ Processos separados, todos a partir do mesmo código (um entrypoint por papel):
 |---|---|---|
 | `api` | Control plane (REST + WebSocket para a UI), webhooks HTTP de canais | N |
 | `gateway` | Conexões persistentes de canal (Gateway do Discord, Socket Mode do Slack) | 1 por bot ou shard |
-| `worker` | Runs dos agentes (fila `runs`) | N (o lock por inbox garante 1 run por agente) |
+| `worker` | Runs dos agentes (fila `runs`) | N (o lock garante 1 run por agente e conversa) |
 | `scheduler` | Timers vencidos → eventos | N (`skip locked`) |
 | `dispatcher` | Outbox → canais e outros agentes | N (lease + fencing) |
 
@@ -59,16 +59,20 @@ Tabelas novas:
 | `agent_grants` | Quem pode acionar quem: agente → agente e pessoa → agente, com escopo. |
 | `conversations` | Conversa (canal, thread ou DM), com participantes humanos e agentes. |
 | `conversation_participants` | Pessoas e agentes na conversa. |
+| `conversation_messages` | Transcript canônico da conversa: o que cada pessoa e cada agente disse, com autor. É separado da sessão do agente. |
 | `connectors` | Integração por org (Slack, GitHub, webhook), com referência a credencial. |
 | `credentials` | Referência a segredo num cofre externo. Nunca o segredo em texto. |
 | `policies` | Regras allow/deny por org, agente e tool. |
 | `audit_log` | Append-only: quem fez o quê, por qual agente, em qual run, com qual aprovação. |
 
+Tabelas que entram junto com a fase que as usa: `run_usage` (6), `agent_requests` e `objectives` (8), `memory_revisions` e `memory_tombstones` (11).
+
 Mudanças nas tabelas atuais:
 
 - `events`, `sessions`, `memory`, `timers`, `outbox` e `approvals` ganham `org_id` e `agent_id`. O `user_id` vira `person_id` quando houver pessoa envolvida.
-- A inbox passa a ser `(agent_id)`. O lock vira `hashtext(agent_id)`.
-- A sessão passa a ser `(agent_id, conversation_id)`: um agente tem um transcript por conversa, não um global.
+- `events`, `timers` e `approvals` ganham `conversation_id`. Todo trabalho pertence a uma conversa (ver §7.1, "Trabalho sem conversa").
+- A inbox e o lock passam a ser por `(agent_id, conversation_id)`. A chave do advisory lock é um `bigint` derivado do par (`hashtextextended`).
+- A sessão passa a ser `(agent_id, conversation_id)`: um agente tem um transcript por conversa, não um global. A sessão guarda o raciocínio e as tool calls do agente; o que foi dito na conversa fica em `conversation_messages`.
 - A memória ganha escopo: `org` (compartilhada), `agent` (do agente) e `person` (preferências de cada pessoa com aquele agente).
 - `approvals` ganha `required_role` e `decided_by_person_id`.
 - Isolamento por tenant: todas as consultas filtram `org_id`. Avaliar Row Level Security do Postgres para impedir vazamento entre orgs.
@@ -77,13 +81,15 @@ Mudanças nas tabelas atuais:
 
 ### Princípio
 
-Um agente nunca chama outro diretamente. Ele envia uma mensagem pela outbox, e o dispatcher a entrega como evento na inbox do destinatário. É o mesmo caminho de qualquer outra entrada, com as mesmas garantias: dedupe, atomicidade, retry e uma run por vez.
+Um agente nunca chama outro diretamente. A mensagem vira um evento na inbox do destinatário, gravado na transação da run de quem enviou. É o mesmo caminho de qualquer outra entrada, com as mesmas garantias: dedupe, atomicidade, retry e uma run por vez.
+
+Como os dois agentes estão no mesmo Postgres, não há passo de outbox nem de dispatcher. O evento de B é gravado no mesmo commit da run de A, e o trigger de B dispara depois do commit. Se o commit falha, o evento não existe. A outbox com `channel='agent'` fica só para agentes remotos (§9, interoperabilidade).
 
 ### Fluxo
 
 1. O agente A chama a tool `message_agent({ to, kind, body })`. O `kind` é `request` (pede trabalho) ou `notify` (só informa).
-2. A tool valida o pedido em função pura: o grant existe, os limites não estouraram e o destino está ativo. Se passar, grava um draft na outbox (`channel='agent'`).
-3. No commit da run de A, o dispatcher entrega: insere em `events` do agente B, com `source='agent'` e `source_id = <outbox_id>`. É idempotente.
+2. A tool valida o pedido em função pura: o grant existe, os limites não estouraram e o destino está ativo. Se passar, entra no plano da run como evento para B.
+3. No commit da run de A, o evento é inserido em `events` de B, com `source='agent'` e `source_id = <runId>:<índice da chamada>`. A conversa do evento é a conversa de delegação da tarefa (`delegation:<correlationId>`), para o pedido não travar nem poluir as conversas de B com pessoas.
 4. B processa o evento `agent.message` na próxima run dele.
 5. Se era `request`, B responde com `message_agent({ to: A, kind: 'reply', inReplyTo })`. A resposta chega a A como um novo evento.
 6. A retoma o trabalho com a resposta. Quando precisa esperar, A deixa um follow-up de timeout (`timer_followup`) para não esperar para sempre.
@@ -124,7 +130,7 @@ Um agente nunca chama outro diretamente. Ele envia uma mensagem pela outbox, e o
 | Delegar | A envia `request` a B e espera a `reply` (assíncrono, com follow-up de timeout). |
 | Orquestrar | Um agente coordenador divide a tarefa, envia `request` a vários agentes e consolida as respostas. Estado da tarefa em `memory` (`tasks/<correlationId>.md`). |
 | Conversa em grupo | Vários agentes participam de uma `conversation`. Cada um recebe só as mensagens em que é mencionado ou que casam com uma regra de interesse, para evitar ruído e custo. |
-| Especialista interno | Para subtarefas curtas e sem estado próprio, `agent.asTool()` do SDK dentro da mesma run, sem passar pela inbox. Mais barato, mas sem isolamento. |
+| Especialista interno | Para subtarefas curtas e sem estado próprio, `agent.asTool()` do SDK dentro da mesma run, sem passar pela inbox. Mais barato, mas sem isolamento. O especialista só recebe tools `read`; tool de escrita dentro dele escaparia da aprovação e da auditoria do agente que o chama. |
 
 ## 5. Ambiente
 
@@ -172,18 +178,26 @@ Um agente nunca chama outro diretamente. Ele envia uma mensagem pela outbox, e o
 
 Cada fase é uma ou mais fatias ponta a ponta, com o mesmo processo de sempre: branch, commits verificados, changelog, verify-cycle e architecture-reviewer.
 
+A fase 6 é dividida em três partes, porque concentra a migração de schema e tudo que as fases seguintes pressupõem.
+
 | Fase | Entrega | Critério de saída |
 |---|---|---|
-| 6. Agentes como entidade | Tabela `agents`, `agent_id` nas tabelas, instruções e tools por agente, lock por agente e conversa; recibos de uso, orçamento, travas anti-loop, corte de resultado de tool, prioridade para pessoas (§8.9) | Dois agentes no mesmo Discord, cada um com instruções próprias, sem misturar sessão e memória |
-| 7. Conversas | `conversations`, sessão por `(agent, conversation)`, roteamento por menção + router híbrido (§8.1, §8.9), resumo de conversa | Um agente mantém contextos separados em dois canais |
-| 8. Agente ↔ agente | `message_agent`, `agent_grants`, envelope, limites de profundidade e quantidade, `correlationId`, modo objetivo (§8.5); ciclo A2A da delegação, handoff tipado com resposta literal, `ask_person`, Agent Card, triagem de passagem de vez (§8.9) | A delega para B, B responde, A consolida; um loop forçado é cortado no limite |
-| 9. Digest multiagente | Orquestrador como objetivo com teto de turnos + agentes de fonte (`discord-source`, `hn-source`), schedule com horário e timezone na memória; origem marcada no conteúdo externo, fadiga e limites de rotina, política de ocorrência perdida (§8.9) | Digest diário entregue; sem repetir itens (`sent/recent.md`) |
-| 10. Ambiente de deploy | Dockerfile, `ROLE`, CI, staging no Railway, OpenTelemetry, teste kill-restart automatizado (§8.9) | Deploy de staging pelo CI; trace de uma run de ponta a ponta |
-| 11. Multiusuário | `orgs`, `people`, `memberships`, identidades externas, aprovação por papel, `audit_log` com a chamada exata aprovada (§8.3), memória com origem e esquecimento (§8.4); iniciador na auditoria, escopo de permissão, memória com evidência e metadados, validade temporal, consolidação agendada, código de vínculo (§8.9) | Duas pessoas na mesma org; só quem tem o papel aprova; tudo auditado |
+| 6a. Base de engenharia | CI (lint, `tsc`, testes unitários e de integração com Postgres e Redis como services), banco de teste `agent_test` separado, seeds | PR roda o CI completo; `npm run test:integration` passa com a app no ar |
+| 6b. Agentes como entidade | Migration em três passos (§7.2) com org, pessoa e agente padrão; `agents` + `agent_versions`; `conversation_id` derivado do canal, thread ou DM; lock por agente e conversa; tools por agente; `schema_version` nos eventos; versão do agente no RunState pendente | Dois agentes no mesmo Discord, cada um com instruções próprias, sem misturar sessão e memória |
+| 6c. Guardas de run | `run_usage`, orçamento, travas anti-loop, corte de resultado de tool, hora no cabeçalho do evento, prioridade para pessoas (§8.9) | Run que estoura o orçamento fica `paused`; um loop forçado de tool é cortado |
+| 7. Conversas | Tabela `conversations`, `conversation_messages`, roteamento em código + router com modelo barato (§8.1, §8.9), resumo de conversa (§8.8) | Um agente mantém contextos separados em dois canais e vê o que outro agente disse na mesma conversa |
+| 8. Agente ↔ agente | `message_agent`, `agent_grants`, envelope, conversa de delegação, limites de profundidade e quantidade, `correlationId`, modo objetivo (§8.5); ciclo A2A da delegação, handoff tipado com resposta literal, `ask_person`, Agent Card, triagem de passagem de vez (§8.9) | A delega para B, B responde, A consolida; um loop forçado é cortado no limite |
+| 9. Digest multiagente | Orquestrador como objetivo com teto de turnos + agentes de fonte (`discord-source`, `hn-source`), schedule com horário e timezone na memória; classes de tool (§8.2); origem marcada no conteúdo externo, fadiga e limites de rotina, política de ocorrência perdida (§8.9) | Digest diário entregue; sem repetir itens (`sent/recent.md`); tool de escrita pede aprovação numa run que leu fonte externa |
+| 10. Ambiente de deploy | Dockerfile, `ROLE`, staging no Railway, OpenTelemetry, lock que não depende de conexão de sessão (§7.5), teste kill-restart automatizado (§8.9) | Deploy de staging pelo CI; trace de uma run de ponta a ponta |
+| 11. Multiusuário | `memberships`, identidades externas, aprovação por papel, `audit_log` com a chamada exata aprovada (§8.3), memória com origem e esquecimento (§8.4); iniciador na auditoria, escopo de permissão, memória com evidência e metadados, validade temporal, consolidação agendada, código de vínculo (§8.9) | Duas pessoas na mesma org; só quem tem o papel aprova; tudo auditado |
 | 12. Control plane e UI | API REST + WebSocket, UI web: agentes, conversas, aprovações, timers, auditoria; desfazer para ações internas (§8.7); pausar tudo, `Idempotency-Key` na API, export de auditoria seguro (§8.9) | Criar e configurar um agente pela UI, sem mexer em `.env` |
 | 13. Segundo canal | Slack (Socket Mode) usando o `ChannelRegistry` | Mesmo agente atende Discord e Slack, com identidade da pessoa unificada |
-| 14. Políticas e credenciais | Classes de tool leitura/escrita/sensível (§8.2), `policies` (deny antes de allow), cofre de credenciais, conectores por org, gateway MCP por agente (§8.6); ordem de decisão, piso de classe e tool nova desligada (§8.9) | Tool bloqueada por política sem chegar a pedir aprovação; nenhuma credencial em `.env` de agente |
+| 14. Políticas e credenciais | `policies` por org (deny antes de allow) sobre as classes da fase 9, cofre de credenciais, conectores por org, gateway MCP por agente (§8.6); ordem de decisão, piso de classe e tool nova desligada (§8.9) | Tool bloqueada por política sem chegar a pedir aprovação; nenhuma credencial em `.env` de agente |
 | 15. Multi-tenant em produção | RLS, orçamento por org, rate limits, backups, runbooks | Duas orgs isoladas em produção, com alertas e restauração testada |
+
+Marco: as fases 6 a 9 entregam um espaço multiagente para uma pessoa, no Discord, ainda dentro do escopo da PoC. As fases 11 em diante só começam depois da decisão "a PoC vira produto?" (§9).
+
+As tabelas `orgs` e `people` nascem na 6b com uma linha cada, para o `org_id` e o `person_id` existirem desde a primeira migration. A fase 11 acrescenta membros, papéis e vínculo de identidade, sem nova migração das tabelas antigas.
 
 ## 7. Lacunas a resolver antes de implementar
 
@@ -206,9 +220,11 @@ O desenho das seções 2 a 6 deixa perguntas que travam a implementação. Cada 
 | Lacuna | Por que trava | Proposta | Fase |
 |---|---|---|---|
 | **Granularidade do lock** (decidida) | Com lock por agente, uma run lenta numa conversa atrasa todas as outras desse agente. Com lock por conversa, o agente pode rodar em paralelo consigo mesmo e disputar memória e timers. | Inbox e lock por `(agent_id, conversation_id)`. A memória de agente e de org é gravada com merge por arquivo (`updated_at` como versão otimista), e o conflito vira retry da run. | 6–7 |
-| **Aprovação pendente bloqueia tudo** | Hoje `awaiting_approval` segura a inbox inteira do usuário. Por agente, uma aprovação travaria o agente em todas as conversas. | O estado pendente fica na sessão `(agent, conversation)`. Só aquela conversa espera; as outras seguem. | 7 |
-| **Fan-out de uma mensagem para vários agentes** | O dedupe atual é `UNIQUE (source, source_id)`. A mesma mensagem não consegue virar evento em duas inboxes. | O dedupe passa a ser `UNIQUE (agent_id, source, source_id)`. O roteador do gateway decide os destinatários (menção, participação na conversa, regra de interesse) e grava um evento por agente na mesma transação. | 6 |
+| **Aprovação pendente bloqueia tudo** | Hoje `awaiting_approval` segura a inbox inteira do usuário. Por agente, uma aprovação travaria o agente em todas as conversas. | O estado pendente fica na sessão `(agent, conversation)`. Só aquela conversa espera; as outras seguem. | 6 |
+| **Fan-out de uma mensagem para vários agentes** | O dedupe atual é `UNIQUE (source, source_id)`. A mesma mensagem não consegue virar evento em duas inboxes. | O dedupe passa a ser `UNIQUE (agent_id, source, source_id)`. O gateway aplica as regras em código (função pura) e grava um evento por agente escolhido na mesma transação. Só a mensagem que as regras não resolvem vai para o roteador com modelo (§8.1). | 6 |
 | **Roteamento de entrada** | Não está definido quem decide para qual agente vai uma mensagem sem menção. | Regras em ordem: nome do agente no texto → agente dono da thread → roteador com modelo barato (§8.1) → agente padrão do canal → ignorar. As regras ficam em `conversations` e são avaliadas por função pura. | 7 |
+| **Trabalho sem conversa** | Com lock por `(agent, conversation)`, todo evento precisa de conversa. Timers, rotinas e pedidos de outro agente não têm uma. | `conversation_id` obrigatório em `events`, `timers` e `approvals`. O timer herda a conversa em que foi criado. Rotinas do agente (digest) rodam na conversa `home` do agente. Delegação usa a conversa `delegation:<correlationId>`. | 6–8 |
+| **Contexto da conversa em grupo** | Cada agente só recebe as mensagens roteadas para ele, e a sessão guarda só o transcript dele. Num canal com A e B, A não sabe o que B respondeu. | `conversation_messages` guarda o que todos disseram. A run carrega as últimas N mensagens da conversa como contexto, marcadas por autor, além da sessão própria do agente. | 7 |
 | **Espera por resposta de outro agente** | "A espera B" não tem estado definido. Sem isso, A não sabe o que já pediu, o que já recebeu e quando desistir. | Tabela `agent_requests (correlation_id, from, to, status, deadline)`. A resposta ou o timeout viram eventos. O estado da tarefa coordenada fica em `tasks/<correlationId>.md`. Cancelamento propaga um `notify` de cancelamento. | 8 |
 | **RunState pendente durante deploy** | `RunState.fromString` exige o mesmo agente e as mesmas tools. Um deploy que muda instruções ou tools quebra a retomada de aprovações pendentes. | Gravar `agent_version_id` no estado pendente e retomar com aquela versão. Na incompatibilidade, rejeitar a aprovação com uma mensagem clara, em vez de falhar. Teste de contrato no CI que desserializa estados de versões anteriores. | 6 |
 
@@ -246,7 +262,8 @@ O desenho das seções 2 a 6 deixa perguntas que travam a implementação. Cada 
 |---|---|---|---|
 | **Medição de uso** | O resultado da run tem `usage`, mas nada é gravado. Sem isso não há orçamento nem alerta de custo. | Tabela `run_usage (run_id, agent_id, org_id, model, input, output, cached)`, gravada na transação da run. | 6 |
 | **Justiça entre tenants** | Uma fila única deixa uma org barulhenta atrasar as outras. | Concorrência por org (BullMQ groups ou uma fila por org), mais orçamento por org. | 15 |
-| **Alta disponibilidade do gateway** | O gateway precisa ser único por bot. Se o processo cai, o canal fica mudo até alguém subir outro. | Eleição de líder via advisory lock: réplicas em espera assumem quando o líder perde o lock. | 10 |
+| **Alta disponibilidade do gateway** | O gateway precisa ser único por bot. Se o processo cai, o canal fica mudo até alguém subir outro. | Eleição de líder com lease numa linha do Postgres: réplicas em espera assumem quando o lease vence. | 10 |
+| **Advisory lock e pool de conexões** | O lock de sessão (`pg_advisory_lock`) vive na conexão. Com PgBouncer em modo transação, ou se a conexão cair no meio da run, o lock some ou fica com outra conexão. | Trocar por lease com fencing numa tabela `run_leases (agent_id, conversation_id, holder, expires_at, token)`, o mesmo padrão já provado na outbox. O commit da run confere o token. | 10 |
 | **Eventos com falha** | Eventos `failed` ficam no banco sem nenhuma ferramenta para inspecionar ou reprocessar. | Tela e CLI de dead letter: ver o payload e o erro, reprocessar ou descartar, com auditoria. | 12 |
 | **Testes multiagente** | O `ScriptedModel` cobre um agente por vez. | Harness com um `ScriptedModel` por agente, cenários de delegação, loop e timeout, e evals de comportamento (o agente delega quando deve?) num conjunto fixo de casos. | 8 |
 | **Backup e recuperação** | Não há backup nem teste de restauração. | Backup gerenciado do Postgres com point-in-time recovery e restauração testada por runbook. O Redis é descartável por desenho: o sweep reconstrói os gatilhos. | 15 |
@@ -266,11 +283,13 @@ Ficam de fora a premissa "sem servidor, CLI local por turno" do Tucano e o compu
 Para uma mensagem sem nome de agente numa conversa com vários agentes, uma chamada ao `OPENAI_MODEL_FAST` escolhe de 0 a 2 agentes, com base no papel e na descrição de cada um.
 
 - A saída é estruturada (`agentIds[]` + motivo) e validada por função pura. A função aplica o teto de destinatários e descarta agentes que não participam da conversa.
-- Roda no worker do roteamento, não no gateway: o gateway grava um evento `message.received` na inbox da conversa, e a run de roteamento faz o fan-out para as inboxes dos agentes escolhidos.
+- Roda no worker, não no gateway. Quando as regras em código não resolvem, o gateway grava um evento `message.received` na inbox do agente de sistema `router` naquela conversa. A run do roteador grava os eventos dos agentes escolhidos na própria transação.
 - O custo é registrado em `run_usage` como run de sistema.
 - Menção explícita a agentes vai direto, até 3 destinatários, sem passar pelo roteador.
 
-### 8.2 Classes de tool (fase 14)
+### 8.2 Classes de tool (fase 9; política por org na fase 14)
+
+As classes entram na fase 9, porque a regra de conteúdo externo (`decideApproval(class, taint, policy)`) depende delas. Até a fase 14, a política é fixa no código.
 
 Toda tool declara uma classe: `read`, `write` ou `sensitive`.
 
@@ -334,7 +353,7 @@ A revisão completa de Tucano, OpenBot e outras fontes está em `references-revi
 | Ideia | Mecanismo | Origem | Fase |
 |---|---|---|---|
 | Medição de uso | Tabela de recibos por run: modelo, tokens de entrada, saída e cache, ms, custo e o item de trabalho | Tucano | 6 |
-| Orçamento real | O cache lido conta 10%. Teto por resposta: o run fica `paused`, e o comando `continue` libera (até 2 automáticos). Aviso a 80% do orçamento mensal | Tucano | 6 |
+| Orçamento real | Custo pela tabela de preço de cada modelo, com o cache lido no preço de cache do provedor (o Tucano usa 10%, que é o da Anthropic). Teto por resposta: o run fica `paused`, e o comando `continue` libera (até 2 automáticos). Aviso a 80% do orçamento mensal | Tucano | 6 |
 | Travas anti-loop | Mesma chamada com o mesmo resultado: aviso na 3ª, parada na 5ª. Oito erros de tool seguidos: parada. Run sem sinal por N min: evento `run.stalled` | Tucano, OpenBot | 6 |
 | Corte de resultado de tool | Resultado acima de 40 KB é truncado com aviso para estreitar a busca | Tucano | 6 |
 | Hora fora do topo do prompt | A hora vai no cabeçalho de cada evento, não no início da mensagem, para preservar o cache | Tucano | 6 |
@@ -365,8 +384,8 @@ A revisão completa de Tucano, OpenBot e outras fontes está em `references-revi
 
 ## 9. Decisões em aberto
 
-- **Objetivo:** a PoC vira produto? Isso tira "multiusuário real" do fora de escopo do `CLAUDE.md`.
-- **Agentes no Discord:** um bot por agente (identidade visual própria, um token por agente) ou um bot único que roteia por menção ou comando.
+- **Objetivo:** a PoC vira produto? Isso tira "multiusuário real" do fora de escopo do `CLAUDE.md`. Trava as fases 11 em diante.
+- **Digest antes da fase 6:** o digest com um agente só é o caso de uso do `CLAUDE.md` e roda na base atual. Recomendação: fazer o `hn-source` antes da 6, porque prova conteúdo externo e rotina diária com pouco código. O `discord-source` depende do intent `MessageContent`.
 - **UI:** web própria (React + AG-UI?) ou só canais de chat no começo.
 - **Hospedagem:** Railway até qual escala; quando migrar para Kubernetes.
 - **Cofre de credenciais:** qual provedor.

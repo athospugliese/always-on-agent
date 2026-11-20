@@ -12,9 +12,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Plano incorpora ideias do Tucano e do OpenBot: roteador com modelo barato, classes de tool, aprovação da chamada exata, memória com origem e esquecimento, modo objetivo, gateway MCP por agente, desfazer e resumo de conversa.
 - Revisão completa de referências (Tucano, OpenBot, MCP, A2A, CaMeL, Letta, LangGraph, DBOS, AgentKit, Graphiti, mem0), com backlog de ideias por fase e lista do que não adotar.
 - Tabela de fases do plano cita os itens do backlog da revisão em cada fase.
-
-### Added
 - README com visão geral, arquitetura e instruções para rodar e testar.
+
+### Changed
+- Plano revisado: lock por agente e conversa aplicado em todo o documento, transcript da conversa separado da sessão do agente, conversa obrigatória para timers e delegações, mensagem entre agentes gravada na transação da run, fase 6 dividida em base de engenharia, agentes e guardas, classes de tool antecipadas para a fase 9 e lease no lugar do advisory lock de sessão.
 
 ### Removed
 - IDs reais do Discord e notas internas removidos da documentação e dos testes, antes de abrir o repositório.
