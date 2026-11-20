@@ -185,7 +185,61 @@ Cada fase é uma ou mais fatias ponta a ponta, com o mesmo processo de sempre: b
 | 14. Políticas e credenciais | `policies` (deny antes de allow), cofre de credenciais, conectores por org | Tool bloqueada por política sem chegar a pedir aprovação; nenhuma credencial em `.env` de agente |
 | 15. Multi-tenant em produção | RLS, orçamento por org, rate limits, backups, runbooks | Duas orgs isoladas em produção, com alertas e restauração testada |
 
-## 7. Decisões em aberto
+## 7. Lacunas a resolver antes de implementar
+
+O desenho das seções 2 a 6 deixa perguntas que travam a implementação. Cada lacuna abaixo tem uma proposta e a fase que precisa resolvê-la.
+
+### 7.1 Modelo de execução
+
+| Lacuna | Por que trava | Proposta | Fase |
+|---|---|---|---|
+| **Granularidade do lock** | Com lock por agente, uma run lenta numa conversa atrasa todas as outras desse agente. Com lock por conversa, o agente pode rodar em paralelo consigo mesmo e disputar memória e timers. | Inbox e lock por `(agent_id, conversation_id)`. A memória de agente e de org é gravada com merge por arquivo (`updated_at` como versão otimista), e o conflito vira retry da run. | 6–7 |
+| **Aprovação pendente bloqueia tudo** | Hoje `awaiting_approval` segura a inbox inteira do usuário. Por agente, uma aprovação travaria o agente em todas as conversas. | O estado pendente fica na sessão `(agent, conversation)`. Só aquela conversa espera; as outras seguem. | 7 |
+| **Fan-out de uma mensagem para vários agentes** | O dedupe atual é `UNIQUE (source, source_id)`. A mesma mensagem não consegue virar evento em duas inboxes. | O dedupe passa a ser `UNIQUE (agent_id, source, source_id)`. O roteador do gateway decide os destinatários (menção, participação na conversa, regra de interesse) e grava um evento por agente na mesma transação. | 6 |
+| **Roteamento de entrada** | Não está definido quem decide para qual agente vai uma mensagem sem menção. | Regras em ordem: menção explícita → agente dono da thread → agente padrão do canal → ignorar. As regras ficam em `conversations` e são avaliadas por função pura. | 7 |
+| **Espera por resposta de outro agente** | "A espera B" não tem estado definido. Sem isso, A não sabe o que já pediu, o que já recebeu e quando desistir. | Tabela `agent_requests (correlation_id, from, to, status, deadline)`. A resposta ou o timeout viram eventos. O estado da tarefa coordenada fica em `tasks/<correlationId>.md`. Cancelamento propaga um `notify` de cancelamento. | 8 |
+| **RunState pendente durante deploy** | `RunState.fromString` exige o mesmo agente e as mesmas tools. Um deploy que muda instruções ou tools quebra a retomada de aprovações pendentes. | Gravar `agent_version_id` no estado pendente e retomar com aquela versão. Na incompatibilidade, rejeitar a aprovação com uma mensagem clara, em vez de falhar. Teste de contrato no CI que desserializa estados de versões anteriores. | 6 |
+
+### 7.2 Dados
+
+| Lacuna | Por que trava | Proposta | Fase |
+|---|---|---|---|
+| **Migração do schema atual** | Os dados existentes são por `user_id`. Não está definido como eles viram `org`, `agent`, `person` e `conversation`. | Migration em três passos: adicionar colunas nulas → backfill (uma org padrão, um agente padrão, o dono vira `person`) → tornar as colunas `NOT NULL` e trocar os índices. Cada passo é um deploy compatível com o anterior. | 6 |
+| **Sessão cresce sem limite** | A sessão atual guarda tudo e carrega tudo a cada turno. O custo e a latência crescem até estourar o contexto. | Compactação: acima de N tokens, gerar um resumo, salvar fatos importantes na memória e substituir o histórico antigo por um marcador. Medir tokens por run para disparar a compactação. | 7 |
+| **Precedência da memória** | Com escopos org, agente e pessoa, não está definido quem vence quando dois escopos falam do mesmo assunto, nem a ordem no prompt. | Ordem fixa no prompt: org → agente → pessoa, com a mais específica por último. Conflito explícito resolvido por "pessoa vence agente vence org". A escrita em escopo org exige aprovação de admin. | 6 |
+| **Contratos de eventos** | Os payloads são validados com zod em cada slice, mas não têm versão. Um deploy pode receber eventos gravados pela versão anterior. | Campo `schema_version` no evento. Os handlers aceitam a versão atual e a anterior. Fixtures por versão nos testes. | 6 |
+| **Retenção e privacidade** | Transcripts, memória e auditoria guardam dados pessoais sem prazo nem forma de apagar. | Política de retenção por tabela, rotina de expurgo e exclusão por pessoa (LGPD). O `audit_log` guarda referências, não conteúdo. | 11 |
+
+### 7.3 Agentes e tools
+
+| Lacuna | Por que trava | Proposta | Fase |
+|---|---|---|---|
+| **Formato de definição do agente** | Não está definido se agente é código, YAML ou registro no banco, nem como ele é versionado. | Registro no banco (`agents` + `agent_versions` imutáveis), com import e export em YAML para revisão em PR. A versão ativa é um ponteiro. | 6 |
+| **Tools por agente** | O `ToolRegistry` atual é global: toda slice registra para o único agente. | O catálogo de tools continua sendo registrado pelas slices; cada agente escolhe um subconjunto e uma configuração (ex.: quais webhooks). O agente é montado por run a partir da versão ativa. | 6 |
+| **Identidade de saída** | Num canal com vários agentes, todos responderiam como o mesmo bot. | Decidir entre um bot por agente e um bot único com nome e avatar por mensagem (webhook do Discord por agente). | 6 |
+| **Provedor de modelo** | Hoje só OpenAI. Agentes podem precisar de modelos diferentes, e o provedor pode cair. | Modelo por versão de agente. Fallback configurável para outro modelo do mesmo provedor. Outros provedores via endpoint compatível ou adaptador do SDK. | 10 |
+
+### 7.4 Segurança
+
+| Lacuna | Por que trava | Proposta | Fase |
+|---|---|---|---|
+| **Vínculo de identidade** | Hoje a pessoa é só um ID do Discord no `.env`. Não existe forma de provar que um ID de canal pertence a uma pessoa da org. | Fluxo de vínculo: a pessoa entra no control plane (OIDC), gera um código e confirma pelo canal. Só identidades vinculadas acionam agentes. | 11 |
+| **Autenticação do control plane** | A API e a UI não têm auth definida. | OIDC para pessoas; tokens de API com escopo por org para integrações. | 11–12 |
+| **Matriz de permissões** | Os papéis `owner`, `admin` e `member` existem no modelo, mas não há definição do que cada um pode fazer. | Tabela papel × ação (criar agente, editar instruções, aprovar tool X, ver auditoria), checada por função pura e coberta por testes. | 11 |
+| **Injeção vinda de conteúdo externo** | Digest, conectores e outros agentes trazem texto não confiável para dentro da run. | Marcar a origem de cada trecho do input. Um classificador barato na entrada das fontes externas. Tools de escrita exigem aprovação quando a run contém conteúdo externo. | 9 |
+
+### 7.5 Operação e qualidade
+
+| Lacuna | Por que trava | Proposta | Fase |
+|---|---|---|---|
+| **Medição de uso** | O resultado da run tem `usage`, mas nada é gravado. Sem isso não há orçamento nem alerta de custo. | Tabela `run_usage (run_id, agent_id, org_id, model, input, output, cached)`, gravada na transação da run. | 6 |
+| **Justiça entre tenants** | Uma fila única deixa uma org barulhenta atrasar as outras. | Concorrência por org (BullMQ groups ou uma fila por org), mais orçamento por org. | 15 |
+| **Alta disponibilidade do gateway** | O gateway precisa ser único por bot. Se o processo cai, o canal fica mudo até alguém subir outro. | Eleição de líder via advisory lock: réplicas em espera assumem quando o líder perde o lock. | 10 |
+| **Eventos com falha** | Eventos `failed` ficam no banco sem nenhuma ferramenta para inspecionar ou reprocessar. | Tela e CLI de dead letter: ver o payload e o erro, reprocessar ou descartar, com auditoria. | 12 |
+| **Testes multiagente** | O `ScriptedModel` cobre um agente por vez. | Harness com um `ScriptedModel` por agente, cenários de delegação, loop e timeout, e evals de comportamento (o agente delega quando deve?) num conjunto fixo de casos. | 8 |
+| **Backup e recuperação** | Não há backup nem teste de restauração. | Backup gerenciado do Postgres com point-in-time recovery e restauração testada por runbook. O Redis é descartável por desenho: o sweep reconstrói os gatilhos. | 15 |
+
+## 8. Decisões em aberto
 
 - **Objetivo:** a PoC vira produto? Isso tira "multiusuário real" do fora de escopo do `CLAUDE.md`.
 - **Agentes no Discord:** um bot por agente (identidade visual própria, um token por agente) ou um bot único que roteia por menção ou comando.
