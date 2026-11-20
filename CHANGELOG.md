@@ -23,6 +23,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Definição de agente em Markdown com frontmatter, modelo por alias (`fast` e `strong`) resolvido por run, e identidade de saída pelo canal `discord-agent`.
 
 ### Changed
+- `CLAUDE.md`: a regra de uma inbox por usuário, o exemplo de jobId e a chave do advisory lock passam a ser por agente e conversa.
+- A skill `verify-cycle` ganhou os checks 10 (dois agentes no mesmo canal, com sessão e memória separadas) e 11 (aprovação pendente num canal não trava o outro).
 - A chave do advisory lock passa a ser um `bigint` derivado do par agente e conversa (`hashtextextended`), e o jobId do trigger passa a ser `run-<agentId>-<conversationId>`.
 - O modelo do agente é escolhido por alias (`fast` ou `strong`) na versão do agente e resolvido por run a partir do `.env`.
 - O `ChannelSender` recebe um objeto de entrega com a identidade do agente, em vez de endereço e texto soltos.

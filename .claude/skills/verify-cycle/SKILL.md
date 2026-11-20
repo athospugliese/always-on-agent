@@ -29,11 +29,11 @@ Os nomes de tabela e de endpoint abaixo seguem o `CLAUDE.md`. Ajuste se o códig
    - Reenvie o mesmo `source_id`.
    - Espere: nenhuma linha nova em `events` e nenhuma run nova.
 3. **Lote**
-   - Envie 3 eventos em menos de 1 s para o mesmo usuário.
+   - Envie 3 eventos em menos de 1 s para o mesmo agente e a mesma conversa.
    - Espere: **1 run** (log/trace) e **1 mensagem** na outbox.
 4. **Worker único**
-   - Dispare eventos para o mesmo usuário em paralelo.
-   - Espere: nunca duas runs simultâneas daquele usuário (logs com timestamps ou advisory lock).
+   - Dispare eventos para o mesmo agente e a mesma conversa em paralelo.
+   - Espere: nunca duas runs simultâneas daquele par (logs com timestamps ou advisory lock).
 5. **Crash recovery**
    - Envie um evento e mate o processo durante a run (`kill -9`). Suba de novo.
    - Espere: o evento é reprocessado até `done`, sem resposta duplicada.
@@ -51,6 +51,13 @@ Os nomes de tabela e de endpoint abaixo seguem o `CLAUDE.md`. Ajuste se o códig
 9. **Redis**
    - `docker compose exec redis redis-cli CONFIG GET maxmemory-policy` deve retornar `noeviction`.
    - `CONFIG GET appendonly` deve retornar `yes`.
+10. **Dois agentes no mesmo canal**
+    - No mesmo canal, mande uma mensagem citando um agente e outra citando o outro (`npm run inject -- --agent=<slug>` serve para o teste sem Discord).
+    - Espere: duas sessões abertas para a mesma `conversation_id`, uma por `agent_id`; a resposta de cada um sai com o nome dele; e a memória escrita por um não aparece no prompt do outro
+      (`select agent_id, scope, path from memory where org_id = '<org>'`).
+11. **Aprovação não trava o outro canal**
+    - Acione uma tool com `needsApproval` no canal A e, sem decidir, mande uma mensagem no canal B para o mesmo agente.
+    - Espere: a sessão de A fica `awaiting_approval` e a de B responde normalmente. Depois, decida em A e veja a run de A retomar.
 
 ## Relatório
 
