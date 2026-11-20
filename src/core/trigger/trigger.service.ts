@@ -3,6 +3,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
+import { runJobId } from '../inbox/inbox.core';
+import type { InboxKey } from '../inbox/inbox.types';
 
 export const RUNS_QUEUE = 'runs';
 export const OUTBOX_QUEUE = 'outbox';
@@ -12,9 +14,7 @@ export const DISPATCH_JOB = 'dispatch';
 export const TIMERS_QUEUE = 'timers';
 export const TICK_JOB = 'tick';
 
-export type RunJobData = Readonly<{ userId: string }>;
-
-export const runJobId = (userId: string): string => `run-${userId}`;
+export type RunJobData = InboxKey;
 
 const TICK_INTERVAL_MS = 15_000;
 
@@ -29,18 +29,18 @@ export class TriggerService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async triggerRun(userId: string): Promise<void> {
-    const data: RunJobData = { userId };
+  async triggerRun(key: InboxKey): Promise<void> {
+    const data: RunJobData = key;
     await this.runs.add(RUN_JOB, data, {
-      jobId: runJobId(userId),
+      jobId: runJobId(key),
       delay: this.config.runTriggerDelayMs,
       ...ephemeral,
     });
   }
 
-  async triggerRetry(userId: string, delayMs: number): Promise<void> {
-    const data: RunJobData = { userId };
-    await this.runs.add(RUN_JOB, data, { jobId: `${runJobId(userId)}-retry`, delay: delayMs, ...ephemeral });
+  async triggerRetry(key: InboxKey, delayMs: number): Promise<void> {
+    const data: RunJobData = key;
+    await this.runs.add(RUN_JOB, data, { jobId: `${runJobId(key)}-retry`, delay: delayMs, ...ephemeral });
   }
 
   async triggerDispatch(): Promise<void> {

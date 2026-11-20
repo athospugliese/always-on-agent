@@ -9,6 +9,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -102,10 +103,10 @@ export const events = pgTable(
   'events',
   {
     id: uuid('id').primaryKey(),
-    userId: uuid('user_id').notNull(),
-    orgId: uuid('org_id'),
-    agentId: uuid('agent_id'),
-    conversationId: uuid('conversation_id'),
+    userId: uuid('user_id'),
+    orgId: uuid('org_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
+    conversationId: uuid('conversation_id').notNull(),
     personId: uuid('person_id'),
     source: text('source').notNull(),
     schemaVersion: integer('schema_version').notNull().default(1),
@@ -119,8 +120,13 @@ export const events = pgTable(
     processedAt: timestamp('processed_at', { withTimezone: true }),
   },
   (table) => [
-    uniqueIndex('events_source_source_id_key').on(table.source, table.sourceId),
-    index('events_user_status_created_idx').on(table.userId, table.status, table.createdAt),
+    uniqueIndex('events_agent_source_key').on(table.agentId, table.source, table.sourceId),
+    index('events_inbox_status_created_idx').on(
+      table.agentId,
+      table.conversationId,
+      table.status,
+      table.createdAt,
+    ),
     check('events_status_check', sql`${table.status} in ('pending', 'processing', 'done', 'failed')`),
   ],
 );
@@ -129,10 +135,10 @@ export const timers = pgTable(
   'timers',
   {
     id: uuid('id').primaryKey(),
-    userId: uuid('user_id').notNull(),
-    orgId: uuid('org_id'),
-    agentId: uuid('agent_id'),
-    conversationId: uuid('conversation_id'),
+    userId: uuid('user_id'),
+    orgId: uuid('org_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
+    conversationId: uuid('conversation_id').notNull(),
     personId: uuid('person_id'),
     kind: text('kind').notNull(),
     dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
@@ -153,10 +159,10 @@ export const sessions = pgTable(
   'sessions',
   {
     id: uuid('id').primaryKey(),
-    userId: uuid('user_id').notNull(),
-    orgId: uuid('org_id'),
-    agentId: uuid('agent_id'),
-    conversationId: uuid('conversation_id'),
+    userId: uuid('user_id'),
+    orgId: uuid('org_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
+    conversationId: uuid('conversation_id').notNull(),
     status: text('status').notNull().default('active'),
     pendingState: text('pending_state'),
     pendingVersion: integer('pending_version').notNull().default(0),
@@ -164,7 +170,9 @@ export const sessions = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex('sessions_open_user_key').on(table.userId).where(sql`${table.status} <> 'closed'`),
+    uniqueIndex('sessions_open_inbox_key')
+      .on(table.agentId, table.conversationId)
+      .where(sql`${table.status} <> 'closed'`),
     check('sessions_status_check', sql`${table.status} in ('active', 'awaiting_approval', 'closed')`),
   ],
 );
@@ -185,27 +193,39 @@ export const sessionItems = pgTable(
 export const memory = pgTable(
   'memory',
   {
-    id: uuid('id'),
-    userId: uuid('user_id').notNull(),
-    orgId: uuid('org_id'),
-    scope: text('scope'),
+    id: uuid('id').primaryKey(),
+    userId: uuid('user_id'),
+    orgId: uuid('org_id').notNull(),
+    scope: text('scope').notNull(),
     agentId: uuid('agent_id'),
     personId: uuid('person_id'),
     path: text('path').notNull(),
     content: text('content').notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.userId, table.path] })],
+  (table) => [
+    unique('memory_scope_path_key')
+      .on(table.orgId, table.scope, table.agentId, table.personId, table.path)
+      .nullsNotDistinct(),
+    index('memory_org_idx').on(table.orgId),
+    check('memory_scope_check', sql`${table.scope} in ('org', 'agent', 'person')`),
+    check(
+      'memory_scope_columns_check',
+      sql`(${table.scope} = 'org' and ${table.agentId} is null and ${table.personId} is null)
+        or (${table.scope} = 'agent' and ${table.agentId} is not null and ${table.personId} is null)
+        or (${table.scope} = 'person' and ${table.agentId} is not null and ${table.personId} is not null)`,
+    ),
+  ],
 );
 
 export const outbox = pgTable(
   'outbox',
   {
     id: uuid('id').primaryKey(),
-    userId: uuid('user_id').notNull(),
-    orgId: uuid('org_id'),
-    agentId: uuid('agent_id'),
-    conversationId: uuid('conversation_id'),
+    userId: uuid('user_id'),
+    orgId: uuid('org_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
+    conversationId: uuid('conversation_id').notNull(),
     channel: text('channel').notNull(),
     kind: text('kind').notNull(),
     body: jsonb('body').notNull(),
@@ -230,10 +250,10 @@ export const approvals = pgTable(
     sessionId: uuid('session_id')
       .notNull()
       .references(() => sessions.id),
-    userId: uuid('user_id').notNull(),
-    orgId: uuid('org_id'),
-    agentId: uuid('agent_id'),
-    conversationId: uuid('conversation_id'),
+    userId: uuid('user_id'),
+    orgId: uuid('org_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
+    conversationId: uuid('conversation_id').notNull(),
     personId: uuid('person_id'),
     callId: text('call_id').notNull(),
     toolName: text('tool_name').notNull(),

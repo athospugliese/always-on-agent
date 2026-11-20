@@ -1,3 +1,4 @@
+import type { EventScope } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
 
 export const INSTRUCTIONS_PATH = 'instructions.md';
@@ -19,6 +20,28 @@ const SECRET_PATTERNS: ReadonlyArray<RegExp> = [
 export const containsSecret = (content: string): boolean => SECRET_PATTERNS.some((pattern) => pattern.test(content));
 
 export type MemoryWrite = Readonly<{ path: string; content: string }>;
+
+export type MemoryScopeKind = 'org' | 'agent' | 'person';
+
+export type MemoryScope =
+  | Readonly<{ kind: 'org'; orgId: string }>
+  | Readonly<{ kind: 'agent'; orgId: string; agentId: string }>
+  | Readonly<{ kind: 'person'; orgId: string; agentId: string; personId: string }>;
+
+export const MEMORY_SCOPE_ORDER: ReadonlyArray<MemoryScopeKind> = ['org', 'agent', 'person'];
+
+export const readScopesFor = (scope: EventScope): ReadonlyArray<MemoryScope> => [
+  { kind: 'org', orgId: scope.orgId },
+  { kind: 'agent', orgId: scope.orgId, agentId: scope.agentId },
+  ...(scope.personId === null
+    ? []
+    : [{ kind: 'person', orgId: scope.orgId, agentId: scope.agentId, personId: scope.personId } as const]),
+];
+
+export const writeScopeFor = (scope: EventScope): MemoryScope =>
+  scope.personId === null
+    ? { kind: 'agent', orgId: scope.orgId, agentId: scope.agentId }
+    : { kind: 'person', orgId: scope.orgId, agentId: scope.agentId, personId: scope.personId };
 
 export type MemoryError =
   | Readonly<{ kind: 'invalidPath'; path: string }>
@@ -68,11 +91,31 @@ export const latestWrites = (writes: ReadonlyArray<MemoryWrite>): ReadonlyArray<
   ...new Map(writes.map((write) => [write.path, write])).values(),
 ];
 
-export const buildMemoryPreamble = (files: ReadonlyMap<string, string>): string =>
-  [
-    'Memória carregada no início da run:',
-    ...STARTUP_PATHS.map((path) => {
-      const content = files.get(path)?.trim();
-      return `### ${path}\n${content === undefined || content === '' ? '(vazio)' : content}`;
-    }),
+export type ScopedMemory = Readonly<{ kind: MemoryScopeKind; files: ReadonlyMap<string, string> }>;
+
+const SCOPE_TITLES: Readonly<Record<MemoryScopeKind, string>> = {
+  org: 'Memória da organização',
+  agent: 'Memória do agente',
+  person: 'Memória da pessoa com este agente',
+};
+
+const describeScope = (scoped: ScopedMemory): ReadonlyArray<string> =>
+  STARTUP_PATHS.flatMap((path) => {
+    const content = scoped.files.get(path)?.trim();
+    return content === undefined || content === ''
+      ? []
+      : [`### ${SCOPE_TITLES[scoped.kind]} — ${path}\n${content}`];
+  });
+
+export const buildMemoryPreamble = (scopes: ReadonlyArray<ScopedMemory>): string => {
+  const ordered = MEMORY_SCOPE_ORDER.flatMap((kind) => scopes.filter((scoped) => scoped.kind === kind));
+  const sections = ordered.flatMap(describeScope);
+  if (sections.length === 0) {
+    return 'Memória carregada no início da run: (vazia)';
+  }
+  return [
+    'Memória carregada no início da run, da mais geral para a mais específica.',
+    'Em caso de conflito, a mais específica vence: pessoa vence agente, que vence organização.',
+    ...sections,
   ].join('\n\n');
+};

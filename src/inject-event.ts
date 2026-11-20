@@ -5,12 +5,20 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { APP_CONFIG, ConfigModule } from './core/config/config.module';
 import type { AppConfig } from './core/config/config.core';
+import { AgentRepository } from './core/agents/agent.repository';
 import { DbModule } from './core/db/db.module';
+import { OrgRepository } from './core/org/org.repository';
 import { InboxRepository } from './core/inbox/inbox.repository';
 import { InboxService } from './core/inbox/inbox.service';
-import { MESSAGE_RECEIVED } from './core/inbox/inbox.types';
+import { CURRENT_SCHEMA_VERSION, MESSAGE_RECEIVED } from './core/inbox/inbox.types';
 import { OUTBOX_QUEUE, RUNS_QUEUE, TIMERS_QUEUE, TriggerService } from './core/trigger/trigger.service';
-import { DISCORD_SOURCE, userIdForDiscordUser } from './features/discord/discord.core';
+import {
+  conversationIdForChannel,
+  DEFAULT_AGENT_SLUG,
+  DISCORD_AGENT_CHANNEL,
+  DISCORD_SOURCE,
+  personIdForDiscordUser,
+} from './features/discord/discord.core';
 
 @Module({
   imports: [
@@ -25,7 +33,7 @@ import { DISCORD_SOURCE, userIdForDiscordUser } from './features/discord/discord
     }),
     BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }),
   ],
-  providers: [InboxRepository, InboxService, TriggerService],
+  providers: [InboxRepository, InboxService, TriggerService, AgentRepository, OrgRepository],
 })
 class InjectEventModule {}
 
@@ -38,20 +46,47 @@ const main = async (): Promise<void> => {
   const ownerId = argument('owner') ?? process.env.DISCORD_OWNER_ID;
   const text = argument('text');
   const channelId = argument('channel') ?? 'local-test-channel';
+  const agentSlug = argument('agent') ?? DEFAULT_AGENT_SLUG;
   if (ownerId === undefined || text === undefined) {
-    throw new Error('Usage: npm run inject -- --text=<message> [--id=<sourceId>] [--channel=<id>] [--owner=<id>]');
+    throw new Error(
+      'Usage: npm run inject -- --text=<message> [--agent=<slug>] [--id=<sourceId>] [--channel=<id>] [--owner=<id>]',
+    );
   }
   const sourceId = argument('id') ?? `cli-${randomUUID()}`;
   const app = await NestFactory.createApplicationContext(InjectEventModule, { logger: ['error', 'warn', 'log'] });
-  const outcome = await app.get(InboxService).enqueue({
-    userId: userIdForDiscordUser(ownerId),
-    source: DISCORD_SOURCE,
-    sourceId,
-    kind: MESSAGE_RECEIVED,
-    payload: { messageId: sourceId, channelId, authorId: ownerId, text },
-  });
-  process.stdout.write(`${JSON.stringify({ outcome, sourceId, userId: userIdForDiscordUser(ownerId) })}\n`);
-  await app.close();
+  try {
+    const org = await app.get(OrgRepository).defaultOrg();
+    if (org === null) {
+      throw new Error('No org seeded. Run npm run seed first.');
+    }
+    const agent = await app.get(AgentRepository).findBySlug(org.id, agentSlug);
+    if (agent === null) {
+      throw new Error(`No agent with slug ${agentSlug}. Run npm run seed first.`);
+    }
+    const personId = personIdForDiscordUser(ownerId);
+    const outcome = await app.get(InboxService).enqueue({
+      scope: {
+        orgId: org.id,
+        agentId: agent.id,
+        conversationId: conversationIdForChannel(channelId),
+        personId,
+      },
+      source: DISCORD_SOURCE,
+      sourceId,
+      kind: MESSAGE_RECEIVED,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      payload: {
+        messageId: sourceId,
+        channelId,
+        authorId: ownerId,
+        text,
+        replyChannel: DISCORD_AGENT_CHANNEL,
+      },
+    });
+    process.stdout.write(`${JSON.stringify({ outcome, sourceId, agent: agent.slug, personId })}\n`);
+  } finally {
+    await app.close();
+  }
 };
 
 void main();

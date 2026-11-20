@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ChannelSender, DeliveryError } from '../../core/registry/channel.registry';
+import type { ChannelSender, Delivery, DeliveryError } from '../../core/registry/channel.registry';
 import { err, ok, type Result } from '../../core/shared/result';
 import { classifyWebhookStatus, WEBHOOK_CHANNEL, type WebhookConfig } from './webhooks.core';
 
@@ -18,7 +18,7 @@ export class WebhookSender implements ChannelSender {
     return [...this.config.keys()];
   }
 
-  async send(address: string, text: string): Promise<Result<void, DeliveryError>> {
+  async send({ address, text }: Delivery): Promise<Result<void, DeliveryError>> {
     const url = this.config.get(address);
     if (url === undefined) {
       return err({ kind: 'permanent', reason: `webhook ${address} not configured` });

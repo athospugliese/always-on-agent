@@ -1,21 +1,30 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { events } from '../db/schema';
-import type { InboxEvent, NewEvent } from './inbox.types';
+import type { InboxEvent, InboxKey, NewEvent } from './inbox.types';
 
 type EventRow = typeof events.$inferSelect;
 
 const toInboxEvent = (row: EventRow): InboxEvent => ({
   id: row.id,
-  userId: row.userId,
+  scope: {
+    orgId: row.orgId,
+    agentId: row.agentId,
+    conversationId: row.conversationId,
+    personId: row.personId,
+  },
   source: row.source,
   sourceId: row.sourceId,
   kind: row.kind,
+  schemaVersion: row.schemaVersion,
   payload: row.payload,
   attempts: row.attempts,
   createdAt: row.createdAt,
 });
+
+const matchesKey = (key: InboxKey) =>
+  and(eq(events.agentId, key.agentId), eq(events.conversationId, key.conversationId));
 
 @Injectable()
 export class InboxRepository {
@@ -24,14 +33,25 @@ export class InboxRepository {
   async insert(event: NewEvent, id: string, executor: Executor = this.db): Promise<boolean> {
     const inserted = await executor
       .insert(events)
-      .values({ id, ...event })
-      .onConflictDoNothing({ target: [events.source, events.sourceId] })
+      .values({
+        id,
+        orgId: event.scope.orgId,
+        agentId: event.scope.agentId,
+        conversationId: event.scope.conversationId,
+        personId: event.scope.personId,
+        source: event.source,
+        sourceId: event.sourceId,
+        kind: event.kind,
+        schemaVersion: event.schemaVersion,
+        payload: event.payload,
+      })
+      .onConflictDoNothing({ target: [events.agentId, events.source, events.sourceId] })
       .returning({ id: events.id });
     return inserted.length > 0;
   }
 
   async claimPending(
-    userId: string,
+    key: InboxKey,
     runId: string,
     onlyKinds: ReadonlyArray<string> | null = null,
   ): Promise<ReadonlyArray<InboxEvent>> {
@@ -40,7 +60,7 @@ export class InboxRepository {
       .set({ status: 'processing', runId, attempts: sql`${events.attempts} + 1` })
       .where(
         and(
-          eq(events.userId, userId),
+          matchesKey(key),
           eq(events.status, 'pending'),
           onlyKinds === null ? undefined : inArray(events.kind, [...onlyKinds]),
         ),
@@ -71,39 +91,41 @@ export class InboxRepository {
       .where(and(inArray(events.id, [...eventIds]), eq(events.status, 'processing')));
   }
 
-  async releaseOrphaned(executor: Executor, userId: string): Promise<number> {
+  async releaseOrphaned(executor: Executor, key: InboxKey): Promise<number> {
     const released = await executor
       .update(events)
       .set({ status: 'pending', runId: null })
-      .where(and(eq(events.userId, userId), eq(events.status, 'processing')))
+      .where(and(matchesKey(key), eq(events.status, 'processing')))
       .returning({ id: events.id });
     return released.length;
   }
 
-  async usersWithProcessing(): Promise<ReadonlyArray<string>> {
-    const rows = await this.db
-      .selectDistinct({ userId: events.userId })
-      .from(events)
-      .where(eq(events.status, 'processing'));
-    return rows.map((row) => row.userId);
+  async keysWithProcessing(): Promise<ReadonlyArray<InboxKey>> {
+    return this.distinctKeys(eq(events.status, 'processing'));
   }
 
-  async usersWithPendingOlderThan(cutoff: Date): Promise<ReadonlyArray<string>> {
-    const rows = await this.db
-      .selectDistinct({ userId: events.userId })
-      .from(events)
-      .where(and(eq(events.status, 'pending'), lt(events.createdAt, cutoff)));
-    return rows.map((row) => row.userId);
+  async keysWithPendingOlderThan(cutoff: Date): Promise<ReadonlyArray<InboxKey>> {
+    return this.distinctKeys(
+      and(eq(events.status, 'pending'), lt(events.createdAt, cutoff)) ?? eq(events.status, 'pending'),
+    );
   }
 
-  async hasPending(userId: string): Promise<boolean> {
+  async hasPending(key: InboxKey): Promise<boolean> {
     const rows = await this.db
       .select({ id: events.id })
       .from(events)
-      .where(and(eq(events.userId, userId), eq(events.status, 'pending')))
+      .where(and(matchesKey(key), eq(events.status, 'pending')))
       .orderBy(asc(events.createdAt))
       .limit(1);
     return rows.length > 0;
+  }
+
+  private async distinctKeys(condition: SQL): Promise<ReadonlyArray<InboxKey>> {
+    const rows = await this.db
+      .selectDistinct({ agentId: events.agentId, conversationId: events.conversationId })
+      .from(events)
+      .where(condition);
+    return rows;
   }
 
   private async setFinalStatus(

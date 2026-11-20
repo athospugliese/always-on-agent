@@ -1,17 +1,32 @@
 import { describe, expect, it } from 'vitest';
+import type { AgentIdentity } from '../../core/agents/agents.core';
 import { err } from '../../core/shared/result';
 import {
   approvalCustomId,
+  approvalEventFor,
+  classifyApproval,
+  classifyMessage,
+  conversationIdForChannel,
   isPermanentDiscordError,
+  messageEventFor,
   parseApprovalCustomId,
+  personIdForDiscordUser,
+  replyChannelFor,
   stripBotMention,
-  toApprovalEvent,
-  toMessageEvent,
-  userIdForDiscordUser,
 } from './discord.core';
 
 const owner = '100000000000000001';
 const bot = '999';
+
+const agent: AgentIdentity = {
+  id: 'agent-1',
+  orgId: 'org-1',
+  slug: 'ferro',
+  displayName: 'Ferrobô',
+  avatarUrl: null,
+  homeConversationId: 'home-1',
+  status: 'active',
+};
 
 const message = {
   messageId: 'm1',
@@ -24,48 +39,87 @@ const message = {
   content: 'oi',
 };
 
-describe('userIdForDiscordUser', () => {
+describe('personIdForDiscordUser', () => {
   it('is deterministic per Discord user', () => {
-    expect(userIdForDiscordUser(owner)).toBe(userIdForDiscordUser(owner));
-    expect(userIdForDiscordUser(owner)).not.toBe(userIdForDiscordUser('123'));
-    expect(userIdForDiscordUser(owner)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(personIdForDiscordUser(owner)).toBe(personIdForDiscordUser(owner));
+    expect(personIdForDiscordUser(owner)).not.toBe(personIdForDiscordUser('123'));
+    expect(personIdForDiscordUser(owner)).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
 
-describe('toMessageEvent', () => {
-  it('turns an owner DM into a message.received event deduped by message id', () => {
-    const result = toMessageEvent(message, owner, bot);
+describe('conversationIdForChannel', () => {
+  it('derives one conversation per channel', () => {
+    expect(conversationIdForChannel('c1')).toBe(conversationIdForChannel('c1'));
+    expect(conversationIdForChannel('c1')).not.toBe(conversationIdForChannel('c2'));
+    expect(conversationIdForChannel('c1')).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe('replyChannelFor', () => {
+  it('uses the bot identity in DM and the agent webhook in a guild channel', () => {
+    expect(replyChannelFor(true)).toBe('discord');
+    expect(replyChannelFor(false)).toBe('discord-agent');
+  });
+});
+
+describe('classifyMessage', () => {
+  it('accepts an owner DM and keeps the message id for dedupe', () => {
+    const result = classifyMessage(message, owner, bot);
     expect(result.ok && result.value).toEqual({
-      userId: userIdForDiscordUser(owner),
-      source: 'discord',
-      sourceId: 'm1',
-      kind: 'message.received',
-      payload: { messageId: 'm1', channelId: 'c1', authorId: owner, text: 'oi' },
+      messageId: 'm1',
+      channelId: 'c1',
+      authorId: owner,
+      isDirectMessage: true,
+      text: 'oi',
     });
   });
 
   it('accepts guild messages only when they mention the bot, without the mention', () => {
     const guild = { ...message, isDirectMessage: false, content: `<@${bot}> resumo?` };
-    expect(toMessageEvent(guild, owner, bot)).toEqual(err({ kind: 'notAddressedToBot' }));
-    const mentioned = toMessageEvent({ ...guild, mentionsBot: true }, owner, bot);
-    expect(mentioned.ok && mentioned.value.payload).toMatchObject({ text: 'resumo?' });
+    expect(classifyMessage(guild, owner, bot)).toEqual(err({ kind: 'notAddressedToBot' }));
+    const mentioned = classifyMessage({ ...guild, mentionsBot: true }, owner, bot);
+    expect(mentioned.ok && mentioned.value.text).toBe('resumo?');
   });
 
   it('ignores bots, other users and empty messages', () => {
-    expect(toMessageEvent({ ...message, authorIsBot: true }, owner, bot)).toEqual(err({ kind: 'fromBot' }));
-    expect(toMessageEvent({ ...message, authorId: '1' }, owner, bot)).toEqual(err({ kind: 'notOwner' }));
-    expect(toMessageEvent({ ...message, content: `<@${bot}>` }, owner, bot)).toEqual(err({ kind: 'emptyText' }));
+    expect(classifyMessage({ ...message, authorIsBot: true }, owner, bot)).toEqual(err({ kind: 'fromBot' }));
+    expect(classifyMessage({ ...message, authorId: '1' }, owner, bot)).toEqual(err({ kind: 'notOwner' }));
+    expect(classifyMessage({ ...message, content: `<@${bot}>` }, owner, bot)).toEqual(err({ kind: 'emptyText' }));
   });
-});
 
-describe('bot role mention', () => {
   it('accepts a mention of the bot managed role and strips it', () => {
-    const result = toMessageEvent(
+    const result = classifyMessage(
       { ...message, isDirectMessage: false, botRoleIds: ['r1'], content: '<@&r1> tudo bem?' },
       owner,
       bot,
     );
-    expect(result.ok && result.value.payload).toMatchObject({ text: 'tudo bem?' });
+    expect(result.ok && result.value.text).toBe('tudo bem?');
+  });
+});
+
+describe('messageEventFor', () => {
+  it('scopes the event to the chosen agent and to the channel conversation', () => {
+    const addressed = classifyMessage(message, owner, bot);
+    const personId = personIdForDiscordUser(owner);
+    expect(addressed.ok && messageEventFor(addressed.value, agent, personId)).toEqual({
+      scope: {
+        orgId: 'org-1',
+        agentId: 'agent-1',
+        conversationId: conversationIdForChannel('c1'),
+        personId,
+      },
+      source: 'discord',
+      sourceId: 'm1',
+      kind: 'message.received',
+      schemaVersion: 2,
+      payload: {
+        messageId: 'm1',
+        channelId: 'c1',
+        authorId: owner,
+        text: 'oi',
+        replyChannel: 'discord',
+      },
+    });
   });
 });
 
@@ -84,30 +138,47 @@ describe('isPermanentDiscordError', () => {
 });
 
 describe('approval buttons', () => {
+  const interaction = {
+    interactionId: 'i1',
+    customId: 'approval:ap-1:rejected',
+    userId: owner,
+    channelId: 'c1',
+    isDirectMessage: false,
+  };
+
   it('round trips the custom id', () => {
-    expect(parseApprovalCustomId(approvalCustomId('ap-1', 'approved'))).toEqual({ approvalId: 'ap-1', verdict: 'approved' });
+    expect(parseApprovalCustomId(approvalCustomId('ap-1', 'approved'))).toEqual({
+      approvalId: 'ap-1',
+      verdict: 'approved',
+    });
     expect(parseApprovalCustomId('approval:ap-1:maybe')).toBeNull();
     expect(parseApprovalCustomId('other:x:approved')).toBeNull();
   });
 
-  it('turns an owner click into an approval.decided event deduped by interaction id', () => {
-    const result = toApprovalEvent(
-      { interactionId: 'i1', customId: 'approval:ap-1:rejected', userId: owner, channelId: 'c1' },
-      owner,
-    );
-    expect(result.ok && result.value.verdict).toBe('rejected');
-    expect(result.ok && result.value.event).toEqual({
-      userId: userIdForDiscordUser(owner),
+  it('turns an owner click into an approval.decided event on the scope of the approval', () => {
+    const button = classifyApproval(interaction, owner);
+    const scope = {
+      orgId: 'org-1',
+      agentId: 'agent-1',
+      conversationId: 'conv-1',
+      personId: personIdForDiscordUser(owner),
+    };
+    expect(button.ok && approvalEventFor(interaction, button.value, scope)).toEqual({
+      scope,
       source: 'discord',
       sourceId: 'interaction:i1',
       kind: 'approval.decided',
-      payload: { approvalId: 'ap-1', verdict: 'rejected', decidedBy: owner, replyTo: { channel: 'discord', address: 'c1' } },
+      schemaVersion: 2,
+      payload: {
+        approvalId: 'ap-1',
+        verdict: 'rejected',
+        decidedBy: owner,
+        replyTo: { channel: 'discord-agent', address: 'c1' },
+      },
     });
   });
 
   it('ignores clicks from anyone else', () => {
-    expect(
-      toApprovalEvent({ interactionId: 'i1', customId: 'approval:ap-1:approved', userId: '42', channelId: 'c1' }, owner),
-    ).toEqual(err({ kind: 'notOwner' }));
+    expect(classifyApproval({ ...interaction, userId: '42' }, owner)).toEqual(err({ kind: 'notOwner' }));
   });
 });

@@ -6,6 +6,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ## [Unreleased]
 
 ### Added
+- Inbox, lock, sessão e dedupe por agente e conversa: duas conversas do mesmo agente rodam em paralelo, e uma aprovação pendente numa conversa não trava as outras.
+- Agentes definidos no banco, com versões imutáveis e ponteiro para a versão ativa. O agente do SDK é montado por run a partir da versão ativa, com o subconjunto de tools dela.
+- Definição de agente em Markdown com frontmatter (`agents/<slug>.md`), importada pelo `npm run seed`, que cria uma versão nova quando o arquivo muda.
+- `schema_version` nos eventos: os handlers aceitam a versão atual e a anterior.
+- A versão do agente vai no estado pendente da aprovação. Se a versão não existir mais na retomada, a aprovação é rejeitada com mensagem no canal, em vez de a run falhar.
+- Memória por escopo (`org`, `agente` e `pessoa`), carregada do mais geral para o mais específico, com a precedência dita ao modelo.
+- Roteamento de entrada do Discord por função pura: nome do agente no texto, depois agente padrão do canal, senão ignora.
+- Canal de saída `discord-agent`: webhook por canal, criado e reaproveitado pelo bot, com nome e avatar do agente. Em DM, a resposta sai com a identidade do bot e o nome do agente no início do texto.
+- `npm run inject` aceita `--agent=<slug>`.
+- Dois agentes de exemplo no seed: `ferro` (todas as tools) e `arquivista` (só `send` e memória, sem timers).
 - Backfill do schema antigo: uma org padrão, o dono virando pessoa com o mesmo id do antigo `user_id`, o agente atual virando o agente `ferro` com a versão 1, e as linhas existentes apontando para a conversa própria do agente. A memória do dono passa ao escopo `person`.
 - Tabelas `orgs`, `people`, `person_identities`, `agents`, `agent_versions` e `agent_active_versions`, e as colunas de escopo (`org_id`, `agent_id`, `conversation_id`, `person_id`) e `schema_version` nas tabelas existentes, todas nulas neste passo para o código da fatia anterior continuar funcionando.
 - Desenho do schema da fatia 6b no modelo de dados: `orgs`, `people`, `person_identities`, `agents` e `agent_versions`, e as colunas `org_id`, `agent_id`, `person_id` e `conversation_id` nas tabelas existentes.
@@ -13,7 +23,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Definição de agente em Markdown com frontmatter, modelo por alias (`fast` e `strong`) resolvido por run, e identidade de saída pelo canal `discord-agent`.
 
 ### Changed
-- A inbox, o lock, a sessão e o dedupe de eventos passam a ser por agente e conversa, em vez de por usuário.
+- A chave do advisory lock passa a ser um `bigint` derivado do par agente e conversa (`hashtextextended`), e o jobId do trigger passa a ser `run-<agentId>-<conversationId>`.
+- O modelo do agente é escolhido por alias (`fast` ou `strong`) na versão do agente e resolvido por run a partir do `.env`.
+- O `ChannelSender` recebe um objeto de entrega com a identidade do agente, em vez de endereço e texto soltos.
 
 ## [0.6.0] - 2026-11-20
 

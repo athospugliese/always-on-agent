@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { BASELINE_MEMORY, describeSeeded, resolveOwner } from './seed.core';
-import { userIdForDiscordUser } from './features/discord/discord.core';
+import { personIdForDiscordUser } from './features/discord/discord.core';
 
 describe('resolveOwner', () => {
   it('derives the owner user id from the environment', () => {
     const resolved = resolveOwner({ DISCORD_OWNER_ID: '12345' }, []);
-    expect(resolved).toEqual({ ok: true, value: { discordUserId: '12345', userId: userIdForDiscordUser('12345') } });
+    expect(resolved).toEqual({ ok: true, value: { discordUserId: '12345', personId: personIdForDiscordUser('12345') } });
   });
 
   it('lets the owner argument win over the environment', () => {

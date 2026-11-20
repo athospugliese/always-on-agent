@@ -4,11 +4,11 @@ import { applyTimerOps, planCancel, planFollowup, planSchedule, planTimerFire, t
 
 const now = new Date('2026-11-15T20:00:00Z');
 const replyTo = { channel: 'discord', address: 'c1' };
-const scope: TimerScope = { id: 't1', userId: 'u1', now, replyTo, activeCount: 0 };
+const scope: TimerScope = { id: 't1', scope: { orgId: 'org-1', agentId: 'agent-1', conversationId: 'conv-1', personId: 'person-1' }, now, replyTo, activeCount: 0 };
 
 const followup: Timer = {
   id: 't1',
-  userId: 'u1',
+  scope: { orgId: 'org-1', agentId: 'agent-1', conversationId: 'conv-1', personId: 'person-1' },
   kind: 'followup',
   dueAt: new Date('2026-11-15T21:00:00Z'),
   rrule: null,
@@ -31,10 +31,11 @@ describe('planTimerFire', () => {
   it('emits an idempotent timer.due event and finishes a follow-up', () => {
     const fire = planTimerFire(followup, new Date('2026-11-15T21:00:05Z'));
     expect(fire.event).toEqual({
-      userId: 'u1',
+      scope: { orgId: 'org-1', agentId: 'agent-1', conversationId: 'conv-1', personId: 'person-1' },
       source: 'timer',
       sourceId: 't1:2026-11-15T21:00:00.000Z',
       kind: 'timer.due',
+      schemaVersion: 2,
       payload: {
         timerId: 't1',
         timerKind: 'followup',

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, gt, inArray, lt, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { approvals } from '../db/schema';
+import { type EventScope, type InboxKey } from '../inbox/inbox.types';
 import type { PendingApprovalRow } from '../worker/worker.core';
 import type { ApprovalRecord, ApprovalVerdict } from './approval.core';
 
@@ -11,7 +12,7 @@ export class ApprovalRepository {
 
   async insert(
     executor: Executor,
-    userId: string,
+    scope: EventScope,
     sessionId: string,
     rows: ReadonlyArray<PendingApprovalRow>,
   ): Promise<void> {
@@ -22,7 +23,10 @@ export class ApprovalRepository {
       rows.map((row) => ({
         id: row.id,
         sessionId,
-        userId,
+        orgId: scope.orgId,
+        agentId: scope.agentId,
+        conversationId: scope.conversationId,
+        personId: scope.personId,
         callId: row.callId,
         toolName: row.toolName,
         arguments: row.arguments,
@@ -71,12 +75,50 @@ export class ApprovalRepository {
     }));
   }
 
-  async expireDue(now: Date): Promise<ReadonlyArray<string>> {
+  async scopeOf(approvalId: string): Promise<EventScope | null> {
+    const [row] = await this.db
+      .select({
+        orgId: approvals.orgId,
+        agentId: approvals.agentId,
+        conversationId: approvals.conversationId,
+        personId: approvals.personId,
+      })
+      .from(approvals)
+      .where(eq(approvals.id, approvalId))
+      .limit(1);
+    return row ?? null;
+  }
+
+  async rejectForCalls(
+    executor: Executor,
+    sessionId: string,
+    callIds: ReadonlyArray<string>,
+  ): Promise<void> {
+    if (callIds.length === 0) {
+      return;
+    }
+    await executor
+      .update(approvals)
+      .set({ status: 'rejected', decidedAt: sql`now()` })
+      .where(
+        and(
+          eq(approvals.sessionId, sessionId),
+          inArray(approvals.callId, [...callIds]),
+          eq(approvals.status, 'pending'),
+        ),
+      );
+  }
+
+  async expireDue(now: Date): Promise<ReadonlyArray<InboxKey>> {
     const expired = await this.db
       .update(approvals)
       .set({ status: 'expired', decidedAt: sql`now()` })
       .where(and(eq(approvals.status, 'pending'), lt(approvals.expiresAt, now)))
-      .returning({ userId: approvals.userId });
-    return [...new Set(expired.map((row) => row.userId))];
+      .returning({ agentId: approvals.agentId, conversationId: approvals.conversationId });
+    return [
+      ...new Map(
+        expired.map((row) => [`${row.agentId}:${row.conversationId}`, row] as const),
+      ).values(),
+    ];
   }
 }

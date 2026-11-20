@@ -1,12 +1,31 @@
 import { collectResults, err, ok, type Result } from '../shared/result';
-import type { EventInput, InboxEvent, ReplyTarget } from './inbox.types';
+import { SUPPORTED_SCHEMA_VERSIONS, type EventInput, type EventScope, type InboxEvent, type InboxKey, type ReplyTarget } from './inbox.types';
+
+export const inboxKeyOf = (scope: EventScope): InboxKey => ({
+  agentId: scope.agentId,
+  conversationId: scope.conversationId,
+});
+
+export const inboxKeyText = (key: InboxKey): string => `${key.agentId}:${key.conversationId}`;
+
+export const runJobId = (key: InboxKey): string => `run-${key.agentId}-${key.conversationId}`;
+
+export const sameInboxKey = (left: InboxKey, right: InboxKey): boolean =>
+  left.agentId === right.agentId && left.conversationId === right.conversationId;
+
+export const isSupportedSchemaVersion = (schemaVersion: number): boolean =>
+  SUPPORTED_SCHEMA_VERSIONS.includes(schemaVersion);
+
+export const personOfBatch = (events: ReadonlyArray<InboxEvent>): string | null =>
+  events.find((event) => event.scope.personId !== null)?.scope.personId ?? null;
 
 export type RunInput = Readonly<{ text: string; replyTo: ReplyTarget | null; eventIds: ReadonlyArray<string> }>;
 
 export type BuildRunInputError =
   | Readonly<{ kind: 'emptyBatch' }>
   | Readonly<{ kind: 'unknownEventKind'; eventId: string; eventKind: string }>
-  | Readonly<{ kind: 'invalidPayload'; eventId: string; reason: string }>;
+  | Readonly<{ kind: 'invalidPayload'; eventId: string; reason: string }>
+  | Readonly<{ kind: 'unsupportedSchemaVersion'; eventId: string; schemaVersion: number }>;
 
 export type DescribeEvent = (event: InboxEvent) => Result<EventInput, BuildRunInputError>;
 
@@ -26,6 +45,14 @@ export const buildRunInput = (
     return err({ kind: 'emptyBatch' });
   }
   const ordered = orderBatch(events);
+  const unsupported = ordered.find((event) => !isSupportedSchemaVersion(event.schemaVersion));
+  if (unsupported !== undefined) {
+    return err({
+      kind: 'unsupportedSchemaVersion',
+      eventId: unsupported.id,
+      schemaVersion: unsupported.schemaVersion,
+    });
+  }
   const described = collectResults(ordered.map(describe));
   if (!described.ok) {
     return described;

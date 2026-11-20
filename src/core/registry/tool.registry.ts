@@ -24,4 +24,18 @@ export class ToolRegistry {
   list(): ReadonlyArray<ToolContribution> {
     return [...this.contributions].sort((left, right) => left.name.localeCompare(right.name));
   }
+
+  select(toolNames: ReadonlyArray<string>): ReadonlyArray<ToolContribution> {
+    const wanted = new Set(toolNames);
+    return this.list().flatMap((contribution) => {
+      const tools = contribution.tools.filter((tool) => wanted.has(tool.name));
+      return tools.length === 0 ? [] : [{ ...contribution, tools }];
+    });
+  }
+
+  knownToolNames(): ReadonlyArray<string> {
+    return this.list()
+      .flatMap((contribution) => contribution.tools.map((tool) => tool.name))
+      .sort();
+  }
 }

@@ -15,7 +15,7 @@ export class RunProcessor extends WorkerHost {
 
   async process(job: Job<RunJobData>): Promise<void> {
     if (job.name === RUN_JOB) {
-      await this.runs.processUser(job.data.userId);
+      await this.runs.processInbox(job.data);
       return;
     }
     if (job.name === SWEEP_JOB) {
