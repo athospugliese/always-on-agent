@@ -4,7 +4,7 @@ import { AgentService, type RunOptions } from '../agent/agent.service';
 import { AgentRunContext } from '../agent/run-context';
 import { AgentDirectory } from '../agents/agent.directory';
 import { modelNameFor, scopeForAgent, type AgentIdentity, type ResolvedAgent } from '../agents/agents.core';
-import { describeAgentLookupError } from '../agents/agents.errors';
+import { agentBehind, describeAgentLookupError } from '../agents/agents.errors';
 import {
   APPROVAL_DECIDED,
   APPROVAL_TTL_MS,
@@ -140,16 +140,21 @@ export class RunService {
   ) {}
 
   async processInbox(key: InboxKey): Promise<void> {
-    const resolved = await this.agents.resolve(key.agentId);
-    if (!resolved.ok) {
-      this.logger.error(`run skipped agent=${key.agentId}: ${describeAgentLookupError(resolved.error)}`);
+    const lookup = await this.agents.resolve(key.agentId);
+    const agent = agentBehind(lookup);
+    if (!lookup.ok) {
+      this.logger.error(
+        `${agent === null ? 'run skipped' : 'run will fail'} agent=${key.agentId}: ${describeAgentLookupError(lookup.error)}`,
+      );
+    }
+    if (agent === null) {
       return;
     }
-    if (isPaused(await this.controls.controlsFor(resolved.value.identity.orgId, key.agentId))) {
-      this.logger.log(`run held agent=${resolved.value.identity.slug} conversation=${key.conversationId}: paused`);
+    if (isPaused(await this.controls.controlsFor(agent.identity.orgId, key.agentId))) {
+      this.logger.log(`run held agent=${agent.identity.slug} conversation=${key.conversationId}: paused`);
       return;
     }
-    const locked = await this.locks.withRunLock(key, () => this.drainInbox(key, resolved.value));
+    const locked = await this.locks.withRunLock(key, () => this.drainInbox(key, agent));
     if (!locked.ok) {
       this.logger.log(`run skipped agent=${key.agentId} conversation=${key.conversationId}: lock held`);
     }

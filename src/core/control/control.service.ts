@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AgentDirectory } from '../agents/agent.directory';
+import { agentBehind } from '../agents/agents.errors';
 import { DB, type Database, type Transaction } from '../db/db.module';
 import { assertNever } from '../shared/assert-never';
 import { inboxKeyOf, RUN_PRIORITY } from '../inbox/inbox.core';
@@ -88,11 +89,11 @@ export class ControlService {
   }
 
   private async releaseHome(event: InboxEvent): Promise<void> {
-    const agent = await this.agents.resolve(event.scope.agentId);
-    if (!agent.ok) {
+    const agent = agentBehind(await this.agents.resolve(event.scope.agentId));
+    if (agent === null) {
       return;
     }
-    const home = agent.value.identity.homeConversationId;
+    const home = agent.identity.homeConversationId;
     if (home === event.scope.conversationId || !(await this.sessions.isPaused(event.scope.agentId, home))) {
       return;
     }
@@ -145,7 +146,7 @@ export class ControlService {
   }
 
   private async agentName(agentId: AgentId): Promise<string> {
-    const resolved = await this.agents.resolve(agentId);
-    return resolved.ok ? resolved.value.identity.displayName : 'o agente';
+    const agent = agentBehind(await this.agents.resolve(agentId));
+    return agent === null ? 'o agente' : agent.identity.displayName;
   }
 }

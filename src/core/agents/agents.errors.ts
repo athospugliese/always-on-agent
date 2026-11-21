@@ -1,4 +1,6 @@
 import type { AgentId, AgentVersionId } from '../shared/ids';
+import type { Result } from '../shared/result';
+import type { ResolvedAgent } from './agents.core';
 import { describeAgentToolsError, type AgentToolsError } from '../tools/tools.errors';
 
 export type AgentLookupError =
@@ -7,7 +9,9 @@ export type AgentLookupError =
   | Readonly<{ kind: 'agentDisabled'; slug: string }>
   | Readonly<{ kind: 'agentArchived'; slug: string }>
   | Readonly<{ kind: 'noActiveVersion'; slug: string }>
-  | Readonly<{ kind: 'versionGone'; agentVersionId: AgentVersionId }>;
+  | Readonly<{ kind: 'versionGone'; agentVersionId: AgentVersionId }>
+  | Readonly<{ kind: 'unknownTools'; slug: string; toolNames: ReadonlyArray<string>; resolved: ResolvedAgent }>
+  | Readonly<{ kind: 'invalidToolConfig'; slug: string; toolName: string; reason: string; resolved: ResolvedAgent }>;
 
 export const describeAgentLookupError = (error: AgentLookupError): string => {
   switch (error.kind) {
@@ -23,7 +27,33 @@ export const describeAgentLookupError = (error: AgentLookupError): string => {
       return `Agente ${error.slug} não tem versão ativa.`;
     case 'versionGone':
       return `A versão ${error.agentVersionId} do agente não existe mais, então a aprovação pendente não pode ser retomada.`;
+    case 'unknownTools':
+    case 'invalidToolConfig':
+      return `A versão ${String(error.resolved.version.version)} do agente ${error.slug} não pode rodar. ${describeAgentToolsError(error)}`;
   }
+};
+
+export const misconfiguredAgent = (
+  resolved: ResolvedAgent,
+  error: AgentToolsError,
+): AgentLookupError => {
+  const { slug } = resolved.identity;
+  switch (error.kind) {
+    case 'unknownTools':
+      return { kind: 'unknownTools', slug, toolNames: error.toolNames, resolved };
+    case 'invalidToolConfig':
+      return { kind: 'invalidToolConfig', slug, toolName: error.toolName, reason: error.reason, resolved };
+  }
+};
+
+export const isAgentMisconfigured = (error: AgentLookupError): boolean =>
+  error.kind === 'unknownTools' || error.kind === 'invalidToolConfig';
+
+export const agentBehind = (lookup: Result<ResolvedAgent, AgentLookupError>): ResolvedAgent | null => {
+  if (lookup.ok) {
+    return lookup.value;
+  }
+  return lookup.error.kind === 'unknownTools' || lookup.error.kind === 'invalidToolConfig' ? lookup.error.resolved : null;
 };
 
 export const isAgentInactive = (error: AgentLookupError): boolean =>
