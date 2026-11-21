@@ -27,7 +27,7 @@ import { DispatcherProcessor } from './outbox/dispatcher.processor';
 import { DispatcherService } from './outbox/dispatcher.service';
 import { OutboxRepository } from './outbox/outbox.repository';
 import { EventRouter } from './inbox/event.router';
-import { AgentToolsAudit } from './agents/agent-tools.audit';
+import { AgentsAuditModule } from './agents/agents-audit.module';
 import { AgentsModule } from './agents/agents.module';
 import { RegistriesModule } from './registries.module';
 import { SessionRepository } from './session/session.repository';
@@ -49,6 +49,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
     DbModule,
     RegistriesModule,
     AgentsModule,
+    AgentsAuditModule,
     BullModule.forRootAsync({
       inject: [APP_CONFIG],
       useFactory: (config: AppConfig) => ({
@@ -81,7 +82,6 @@ const DISPATCH_INTERVAL_MS = 2_000;
     StopRequestRepository,
     AgentService,
     OrgRepository,
-    AgentToolsAudit,
     InboxRepository,
     InboxService,
     TriggerService,

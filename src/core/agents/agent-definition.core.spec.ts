@@ -107,6 +107,7 @@ describe('definitionMatchesVersion', () => {
     expect(definitionMatchesVersion(parsed.value, { ...version, model: 'strong' })).toBe(false);
     expect(definitionMatchesVersion(parsed.value, { ...version, instructions: 'outro' })).toBe(false);
     expect(definitionMatchesVersion(parsed.value, { ...version, toolNames: ['send'] })).toBe(false);
+    expect(definitionMatchesVersion(parsed.value, { ...version, toolNames: [...version.toolNames].reverse() })).toBe(true);
     expect(definitionMatchesVersion(parsed.value, { ...version, toolConfig: {} })).toBe(false);
   });
 });

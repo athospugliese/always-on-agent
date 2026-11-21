@@ -6,6 +6,6 @@ import { AgentRepository } from './agent.repository';
 
 @Module({
   providers: [AgentRepository, AgentDirectory, AgentImportService, AgentLifecycleService],
-  exports: [AgentRepository, AgentDirectory, AgentImportService, AgentLifecycleService],
+  exports: [AgentDirectory, AgentImportService, AgentLifecycleService],
 })
 export class AgentsModule {}

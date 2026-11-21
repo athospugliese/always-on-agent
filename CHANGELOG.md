@@ -15,6 +15,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Seleção e validação de tools como funções puras (ainda sem uso pela app): pedir uma tool que não existe devolve erro com os nomes em vez de descartá-la calada, a seleção sai em ordem estável de nome, o modo só leitura mantém as tools de leitura e as marcadas para ficar, cada tool vira uma seção própria do prompt, a definição de um agente é conferida de uma vez (nomes, trecho de `tool_config` de cada tool, config para tool não selecionada, e aviso de agente sem a tool de resposta) e o texto do pedido de aprovação vem da própria tool, com o JSON dos argumentos como fallback.
 
 ### Changed
+- O `npm run inject` sem `--agent` passa pelo mesmo roteamento do gateway (menção ao nome, depois o agente padrão) e mostra o agente escolhido e o motivo. Com `--agent`, o evento vai direto para aquele agente.
+- As slices que registram tools ficam num módulo só (`ToolSlicesModule`), usado pela app, pelo seed e pelo inject.
 - Skill `vertical-slice` ganha a seção "Agentes" (criar um agente é um `.md` mais o seed, campos, ficha e ciclo de vida); o glossário define diretório de agentes, ficha, spec e agente arquivado; o `CLAUDE.md` traz as regras de agentes; a skill `verify-cycle` ganha o check do agente criado só por arquivo.
 - O `npm run seed` e o `npm run inject` deixam de ter o slug `ferro` fixo no código: usam `--agent=<slug>` ou o agente padrão da config (`DISCORD_DEFAULT_AGENT`). O `inject` recusa um agente que não está ativo.
 - A montagem do agente vira uma função pura, `buildAgentSpec`: a partir do agente resolvido, das tools registradas e da config, devolve as instruções, as tools selecionadas, o modelo e a config por tool. O `AgentService` só instancia o agente do SDK com o resultado. Para o agente nada muda: o prompt e as tools saem iguais.
@@ -40,6 +42,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Skill `vertical-slice` reescrita para o código atual: estrutura da slice, `defineTool`, registro no module, IDs e tipos, anti-patterns novos e o passo a passo de criar uma tool com teste via `runTool`. Glossário, doc do SDK, `tools.md` e `CLAUDE.md` descrevem definição de tool, classe de tool, tool built-in e branded ID.
 
 ### Fixed
+- Os scripts `seed`, `inject` e `agent:status` passam a mostrar a mensagem do erro e a sair com código 1. Antes saía só "Unhandled rejection object", com código 0.
+- Um arquivo de agente com erro (ou de um agente arquivado) deixa de interromper o `npm run seed`: os outros agentes, as rotinas e a memória de base são processados, e os erros saem listados no fim.
+- A rotina de um agente desligado ou arquivado é pulada pelo seed, em vez de abortá-lo.
+- Uma aprovação pendente de um agente desligado ou arquivado só expira depois que ele volta, para a rejeição ser aplicada na hora em vez de ficar esperando outra mensagem.
+- Arquivar um agente no meio de uma sequência de lotes da mesma conversa para no lote seguinte.
+- Mudar só a ordem das `tools` no arquivo do agente deixa de criar versão.
 - Mudar só o `display_name` ou o `avatar_url` no arquivo do agente passa a atualizar o agente, sem criar versão. Antes a mudança era ignorada até outra parte da definição mudar.
 - A ordem das chaves do `tool_config` deixa de criar uma versão nova de agente a cada seed: a comparação ignora a ordem em que o YAML e o banco devolvem as chaves.
 - O número da versão nova de um agente é calculado dentro da transação do import, a partir da maior versão existente.

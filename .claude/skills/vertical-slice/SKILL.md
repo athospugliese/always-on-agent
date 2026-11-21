@@ -213,7 +213,7 @@ export class TimersModule implements OnModuleInit {
 2. Escrever a decisão como função pura no `.core.ts` (`plan…` devolvendo `Result`), com teste sem mock.
 3. Definir a tool com `defineTool`: schema zod, `toolClass`, `approval`, e `describeApproval` se pedir aprovação. Se manda para fora, `destinationOf`.
 4. Se a tool precisa de configuração por agente, declarar `config` (schema zod do trecho) e ler `config` no `execute`. O trecho vai em `tool_config: { <nome da tool>: {...} }` no `agents/<slug>.md`. Nunca segredo.
-5. Acrescentar a tool à lista exportada da slice (`<SLICE>_TOOLS`), que o module registra e o `npm run seed` usa para validar os agentes. Slice nova: incluir a lista no catálogo do `src/seed.ts`.
+5. Acrescentar a tool à lista exportada da slice (`<SLICE>_TOOLS`), que o module registra e o `npm run seed` usa para validar os agentes. Slice nova com tool: importar o module dela no `ToolSlicesModule` (`src/tool-slices.module.ts`), que a app, o seed e o inject compartilham.
 6. Testar pela factory, sem o SDK:
 
 ```ts
@@ -236,7 +236,7 @@ it('cancels an active timer', async () => {
 1. Confirmar o nome e quais **tipos de evento** a slice consome e emite.
 2. Criar `src/features/<nome>/` com o module e o que mais ela precisar (tools, core, sender).
 3. Tools pelo procedimento acima.
-4. Registrar no `onModuleInit` (`ToolRegistry`, `EventRouter`, `ChannelRegistry`) e importar o module no `AppModule`.
+4. Registrar no `onModuleInit` (`ToolRegistry`, `EventRouter`, `ChannelRegistry`) e importar o module no `AppModule`, ou no `ToolSlicesModule` se a slice registra tools.
 5. Se faltar algo no `index.ts` de um módulo do core, acrescentar o export lá (só contrato: tipo, constante, função pura ou serviço injetável; nunca repositório).
 6. Testes: core puro sem mocks; tools via `runTool`; o ciclo completo no teste de integração quando a slice muda o fluxo da run.
 7. Atualizar `.claude/memory.md` (roadmap/log) e o `CHANGELOG.md`.

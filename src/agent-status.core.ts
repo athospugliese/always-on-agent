@@ -1,5 +1,4 @@
-import { parseAgentStatus, type AgentStatus } from './core/agents/agents.core';
-import type { AgentStatusChange } from './core/agents/agent-lifecycle.service';
+import { parseAgentStatus, type AgentStatus, type AgentStatusChange } from './core/agents/agents.core';
 import { err, ok, type Result } from './core/shared/result';
 
 export const AGENT_STATUS_USAGE = 'Usage: npm run agent:status -- --agent=<slug> --status=<active|disabled|archived>';

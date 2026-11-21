@@ -1369,6 +1369,13 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       'está arquivado',
     );
 
+    const routineOfRetired = ['---', `slug: r-${slug}`, `agent: ${slug}`, 'schedule: FREQ=DAILY;BYHOUR=8;BYMINUTE=0;BYSECOND=0', 'reply_to: discord:chan-retired', '---', '', 'Rotina de agente arquivado.', ''].join('\n');
+    expect(await app.get(RoutineImportService).importFile(routineOfRetired, orgId, personId, new Date())).toEqual({
+      ok: true,
+      value: { slug: `r-${slug}`, outcome: 'skippedInactiveAgent' },
+    });
+    expect(await app.get(RoutineRepository).findBySlug(orgId, `r-${slug}`)).toBeNull();
+
     await db.insert(timers).values({
       id: timerId,
       orgId,

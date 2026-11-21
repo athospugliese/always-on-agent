@@ -1,5 +1,5 @@
 import { INSTRUCTIONS_PATH, NOTES_INDEX_PATH } from './core/memory/memory.core';
-import type { AgentImportResult } from './core/agents/agent-import.service';
+import type { AgentImportResult } from './core/agents/agents.core';
 import { err, ok, type Result } from './core/shared/result';
 import { parseDiscordConfig, personIdForDiscordUser } from './features/discord/discord.core';
 import type { PersonId } from './core/shared/ids';

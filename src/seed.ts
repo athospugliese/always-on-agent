@@ -20,8 +20,6 @@ import { RoutineImportService } from './core/routines/routine-import.service';
 import { RoutineRepository } from './core/routines/routine.repository';
 import { orgIdOf, type AgentId, type OrgId, type PersonId } from './core/shared/ids';
 import { DISCORD_SOURCE } from './features/discord/discord.core';
-import { TimersModule } from './features/timers/timers.module';
-import { WebhooksModule } from './features/webhooks/webhooks.module';
 import {
   AGENTS_DIRECTORY,
   BASELINE_MEMORY,
@@ -34,9 +32,10 @@ import {
   resolveAgentSlug,
   resolveOwner,
 } from './seed.core';
+import { ToolSlicesModule } from './tool-slices.module';
 
 @Module({
-  imports: [ConfigModule, DbModule, RegistriesModule, AgentsModule, TimersModule, WebhooksModule],
+  imports: [ConfigModule, DbModule, RegistriesModule, AgentsModule, ToolSlicesModule],
   providers: [OrgRepository, RoutineRepository, RoutineImportService, MemoryRepository, PersonTimezoneService],
 })
 class SeedModule {}
@@ -53,34 +52,47 @@ const markdownFilesIn = async (directory: string): Promise<ReadonlyArray<string>
   }
 };
 
-const seedAgents = async (importer: AgentImportService, orgId: OrgId): Promise<void> => {
-  const importedSlugs: string[] = [];
+const seedAgents = async (importer: AgentImportService, orgId: OrgId): Promise<ReadonlyArray<string>> => {
+  const failures: string[] = [];
+  const declaredSlugs: string[] = [];
   for (const file of await markdownFilesIn(AGENTS_DIRECTORY)) {
     const raw = await readFile(join(AGENTS_DIRECTORY, file), 'utf8');
     const imported = await importer.importFile(raw, orgId);
     if (!imported.ok) {
-      throw new Error(`${file}: ${describeAgentImportError(imported.error)}`);
+      failures.push(`${file}: ${describeAgentImportError(imported.error)}`);
+      if (imported.error.kind === 'agentArchived') {
+        declaredSlugs.push(imported.error.slug);
+      }
+      continue;
     }
     for (const warning of imported.value.warnings) {
       report(`${file}: aviso: ${warning}`);
     }
     report(describeAgentSeed(imported.value));
-    importedSlugs.push(imported.value.slug);
+    declaredSlugs.push(imported.value.slug);
   }
-  for (const slug of await importer.withoutFile(orgId, importedSlugs)) {
+  for (const slug of await importer.withoutFile(orgId, declaredSlugs)) {
     report(describeAgentWithoutFile(slug));
   }
+  return failures;
 };
 
-const seedRoutines = async (importer: RoutineImportService, orgId: OrgId, ownerPersonId: PersonId): Promise<void> => {
+const seedRoutines = async (
+  importer: RoutineImportService,
+  orgId: OrgId,
+  ownerPersonId: PersonId,
+): Promise<ReadonlyArray<string>> => {
+  const failures: string[] = [];
   for (const file of await markdownFilesIn(ROUTINES_DIRECTORY)) {
     const raw = await readFile(join(ROUTINES_DIRECTORY, file), 'utf8');
     const imported = await importer.importFile(raw, orgId, ownerPersonId, new Date());
-    if (!imported.ok) {
-      throw new Error(`${file}: ${imported.error}`);
+    if (imported.ok) {
+      report(`routine ${imported.value.slug}: ${imported.value.outcome}`);
+    } else {
+      failures.push(`${file}: ${imported.error}`);
     }
-    report(`routine ${imported.value.slug}: ${imported.value.outcome}`);
   }
+  return failures;
 };
 
 const seedBaselineMemory = async (
@@ -131,8 +143,10 @@ const main = async (): Promise<void> => {
     });
     report(`org: ${orgId}`);
     report(`owner person_id: ${owner.value.personId}`);
-    await seedAgents(app.get(AgentImportService), orgId);
-    await seedRoutines(app.get(RoutineImportService), orgId, owner.value.personId);
+    const failures = [
+      ...(await seedAgents(app.get(AgentImportService), orgId)),
+      ...(await seedRoutines(app.get(RoutineImportService), orgId, owner.value.personId)),
+    ];
     const memoryAgentSlug = resolveAgentSlug(process.env, process.argv);
     const defaultAgent = await app.get(AgentDirectory).findBySlug(orgId, memoryAgentSlug);
     if (!defaultAgent.ok) {
@@ -143,9 +157,15 @@ const main = async (): Promise<void> => {
         report(describeSeeded(file, created));
       }
     }
+    if (failures.length > 0) {
+      throw new Error(`seed finished with errors:\n${failures.join('\n')}`);
+    }
   } finally {
     await app.close();
   }
 };
 
-void main();
+main().catch((error: unknown) => {
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+});

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, gt, inArray, lt, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
-import { approvals } from '../db/schema';
+import { agents, approvals } from '../db/schema';
 import { type EventScope, type InboxKey } from '../inbox/inbox.types';
 import type { PendingApprovalRow } from '../worker/worker.core';
 import type { ApprovalRecord, ApprovalVerdict } from './approval.core';
@@ -114,7 +114,13 @@ export class ApprovalRepository {
     const expired = await this.db
       .update(approvals)
       .set({ status: 'expired', decidedAt: sql`now()` })
-      .where(and(eq(approvals.status, 'pending'), lt(approvals.expiresAt, now)))
+      .where(
+        and(
+          eq(approvals.status, 'pending'),
+          lt(approvals.expiresAt, now),
+          sql`exists (select 1 from ${agents} where ${agents.id} = ${approvals.agentId} and ${agents.status} = 'active')`,
+        ),
+      )
       .returning({ agentId: approvals.agentId, conversationId: approvals.conversationId });
     return [
       ...new Map(

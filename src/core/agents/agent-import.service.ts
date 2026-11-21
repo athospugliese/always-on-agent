@@ -12,16 +12,8 @@ import {
   type AgentImportPlan,
 } from './agent-definition.core';
 import { AgentRepository } from './agent.repository';
+import type { AgentImportOutcome, AgentImportResult } from './agents.core';
 import type { AgentImportError } from './agents.errors';
-
-export type AgentImportOutcome = 'created' | 'newVersion' | 'identityUpdated' | 'unchanged';
-
-export type AgentImportResult = Readonly<{
-  slug: string;
-  outcome: AgentImportOutcome;
-  version: number;
-  warnings: ReadonlyArray<string>;
-}>;
 
 @Injectable()
 export class AgentImportService {

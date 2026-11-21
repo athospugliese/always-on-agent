@@ -71,6 +71,17 @@ export type NewAgent = Readonly<{
   version: NewAgentVersion;
 }>;
 
+export type AgentImportOutcome = 'created' | 'newVersion' | 'identityUpdated' | 'unchanged';
+
+export type AgentImportResult = Readonly<{
+  slug: string;
+  outcome: AgentImportOutcome;
+  version: number;
+  warnings: ReadonlyArray<string>;
+}>;
+
+export type AgentStatusChange = Readonly<{ slug: string; from: AgentStatus; to: AgentStatus }>;
+
 export type AgentAppearance = Readonly<{ displayName: string; avatarUrl: string | null }>;
 
 export const scopeForAgent = (

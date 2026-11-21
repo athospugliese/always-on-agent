@@ -46,9 +46,6 @@ export const misconfiguredAgent = (
   }
 };
 
-export const isAgentMisconfigured = (error: AgentLookupError): boolean =>
-  error.kind === 'unknownTools' || error.kind === 'invalidToolConfig';
-
 export const agentBehind = (lookup: Result<ResolvedAgent, AgentLookupError>): ResolvedAgent | null => {
   if (lookup.ok) {
     return lookup.value;

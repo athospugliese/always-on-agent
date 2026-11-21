@@ -111,7 +111,7 @@ export const incomingMessageFor = (message: AddressedMessage, defaultAgentSlug: 
 
 export const messageEventFor = (
   message: AddressedMessage,
-  agent: AgentCard,
+  agent: Pick<AgentCard, 'id' | 'orgId'>,
   personId: PersonId | null,
 ): NewEvent => {
   const payload: MessageReceivedPayload = {

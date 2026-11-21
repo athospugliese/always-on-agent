@@ -150,7 +150,7 @@ export class RunService {
     }
     if (!lookup.ok) {
       this.logger.error(
-        `${agent === null ? 'run skipped' : 'run will fail'} agent=${key.agentId}: ${describeAgentLookupError(lookup.error)}`,
+        `${agent === null ? 'run skipped' : 'agent misconfigured'} agent=${key.agentId}: ${describeAgentLookupError(lookup.error)}`,
       );
     }
     if (agent === null) {
@@ -166,12 +166,14 @@ export class RunService {
     }
   }
 
-  private async drainInbox(key: InboxKey, active: ResolvedAgent): Promise<void> {
-    for (;;) {
+  private async drainInbox(key: InboxKey, first: ResolvedAgent): Promise<void> {
+    let active: ResolvedAgent | null = first;
+    while (active !== null) {
       const result = await this.runOnce(key, active);
       if (result !== 'committed' && result !== 'failed') {
         return;
       }
+      active = agentBehind(await this.agents.resolve(key.agentId));
     }
   }
 

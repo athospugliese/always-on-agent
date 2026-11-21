@@ -11,7 +11,7 @@ import { describeRoutineDefinitionError, describeRoutineImportError } from './ro
 import { RoutineRepository, type RoutineImportOutcome } from './routine.repository';
 import { routineIdOf, timerIdOf, type OrgId, type PersonId } from '../shared/ids';
 
-export type RoutineImportResult = Readonly<{ slug: string; outcome: RoutineImportOutcome }>;
+export type RoutineImportResult = Readonly<{ slug: string; outcome: RoutineImportOutcome | 'skippedInactiveAgent' }>;
 
 @Injectable()
 export class RoutineImportService {
@@ -37,6 +37,9 @@ export class RoutineImportService {
       return err(`agente ${definition.value.agentSlug} não existe`);
     }
     const agent = found.value;
+    if (agent.status !== 'active') {
+      return ok({ slug: definition.value.slug, outcome: 'skippedInactiveAgent' });
+    }
     const resolved = await this.agents.resolve(agent.id);
     if (!resolved.ok) {
       return err(describeAgentLookupError(resolved.error));

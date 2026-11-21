@@ -111,8 +111,7 @@ export const definitionMatchesVersion = (definition: AgentDefinition, version: V
   definition.description === version.description &&
   definition.instructions === version.instructions &&
   definition.model === version.model &&
-  definition.toolNames.length === version.toolNames.length &&
-  definition.toolNames.every((name, index) => name === version.toolNames[index]) &&
+  stableJson([...definition.toolNames].sort()) === stableJson([...version.toolNames].sort()) &&
   stableJson(definition.toolConfig) === stableJson(version.toolConfig);
 
 export type AgentImportSubject = Readonly<{

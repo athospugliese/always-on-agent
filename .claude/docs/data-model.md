@@ -94,7 +94,8 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
   - não dispara timer nem rotina: o scheduler filtra `agents.status = 'active'` no SQL dos timers vencidos, junto do filtro de pausa. Os timers continuam `active`; ao voltar, ocorrências perdidas de schedule seguem a política atual (pular);
   - não começa run: os eventos `pending` dele ficam como estão, sem retry. O worker não faz claim e o sweep não redispara a inbox;
   - o heartbeat não alerta as rotinas dele.
-- `resolve` devolve `agentDisabled` ou `agentArchived`; `resolveVersion` também, então uma aprovação pendente de um agente arquivado não é retomada (expira em 24 h, como rejeição).
+- `resolve` devolve `agentDisabled` ou `agentArchived`; `resolveVersion` também, então uma aprovação pendente de um agente inativo não é retomada. Ela também não expira enquanto o agente está fora: o sweep só expira aprovação de agente `active`, então o prazo vencido vira rejeição no primeiro sweep depois da volta.
+- Follow-ups vencidos enquanto o agente estava fora continuam `active` e disparam todos ao reativar, com o atraso que tiverem.
 - Remover `agents/<slug>.md` não muda o `status`. O import lista os agentes `active` ou `disabled` do banco que ficaram sem arquivo e só avisa; arquivar é sempre um comando explícito.
 - A diferença entre `disabled` e `archived` é a intenção e o import: `disabled` espera voltar e mantém o arquivo; `archived` saiu do catálogo, não gera o aviso de "sem arquivo" e bloqueia a reutilização do slug por engano.
 - O ponteiro para a versão ativa fica em `agent_active_versions`, e não como coluna aqui, para não criar FK circular entre `agents` e `agent_versions`.

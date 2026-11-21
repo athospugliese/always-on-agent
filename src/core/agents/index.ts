@@ -1,11 +1,14 @@
-export { AgentImportService, type AgentImportOutcome, type AgentImportResult } from './agent-import.service';
-export { AgentLifecycleService, type AgentStatusChange } from './agent-lifecycle.service';
+export { AgentImportService } from './agent-import.service';
+export { AgentLifecycleService } from './agent-lifecycle.service';
 export { AgentDirectory } from './agent.directory';
 export {
   scopeForAgent,
   type AgentCard,
   type AgentIdentity,
+  type AgentImportOutcome,
+  type AgentImportResult,
   type AgentStatus,
+  type AgentStatusChange,
   type ResolvedAgent,
 } from './agents.core';
 export {
