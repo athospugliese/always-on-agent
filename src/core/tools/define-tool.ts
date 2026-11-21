@@ -99,6 +99,11 @@ const build = <Input, Config>(spec: ToolSpecBase<Input, Config>, config: ToolCon
       : spec.destinationOf(input.value, context.value);
   };
 
+  const descriptionFor = (rawConfig: unknown): string => {
+    const read = config.read(rawConfig);
+    return spec.describeWith === undefined || !read.ok ? spec.description : spec.describeWith(read.value);
+  };
+
   const sdkTool = tool<z.ZodObject, SerializableRunContext>({
     name: spec.name,
     description: spec.description,
@@ -124,6 +129,7 @@ const build = <Input, Config>(spec: ToolSpecBase<Input, Config>, config: ToolCon
     describeApproval,
     destinationOf,
     checkConfig: config.check,
+    descriptionFor,
     run: runTool,
   };
 };

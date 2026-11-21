@@ -5,10 +5,20 @@ import { defineTool } from '../../core/tools/define-tool';
 import type { ToolDefinition } from '../../core/tools/tool.types';
 import { describeWebhookError, planWebhookPost, WEBHOOK_CHANNEL } from './webhooks.core';
 
-export const buildWebhookPostTool = (available: ReadonlyArray<string>): ToolDefinition =>
+const webhookPostConfig = z.strictObject({ webhooks: z.array(z.string().min(1)) }).default({ webhooks: [] });
+
+const describeWebhookPost = (allowed: ReadonlyArray<string>): string =>
+  `Posta uma mensagem num webhook do Discord. Sempre pede aprovação do usuário. Webhooks: ${allowed.length === 0 ? 'nenhum configurado' : allowed.join(', ')}.`;
+
+export const allowedWebhooks = (
+  agentWebhooks: ReadonlyArray<string>,
+  configured: ReadonlyArray<string>,
+): ReadonlyArray<string> => agentWebhooks.filter((name) => configured.includes(name));
+
+export const buildWebhookPostTool = (configured: ReadonlyArray<string>): ToolDefinition =>
   defineTool({
     name: 'webhook_post',
-    description: `Posta uma mensagem num webhook do Discord. Sempre pede aprovação do usuário. Webhooks: ${available.length === 0 ? 'nenhum configurado' : available.join(', ')}.`,
+    description: describeWebhookPost([]),
     instructions: [
       'webhook_post publica em webhooks do Discord configurados pelo usuário. Toda chamada pede aprovação antes de executar.',
       'Monte a mensagem completa antes de chamar; o usuário aprova exatamente o texto proposto.',
@@ -20,10 +30,12 @@ export const buildWebhookPostTool = (available: ReadonlyArray<string>): ToolDefi
     }),
     toolClass: 'external',
     approval: 'always',
+    config: webhookPostConfig,
+    describeWith: ({ webhooks }) => describeWebhookPost(allowedWebhooks(webhooks, configured)),
     describeApproval: ({ webhook, content }) => `Postar no webhook **${webhook}**:\n${quote(content)}`,
     destinationOf: ({ webhook }) => `${WEBHOOK_CHANNEL}:${webhook}`,
-    execute: ({ webhook, content }, { run }) => {
-      const planned = planWebhookPost(webhook, content, available);
+    execute: ({ webhook, content }, { run, config }) => {
+      const planned = planWebhookPost(webhook, content, allowedWebhooks(config.webhooks, configured));
       if (!planned.ok) {
         return err(describeWebhookError(planned.error));
       }
@@ -32,6 +44,6 @@ export const buildWebhookPostTool = (available: ReadonlyArray<string>): ToolDefi
     },
   });
 
-export const webhookTools = (available: ReadonlyArray<string>): ReadonlyArray<ToolDefinition> => [
-  buildWebhookPostTool(available),
+export const webhookTools = (configured: ReadonlyArray<string>): ReadonlyArray<ToolDefinition> => [
+  buildWebhookPostTool(configured),
 ];

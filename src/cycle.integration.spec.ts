@@ -141,7 +141,12 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
   const outboxOf = (conversationId: ConversationId) =>
     db.select().from(outbox).where(eq(outbox.conversationId, conversationId));
 
-  const seedAgent = async (slug: string, instructions: string, toolNames: ReadonlyArray<string>) => {
+  const seedAgent = async (
+    slug: string,
+    instructions: string,
+    toolNames: ReadonlyArray<string>,
+    toolConfig: Readonly<Record<string, unknown>> = {},
+  ) => {
     const agentId = agentIdOf(randomUUID());
     const versionId = agentVersionIdOf(randomUUID());
     await db.transaction(async (tx) => {
@@ -154,7 +159,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
           displayName: slug,
           avatarUrl: null,
           homeConversationId: conversationIdOf(randomUUID()),
-          version: { instructions, model: 'fast', toolNames, toolConfig: {} },
+          version: { instructions, model: 'fast', toolNames, toolConfig },
         },
         versionId,
       );
@@ -184,17 +189,22 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       await app.get(OrgRepository).ensureOrg(tx, orgId, 'Org de teste');
       await app.get(OrgRepository).ensurePerson(tx, { id: personId, orgId, displayName: 'Teste' });
     });
-    mainAgentId = await seedAgent('tester', 'Você é o agente de teste.', [
-      'send',
-      'memory_read',
-      'memory_list',
-      'memory_write',
-      'timer_followup',
-      'timer_schedule',
-      'timer_list',
-      'timer_cancel',
-      'webhook_post',
-    ]);
+    mainAgentId = await seedAgent(
+      'tester',
+      'Você é o agente de teste.',
+      [
+        'send',
+        'memory_read',
+        'memory_list',
+        'memory_write',
+        'timer_followup',
+        'timer_schedule',
+        'timer_list',
+        'timer_cancel',
+        'webhook_post',
+      ],
+      { webhook_post: { webhooks: ['anuncios'] } },
+    );
     otherAgentId = await seedAgent('tester-two', 'Você é o segundo agente de teste.', ['send']);
   });
 
@@ -1243,6 +1253,39 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       await inbox.enqueue(message(conversationId, `ro-off-${conversationId}`, 'modo escrita'));
       await waitFor(async () => (await textsOf(conversationId)).some((text) => text.includes('modo escrita de volta')));
     }
+  });
+
+  it('offers webhook_post only with the webhooks of the agent and refuses the others after approval', async () => {
+    const limitedAgentId = await seedAgent(`limited-${randomUUID().slice(0, 8)}`, 'Agente sem webhooks.', ['send', 'webhook_post']);
+    const conversationId = conversation();
+    model.enqueue([
+      functionCall('webhook_post', { webhook: 'anuncios', content: 'sem permissão' }, { callId: `call-${randomUUID()}` }),
+    ]);
+    await inbox.enqueue(message(conversationId, `limited-${conversationId}`, 'poste nos anúncios', limitedAgentId));
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'awaiting_approval');
+    const offered = (model.lastCall?.request.tools ?? []).flatMap((tool) =>
+      'name' in tool && tool.name === 'webhook_post' && 'description' in tool ? [tool.description] : [],
+    );
+    expect(offered).toEqual([expect.stringContaining('Webhooks: nenhum configurado.')]);
+
+    const [request] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
+    model.enqueue(...replyTurn('não tenho esse webhook'));
+    await inbox.enqueue({
+      scope: scopeOf(conversationId, limitedAgentId),
+      source: 'discord',
+      sourceId: `interaction:limited-${conversationId}`,
+      kind: 'approval.decided',
+      schemaVersion: 2,
+      payload: {
+        approvalId: request?.id ?? '',
+        verdict: 'approved',
+        decidedBy: 'owner',
+        replyTo: { channel: 'discord', address: 'chan-test' },
+      },
+    });
+    await waitFor(async () => (await textsOf(conversationId)).includes('não tenho esse webhook'));
+    expect(JSON.stringify(model.lastCall?.request.input)).toContain('Nenhum webhook configurado.');
+    expect((await outboxOf(conversationId)).filter((row) => row.channel === 'webhook')).toHaveLength(0);
   });
 
   it('fails the run once, without retry, when the agent version names a tool that does not exist', async () => {

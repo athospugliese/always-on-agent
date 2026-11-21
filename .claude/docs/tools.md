@@ -42,6 +42,7 @@ export type ToolSpecBase<Input, Config> = Readonly<{
   describeApproval?: (input: Input) => string;
   destinationOf?: (input: Input, context: ToolContext<Config>) => string | null;
   keptInReadOnly?: boolean;
+  describeWith?: (config: Config) => string;
   execute: (input: Input, context: ToolContext<Config>) => ToolOutcome | Promise<ToolOutcome>;
 }>;
 
@@ -64,6 +65,7 @@ export type ToolDefinition = Readonly<{
   describeApproval: (rawInput: unknown) => string | null;
   destinationOf: (rawInput: unknown, run: ToolRunContext) => string | null;
   checkConfig: (rawConfig: unknown) => Result<void, string>;
+  descriptionFor: (rawConfig: unknown) => string;
   run: (rawInput: unknown, run: ToolRunContext, callId?: string) => Promise<string>;
 }>;
 ```
@@ -73,6 +75,7 @@ export type ToolDefinition = Readonly<{
 - O `execute` devolve `Result<string, string>` direto ou numa `Promise`. A tool síncrona não precisa de `async` (o lint barra `async` sem `await`).
 - `ToolDefinition` é o que a factory devolve e o registry guarda: sem genéricos. Toda função dela aceita a entrada crua (`unknown`) e faz o parse com o schema da própria tool. É isso que deixa o registry guardar tools de entradas diferentes numa lista só, sem `as` e sem `any`.
 - `tool` é a tool do SDK pronta (`AgentTool = Tool<SerializableRunContext>`).
+- `describeWith(config)` é a descrição da tool para a config de um agente (função pura). `descriptionFor(rawConfig)` valida o trecho e devolve essa descrição, ou a `description` fixa quando a tool não tem `describeWith` ou o trecho não passa no schema.
 - `run` é o mesmo caminho que o `execute` do SDK usa, sem o SDK: parse, execução, `Result` → texto, corte. É o que o helper de teste chama. O `callId` opcional identifica o corte no recibo; sem ele (helper de teste), o corte é anotado com um ID novo do contexto.
 - O `execute` e o `needsApproval` gerados para o SDK recebem a entrada como `unknown` e passam por `run` e `needsApproval` da definição, que fazem o parse de novo. O schema de parâmetros precisa ser idempotente (sem `transform` nem `coerce`).
 
@@ -235,12 +238,14 @@ export type AgentToolsFinding = Readonly<{ level: 'error' | 'warning'; message: 
 export const agentToolsFinding = (toolNames, toolConfig, all, replyToolName): AgentToolsFinding | null
 export const REPLY_TOOL_NAME = 'send';
 export const describeMissingReplyTool = (replyToolName: string): string
+export const withConfigDescriptions = (definitions, toolConfig): ReadonlyArray<ToolDefinition>
 export const describeApprovalWith = (definition: ToolDefinition | undefined, request: ApprovalRequest): string
 ```
 
 - `selectTools` ordena por unidade de código (não por `localeCompare`), para a ordem não depender do locale do ICU. Os nomes desconhecidos voltam sem repetição, na ordem pedida.
 - `checkAgentTools` confere, nesta ordem: nomes desconhecidos; trecho de `tool_config` para uma tool que o agente não selecionou; o trecho de cada tool selecionada (`checkConfig`). Devolve as definições selecionadas (`tools`), para o `buildAgent` validar e selecionar numa chamada só, e `missingReply` quando o agente não selecionou a tool de resposta (`replyToolName`).
 
+- `withConfigDescriptions` troca a descrição de cada tool pela `descriptionFor` do trecho do agente, na definição e numa cópia da tool do SDK. O `AgentService.buildAgent` aplica isso antes do filtro do modo só leitura e do escopo da rotina, então o modelo vê a descrição daquele agente. Tool cuja descrição não muda volta intacta.
 - `agentToolsFinding` resume o `checkAgentTools` para quem só reporta: erro (com o texto de `describeAgentToolsError`), aviso de agente sem a tool de resposta, ou `null`.
 - `REPLY_TOOL_NAME` é o único lugar com o nome da tool de resposta; a própria tool `send` usa a constante.
 - Erros em `src/core/tools/tools.errors.ts`: `ToolSelectionError`, `AgentToolsError` (`unknownTools`, `invalidToolConfig`) e as funções `describe…Error`. A checagem de nomes saiu de `agent-definition.core.ts` (`validateToolNames` e a variante `unknownTools` do `DefinitionError` não existem mais).
@@ -287,8 +292,11 @@ Os textos de `webhook_post`, `memory_write` e `timer_schedule` são os mesmos de
 ## Config por agente (`tool_config`)
 
 - Forma no frontmatter: um objeto por nome de tool. O formato de cada trecho é o schema `config` da tool.
-- `webhook_post` passa a aceitar só os webhooks listados no trecho dele. **Muda comportamento.** Formato na decisão 8.
-- As URLs continuam só no ambiente (`DISCORD_WEBHOOKS`); a config do agente lista nomes, nunca segredos.
+- O trecho é lido de `agent_versions.tool_config` da versão em uso (`RunScope.toolConfig`), validado no load (`checkAgentTools`) e de novo a cada chamada da tool.
+- `webhook_post` aceita só os webhooks listados no trecho dele **e** configurados no ambiente (`DISCORD_WEBHOOKS`). O schema é `{ webhooks: [nomes] }`, estrito; sem o trecho vale a lista vazia, então nenhum webhook é permitido. O erro lista os permitidos.
+- A descrição que o modelo vê lista os webhooks daquele agente (`describeWith`), para ele não pedir aprovação para um nome que não pode usar.
+- As URLs continuam só no ambiente; a config do agente lista nomes, nunca segredos.
+- Para um agente postar: declarar `tool_config: { webhook_post: { webhooks: [nome] } }` no `agents/<slug>.md` e rodar `npm run seed`, que cria uma versão nova.
 
 ## Branded IDs
 
@@ -436,3 +444,4 @@ Quebrar o `RunService`, mover `planFollowup` e afins para a slice `timers`, tira
 6. **Etapa 3:** `module: preserve` e `moduleResolution: bundler` no `tsconfig.json`, para ligar o `verbatimModuleSyntax`. O SWC continua emitindo CommonJS.
 7. **Caminhos:** a árvore da seção "Arquivos", incluindo o fim de `src/core/registry/` e de `src/features/memory/`.
 8. **`tool_config` do `webhook_post`:** `tool_config: { webhook_post: { webhooks: [nome1, nome2] } }`; sem o trecho, nenhum webhook é permitido.
+9. **Descrição por config:** a spec pode declarar `describeWith(config)`; a factory expõe `descriptionFor(rawConfig)` e o `buildAgent` entrega ao SDK uma cópia da tool com essa descrição.

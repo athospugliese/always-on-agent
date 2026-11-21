@@ -16,6 +16,7 @@ import {
   describeApprovalWith,
   REPLY_TOOL_NAME,
   toolInstructionSections,
+  withConfigDescriptions,
   withoutWrites,
 } from '../tools/tools.core';
 import { describeAgentToolsError } from '../tools/tools.errors';
@@ -152,7 +153,8 @@ export class AgentService {
     if (!checked.ok) {
       return err(describeAgentToolsError(checked.error));
     }
-    const available = options.readOnly ? withoutWrites(checked.value.tools) : checked.value.tools;
+    const described = withConfigDescriptions(checked.value.tools, version.toolConfig);
+    const available = options.readOnly ? withoutWrites(described) : described;
     const model = await this.resolveModel(version.model);
     return ok(
       new Agent<SerializableRunContext>({

@@ -90,7 +90,7 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | instructions | text | prompt base |
 | model | text | alias `fast` / `strong`, resolvido por run a partir de `OPENAI_MODEL_FAST` e `OPENAI_MODEL_STRONG` |
 | tool_names | text[] | subconjunto do `ToolRegistry` global |
-| tool_config | jsonb | configuração por tool (ex.: quais webhooks). Gravada na 6b e ainda não lida na montagem das tools: a lista de webhooks continua global. Passa a valer junto com as classes de tool (fase 9) |
+| tool_config | jsonb | configuração por tool: um objeto por nome de tool, no formato do schema `config` da própria tool (ex.: `{ "webhook_post": { "webhooks": ["releases"] } }`). Lida a cada run e validada no seed, na subida da app e na montagem do agente; trecho inválido ou para tool não selecionada falha a run como erro de configuração. Detalhes em `tools.md` |
 | created_at | timestamptz | |
 
 - `UNIQUE (agent_id, version)`. Linhas **imutáveis**: mudar instruções ou tools cria uma versão nova e move o ponteiro.

@@ -24,6 +24,7 @@ export type ToolSpecBase<Input, Config> = Readonly<{
   describeApproval?: (input: Input) => string;
   destinationOf?: (input: Input, context: ToolContext<Config>) => string | null;
   keptInReadOnly?: boolean;
+  describeWith?: (config: Config) => string;
   execute: (input: Input, context: ToolContext<Config>) => ToolOutcome | Promise<ToolOutcome>;
 }>;
 
@@ -46,5 +47,6 @@ export type ToolDefinition = Readonly<{
   describeApproval: (rawInput: unknown) => string | null;
   destinationOf: (rawInput: unknown, run: ToolRunContext) => string | null;
   checkConfig: (rawConfig: unknown) => Result<void, string>;
+  descriptionFor: (rawConfig: unknown) => string;
   run: (rawInput: unknown, run: ToolRunContext, callId?: string) => Promise<string>;
 }>;

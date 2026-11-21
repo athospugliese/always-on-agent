@@ -78,6 +78,17 @@ export const checkAgentTools = (
   return ok({ tools: selected.value, missingReply: !toolNames.includes(replyToolName) });
 };
 
+export const withConfigDescriptions = (
+  definitions: ReadonlyArray<ToolDefinition>,
+  toolConfig: AgentVersion['toolConfig'],
+): ReadonlyArray<ToolDefinition> =>
+  definitions.map((definition) => {
+    const description = definition.descriptionFor(configOf(toolConfig, definition.name));
+    return description === definition.description || definition.tool.type !== 'function'
+      ? definition
+      : { ...definition, description, tool: { ...definition.tool, description } };
+  });
+
 export type AgentToolsFinding = Readonly<{ level: 'error' | 'warning'; message: string }>;
 
 export const agentToolsFinding = (

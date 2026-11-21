@@ -46,6 +46,7 @@ const postTool = defineTool({
   approval: 'always',
   keptInReadOnly: true,
   config: z.object({ webhooks: z.array(z.string()), prefix: z.string().default('webhook') }),
+  describeWith: ({ webhooks }) => `Posta num webhook. Webhooks: ${webhooks.join(', ')}.`,
   destinationOf: ({ webhook }, { config }) => (config.webhooks.includes(webhook) ? `${config.prefix}:${webhook}` : null),
   execute: ({ webhook, content }, { run: runContext, config }) => {
     if (!config.webhooks.includes(webhook)) {
@@ -194,6 +195,16 @@ describe('defineTool', () => {
       expect(postTool.checkConfig({ webhooks: 'releases' })).toMatchObject({ ok: false });
       expect(postTool.checkConfig(undefined)).toMatchObject({ ok: false });
       expect(postTool.checkConfig({})).toEqual(err(expect.stringMatching(/^webhooks: /u)));
+    });
+
+    it('describes itself for a config, and falls back to the static description', () => {
+      expect(postTool.descriptionFor({ webhooks: ['releases', 'anuncios'] })).toBe(
+        'Posta num webhook. Webhooks: releases, anuncios.',
+      );
+      expect(postTool.descriptionFor({ webhooks: 'releases' })).toBe('Posta num webhook.');
+      expect(postTool.descriptionFor(undefined)).toBe('Posta num webhook.');
+      expect(noteTool.descriptionFor({ qualquer: true })).toBe('Grava uma nota.');
+      expect(noteTool.descriptionFor(undefined)).toBe('Grava uma nota.');
     });
 
     it('refuses a config for a tool that declares no config schema', () => {

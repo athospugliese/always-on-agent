@@ -14,6 +14,7 @@ import {
   selectTools,
   toolInstructionSections,
   TOOL_NOT_SELECTED,
+  withConfigDescriptions,
   withoutWrites,
 } from './tools.core';
 
@@ -49,6 +50,7 @@ const webhookPost = defineTool({
   toolClass: 'external',
   approval: 'always',
   config: z.object({ webhooks: z.array(z.string()) }),
+  describeWith: ({ webhooks }) => `Posta num webhook. Webhooks: ${webhooks.join(', ')}.`,
   execute: ({ webhook }) => ok(webhook),
 });
 
@@ -141,6 +143,22 @@ describe('checkAgentTools', () => {
     expect(check(['send'], { inexistente: {} })).toEqual(
       err({ kind: 'invalidToolConfig', toolName: 'inexistente', reason: TOOL_NOT_SELECTED }),
     );
+  });
+});
+
+describe('withConfigDescriptions', () => {
+  it('gives the tool the description of the config of the agent, in the definition and in the SDK tool', () => {
+    const [described, untouched] = withConfigDescriptions([webhookPost, send], { webhook_post: { webhooks: ['releases'] } });
+    expect(described?.description).toBe('Posta num webhook. Webhooks: releases.');
+    expect(described?.tool).toMatchObject({ name: 'webhook_post', description: 'Posta num webhook. Webhooks: releases.' });
+    expect(described?.tool).not.toBe(webhookPost.tool);
+    expect(webhookPost.tool).toMatchObject({ description: 'Posta num webhook.' });
+    expect(untouched).toBe(send);
+  });
+
+  it('keeps the definition as it is without a config for the tool', () => {
+    expect(withConfigDescriptions([webhookPost, send], {})).toEqual([webhookPost, send]);
+    expect(withConfigDescriptions([webhookPost], {})[0]).toBe(webhookPost);
   });
 });
 
