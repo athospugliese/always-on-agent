@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildInstructions } from '../agent/agent.core';
-import { describeApprovalRequest, type ApprovalRequest } from '../approval/approval.core';
+import type { ApprovalRequest } from '../approval/approval.core';
 import { err, ok } from '../shared/result';
 import { CONFIG_NOT_ACCEPTED, defineTool } from './define-tool';
 import type { ToolClass, ToolDefinition } from './tool.types';
 import {
+  agentToolsFinding,
   checkAgentTools,
   describeApprovalWith,
+  describeMissingReplyTool,
+  REPLY_TOOL_NAME,
   selectTools,
   toolInstructionSections,
   TOOL_NOT_SELECTED,
@@ -141,6 +144,31 @@ describe('checkAgentTools', () => {
   });
 });
 
+describe('agentToolsFinding', () => {
+  it('finds nothing in an agent with known tools, valid config and the reply tool', () => {
+    expect(agentToolsFinding(['send', 'memory_read'], {}, catalog, REPLY_TOOL_NAME)).toBeNull();
+  });
+
+  it('reports an invalid definition as an error, with the text of the error', () => {
+    expect(agentToolsFinding(['send', 'sned'], {}, catalog, REPLY_TOOL_NAME)).toEqual({
+      level: 'error',
+      message: 'Tools que não existem no registry: sned',
+    });
+    expect(agentToolsFinding(['send'], { send: {} }, catalog, REPLY_TOOL_NAME)).toEqual({
+      level: 'error',
+      message: 'Configuração inválida para send: a tool não aceita configuração.',
+    });
+  });
+
+  it('reports a missing reply tool as a warning', () => {
+    expect(agentToolsFinding(['memory_read'], {}, catalog, REPLY_TOOL_NAME)).toEqual({
+      level: 'warning',
+      message: describeMissingReplyTool('send'),
+    });
+    expect(describeMissingReplyTool('send')).toBe('O agente não tem a tool send e não consegue responder a ninguém.');
+  });
+});
+
 describe('describeApprovalWith', () => {
   const request = (toolName: string, args: unknown): ApprovalRequest => ({ callId: 'call-1', toolName, arguments: args });
 
@@ -158,6 +186,6 @@ describe('describeApprovalWith', () => {
       'Executar **webhook_post** com:\n```json\n{\n  "webhook": "releases",\n  "content": "v1"\n}\n```',
     );
     expect(describeApprovalWith(memoryWrite, unparseable)).toBe('Executar **memory_write** com:\n```json\n{\n  "path": 7\n}\n```');
-    expect(describeApprovalWith(undefined, unknownTool)).toBe(describeApprovalRequest(unknownTool));
+    expect(describeApprovalWith(undefined, unknownTool)).toBe('Executar **nova_tool** com:\n```json\n{\n  "a": 1\n}\n```');
   });
 });

@@ -57,29 +57,7 @@ export const quote = (text: string): string =>
     .map((line) => `> ${line}`)
     .join('\n');
 
-const field = (args: unknown, name: string): string => {
-  if (typeof args === 'object' && args !== null && name in args) {
-    const value = (args as Record<string, unknown>)[name];
-    return typeof value === 'string' ? value : JSON.stringify(value);
-  }
-  return '';
-};
-
-export const describeApprovalRequest = (request: ApprovalRequest): string => {
-  switch (request.toolName) {
-    case 'webhook_post':
-      return `Postar no webhook **${field(request.arguments, 'webhook')}**:\n${quote(field(request.arguments, 'content'))}`;
-    case 'memory_write':
-      return `Alterar **${field(request.arguments, 'path')}** para:\n${quote(field(request.arguments, 'content'))}`;
-    case 'timer_schedule':
-      return `Criar schedule \`${field(request.arguments, 'rrule')}\` (${field(request.arguments, 'timezone') || 'timezone padrão'}):\n${quote(field(request.arguments, 'note'))}`;
-    default:
-      return `Executar **${request.toolName}** com:\n\`\`\`json\n${JSON.stringify(request.arguments, null, 2)}\n\`\`\``;
-  }
-};
-
-export const approvalMessage = (request: ApprovalRequest): string =>
-  `🔐 Pedido de aprovação\n${describeApprovalRequest(request)}`;
+export const approvalMessage = (description: string): string => `🔐 Pedido de aprovação\n${description}`;
 
 export const parseToolArguments = (raw: string): unknown => {
   try {

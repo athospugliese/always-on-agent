@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { describeDefinitionError } from '../agents/agents.errors';
 import { describeAgentToolsError, describeToolSelectionError, type ToolSelectionError } from './tools.errors';
 
 describe('describeToolSelectionError', () => {
-  it('lists the unknown tools with the wording the agent definition already uses', () => {
+  it('lists the unknown tools', () => {
     const error: ToolSelectionError = { kind: 'unknownTools', toolNames: ['sned', 'digest_read'] };
     expect(describeToolSelectionError(error)).toBe('Tools que não existem no registry: sned, digest_read');
-    expect(describeToolSelectionError(error)).toBe(describeDefinitionError(error));
   });
 });
 

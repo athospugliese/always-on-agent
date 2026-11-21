@@ -13,6 +13,7 @@ import { timerIdOf } from '../../core/shared/ids';
 import { err, ok } from '../../core/shared/result';
 import { defineTool } from '../../core/tools/define-tool';
 import type { ToolRunContext } from '../../core/tools/tool-context.types';
+import type { ToolDefinition } from '../../core/tools/tool.types';
 import { describeDueAtError, resolveDueAt } from './timers.core';
 
 const NOTE_INSTRUCTIONS = 'A nota do timer é a instrução para você mesmo no futuro: escreva o que fazer e o contexto necessário.';
@@ -124,3 +125,10 @@ export const timerCancelTool = defineTool({
     return ok(`Timer ${timerId} cancelado (vale ao fim da run).`);
   },
 });
+
+export const TIMER_TOOLS: ReadonlyArray<ToolDefinition> = [
+  timerFollowupTool,
+  timerScheduleTool,
+  timerListTool,
+  timerCancelTool,
+];

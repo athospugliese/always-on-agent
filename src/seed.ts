@@ -9,7 +9,6 @@ import { AgentRepository } from './core/agents/agent.repository';
 import {
   definitionMatchesVersion,
   parseAgentDefinition,
-  validateToolNames,
   type AgentDefinition,
 } from './core/agents/agent-definition.core';
 import { describeDefinitionError } from './core/agents/agents.errors';
@@ -22,15 +21,12 @@ import { OrgRepository } from './core/org/org.repository';
 import { RoutineImportService } from './core/routines/routine-import.service';
 import { RoutineRepository } from './core/routines/routine.repository';
 import { DEFAULT_AGENT_SLUG, DISCORD_SOURCE } from './features/discord/discord.core';
-import { sendTool } from './features/chat/chat.tools';
-import { memoryListTool, memoryReadTool, memoryWriteTool } from './features/memory/memory.tools';
-import {
-  timerCancelTool,
-  timerFollowupTool,
-  timerListTool,
-  timerScheduleTool,
-} from './features/timers/timers.tools';
-import { buildWebhookPostTool } from './features/webhooks/webhooks.tools';
+import type { ToolDefinition } from './core/tools/tool.types';
+import { agentToolsFinding, REPLY_TOOL_NAME } from './core/tools/tools.core';
+import { CHAT_TOOLS } from './features/chat/chat.tools';
+import { MEMORY_TOOLS } from './features/memory/memory.tools';
+import { TIMER_TOOLS } from './features/timers/timers.tools';
+import { webhookTools } from './features/webhooks/webhooks.tools';
 import {
   AGENTS_DIRECTORY,
   BASELINE_MEMORY,
@@ -65,17 +61,7 @@ import {
 })
 class SeedModule {}
 
-const KNOWN_TOOL_NAMES: ReadonlyArray<string> = [
-  sendTool,
-  memoryReadTool,
-  memoryListTool,
-  memoryWriteTool,
-  timerFollowupTool,
-  timerScheduleTool,
-  timerListTool,
-  timerCancelTool,
-  buildWebhookPostTool([]),
-].map((item) => item.name);
+const TOOL_CATALOG: ReadonlyArray<ToolDefinition> = [...CHAT_TOOLS, ...MEMORY_TOOLS, ...TIMER_TOOLS, ...webhookTools([])];
 
 const report = (line: string): void => {
   process.stdout.write(`${line}\n`);
@@ -90,11 +76,14 @@ const loadDefinitions = async (): Promise<ReadonlyArray<AgentDefinition>> => {
     if (!parsed.ok) {
       throw new Error(`${file}: ${describeDefinitionError(parsed.error)}`);
     }
-    const checked = validateToolNames(parsed.value, KNOWN_TOOL_NAMES);
-    if (!checked.ok) {
-      throw new Error(`${file}: ${describeDefinitionError(checked.error)}`);
+    const finding = agentToolsFinding(parsed.value.toolNames, parsed.value.toolConfig, TOOL_CATALOG, REPLY_TOOL_NAME);
+    if (finding?.level === 'error') {
+      throw new Error(`${file}: ${finding.message}`);
     }
-    definitions.push(checked.value);
+    if (finding !== null) {
+      report(`${file}: aviso: ${finding.message}`);
+    }
+    definitions.push(parsed.value);
   }
   return definitions;
 };

@@ -3,7 +3,6 @@ import {
   definitionMatchesVersion,
   parseAgentDefinition,
   serializeAgentDefinition,
-  validateToolNames,
 } from './agent-definition.core';
 
 const raw = [
@@ -53,14 +52,6 @@ describe('parseAgentDefinition', () => {
     const parsed = parseAgentDefinition(raw.replace('model: fast', 'model: gpt-6-luna'));
     expect(parsed.ok).toBe(false);
     expect(!parsed.ok && parsed.error.kind).toBe('invalidFields');
-  });
-
-  it('rejects tools the registry does not know', () => {
-    const parsed = parseAgentDefinition(raw);
-    expect(parsed.ok && validateToolNames(parsed.value, ['send'])).toEqual({
-      ok: false,
-      error: { kind: 'unknownTools', toolNames: ['memory_write'] },
-    });
   });
 });
 

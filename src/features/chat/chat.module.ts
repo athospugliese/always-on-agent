@@ -1,10 +1,9 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { MESSAGE_RECEIVED, type InboxEvent } from '../../core/inbox/inbox.types';
 import { EventRouter } from '../../core/inbox/event.router';
-import { ToolRegistry } from '../../core/registry/tool.registry';
+import { ToolRegistry } from '../../core/tools/tool.registry';
 import { describeMessage } from './chat.core';
-import { CHAT_INSTRUCTIONS } from './chat.prompt';
-import { sendTool } from './chat.tools';
+import { CHAT_TOOLS } from './chat.tools';
 
 @Module({})
 export class ChatModule implements OnModuleInit {
@@ -14,13 +13,7 @@ export class ChatModule implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.tools.register({
-      name: 'chat',
-      instructions: CHAT_INSTRUCTIONS,
-      tools: [sendTool.tool],
-      replyTools: [sendTool.name],
-      destinations: { [sendTool.name]: sendTool.destinationOf },
-    });
+    this.tools.register(...CHAT_TOOLS);
     this.router.register({ kind: MESSAGE_RECEIVED, describe: (event: InboxEvent) => describeMessage(event) });
   }
 }

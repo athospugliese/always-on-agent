@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { describeApprovalRequest } from '../../core/approval/approval.core';
 import { toolFailure } from '../../core/guards/tool-failure.core';
 import { PROFILE_OUTSIDE_PERSON } from '../../core/memory/profile.core';
 import type { MemoryAccess } from '../../core/routines/routine.core';
@@ -73,11 +72,8 @@ describe('memory_write', () => {
     expect(memoryWriteTool.needsApproval({ path: 'notes/a.md', content: 'x', after_delivery: null })).toBe(false);
   });
 
-  it('describes the approval request with the same text as before', () => {
+  it('describes the approval request with the path and the quoted content', () => {
     const args = { path: 'instructions.md', content: 'responda em inglês\nsempre', after_delivery: null };
     expect(memoryWriteTool.describeApproval(args)).toBe('Alterar **instructions.md** para:\n> responda em inglês\n> sempre');
-    expect(memoryWriteTool.describeApproval(args)).toBe(
-      describeApprovalRequest({ callId: 'call-1', toolName: 'memory_write', arguments: args }),
-    );
   });
 });

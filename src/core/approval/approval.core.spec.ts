@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approvalMessage, parseApprovalDecided, parseToolArguments, planResume } from './approval.core';
+import { approvalMessage, parseApprovalDecided, parseToolArguments, planResume, quote } from './approval.core';
 import { approvalIdOf } from '../shared/ids';
 
 describe('planResume', () => {
@@ -25,14 +25,10 @@ describe('planResume', () => {
 });
 
 describe('approvalMessage', () => {
-  it('describes a webhook post with the quoted content', () => {
-    expect(approvalMessage({ callId: 'c', toolName: 'webhook_post', arguments: { webhook: 'anuncios', content: 'oi\ntudo' } })).toBe(
+  it('puts the description of the request under the approval header', () => {
+    expect(approvalMessage(`Postar no webhook **anuncios**:\n${quote('oi\ntudo')}`)).toBe(
       '🔐 Pedido de aprovação\nPostar no webhook **anuncios**:\n> oi\n> tudo',
     );
-  });
-
-  it('falls back to JSON for unknown tools', () => {
-    expect(approvalMessage({ callId: 'c', toolName: 'x', arguments: { a: 1 } })).toContain('"a": 1');
   });
 });
 

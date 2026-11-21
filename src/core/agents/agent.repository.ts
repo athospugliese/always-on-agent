@@ -60,6 +60,17 @@ export class AgentRepository {
     return rows.map(toIdentity);
   }
 
+  async listActiveVersions(): Promise<ReadonlyArray<ResolvedAgent>> {
+    const rows = await this.db
+      .select({ agent: agents, version: agentVersions })
+      .from(agents)
+      .innerJoin(agentActiveVersions, eq(agentActiveVersions.agentId, agents.id))
+      .innerJoin(agentVersions, eq(agentVersions.id, agentActiveVersions.agentVersionId))
+      .where(eq(agents.status, 'active'))
+      .orderBy(asc(agents.slug));
+    return rows.map((row) => ({ identity: toIdentity(row.agent), version: toVersion(row.version) }));
+  }
+
   async findBySlug(orgId: OrgId, slug: string): Promise<AgentIdentity | null> {
     const [row] = await this.db
       .select()

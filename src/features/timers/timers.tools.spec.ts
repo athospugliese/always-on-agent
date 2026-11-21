@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { describeApprovalRequest } from '../../core/approval/approval.core';
 import { toolFailure } from '../../core/guards/tool-failure.core';
 import { describeTimer, type Timer } from '../../core/scheduler/scheduler.core';
 import { timerIdOf } from '../../core/shared/ids';
@@ -84,7 +83,7 @@ describe('timer_schedule', () => {
     expect(context.stagedTimers()).toEqual([]);
   });
 
-  it('always asks approval and describes the request with the same text as before', () => {
+  it('always asks approval and describes the request with the rule, the timezone and the quoted note', () => {
     const named = { note: 'digest\ndas fontes', rrule: DAILY_AT_EIGHT, timezone: 'UTC' };
     const defaulted = { note: 'digest', rrule: DAILY_AT_EIGHT, timezone: null };
     const empty = { note: 'digest', rrule: DAILY_AT_EIGHT, timezone: '' };
@@ -93,11 +92,7 @@ describe('timer_schedule', () => {
       `Criar schedule \`${DAILY_AT_EIGHT}\` (UTC):\n> digest\n> das fontes`,
     );
     expect(timerScheduleTool.describeApproval(empty)).toBe(`Criar schedule \`${DAILY_AT_EIGHT}\` (timezone padrão):\n> digest`);
-    for (const args of [named, defaulted, empty]) {
-      expect(timerScheduleTool.describeApproval(args)).toBe(
-        describeApprovalRequest({ callId: 'call-1', toolName: 'timer_schedule', arguments: args }),
-      );
-    }
+    expect(timerScheduleTool.describeApproval(defaulted)).toBe(`Criar schedule \`${DAILY_AT_EIGHT}\` (null):\n> digest`);
   });
 });
 

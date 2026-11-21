@@ -23,8 +23,7 @@ export type DefinitionError =
   | Readonly<{ kind: 'noFrontmatter' }>
   | Readonly<{ kind: 'invalidYaml'; reason: string }>
   | Readonly<{ kind: 'invalidFields'; issues: ReadonlyArray<string> }>
-  | Readonly<{ kind: 'emptyInstructions' }>
-  | Readonly<{ kind: 'unknownTools'; toolNames: ReadonlyArray<string> }>;
+  | Readonly<{ kind: 'emptyInstructions' }>;
 
 export const describeDefinitionError = (error: DefinitionError): string => {
   switch (error.kind) {
@@ -36,7 +35,5 @@ export const describeDefinitionError = (error: DefinitionError): string => {
       return `Campos inválidos no frontmatter: ${error.issues.join('; ')}`;
     case 'emptyInstructions':
       return 'O corpo do arquivo (as instruções do agente) está vazio.';
-    case 'unknownTools':
-      return `Tools que não existem no registry: ${error.toolNames.join(', ')}`;
   }
 };

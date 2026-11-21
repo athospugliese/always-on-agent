@@ -29,7 +29,8 @@ import { DispatcherService } from './outbox/dispatcher.service';
 import { OutboxRepository } from './outbox/outbox.repository';
 import { ChannelRegistry } from './outbox/channel.registry';
 import { EventRouter } from './inbox/event.router';
-import { ToolRegistry } from './registry/tool.registry';
+import { AgentToolsAudit } from './tools/agent-tools.audit';
+import { ToolRegistry } from './tools/tool.registry';
 import { SessionRepository } from './session/session.repository';
 import { SchedulerProcessor } from './scheduler/scheduler.processor';
 import { SchedulerService } from './scheduler/scheduler.service';
@@ -81,6 +82,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
     AgentRepository,
     OrgRepository,
     ToolRegistry,
+    AgentToolsAudit,
     EventRouter,
     ChannelRegistry,
     InboxRepository,

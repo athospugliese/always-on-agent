@@ -8,7 +8,6 @@ import { describeAgentLookupError } from '../agents/agents.errors';
 import {
   APPROVAL_DECIDED,
   APPROVAL_TTL_MS,
-  approvalMessage,
   parseApprovalDecided,
   planResume,
 } from '../approval/approval.core';
@@ -652,7 +651,7 @@ export class RunService {
           frame.context.replyTo,
           new Date(),
           APPROVAL_TTL_MS,
-          approvalMessage,
+          (request) => this.agent.describeApproval(request),
           frame.agent.version.id,
           frame.routine?.id ?? null,
           plan.effects.deliveryWrites,

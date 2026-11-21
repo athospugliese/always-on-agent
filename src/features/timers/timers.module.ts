@@ -1,10 +1,9 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { EventRouter } from '../../core/inbox/event.router';
-import { ToolRegistry } from '../../core/registry/tool.registry';
+import { ToolRegistry } from '../../core/tools/tool.registry';
 import { TIMER_DUE } from '../../core/scheduler/scheduler.core';
 import { describeTimerDue } from './timers.core';
-import { TIMERS_INSTRUCTIONS } from './timers.prompt';
-import { timerCancelTool, timerFollowupTool, timerListTool, timerScheduleTool } from './timers.tools';
+import { TIMER_TOOLS } from './timers.tools';
 
 @Module({})
 export class TimersModule implements OnModuleInit {
@@ -14,12 +13,7 @@ export class TimersModule implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.tools.register({
-      name: 'timers',
-      instructions: TIMERS_INSTRUCTIONS,
-      tools: [timerFollowupTool.tool, timerScheduleTool.tool, timerListTool.tool, timerCancelTool.tool],
-      readTools: [timerListTool.name],
-    });
+    this.tools.register(...TIMER_TOOLS);
     this.router.register({ kind: TIMER_DUE, describe: describeTimerDue });
   }
 }

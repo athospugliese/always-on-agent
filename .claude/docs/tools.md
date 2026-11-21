@@ -231,13 +231,19 @@ export const selectTools = (all, names): Result<ReadonlyArray<ToolDefinition>, T
 export const withoutWrites = (definitions): ReadonlyArray<ToolDefinition>
 export const toolInstructionSections = (definitions): ReadonlyArray<InstructionSection>
 export const checkAgentTools = (toolNames, toolConfig, all, replyToolName): Result<AgentToolsCheck, AgentToolsError>
+export type AgentToolsFinding = Readonly<{ level: 'error' | 'warning'; message: string }>;
+export const agentToolsFinding = (toolNames, toolConfig, all, replyToolName): AgentToolsFinding | null
+export const REPLY_TOOL_NAME = 'send';
+export const describeMissingReplyTool = (replyToolName: string): string
 export const describeApprovalWith = (definition: ToolDefinition | undefined, request: ApprovalRequest): string
 ```
 
 - `selectTools` ordena por unidade de código (não por `localeCompare`), para a ordem não depender do locale do ICU. Os nomes desconhecidos voltam sem repetição, na ordem pedida.
 - `checkAgentTools` confere, nesta ordem: nomes desconhecidos; trecho de `tool_config` para uma tool que o agente não selecionou; o trecho de cada tool selecionada (`checkConfig`). Devolve as definições selecionadas (`tools`), para o `buildAgent` validar e selecionar numa chamada só, e `missingReply` quando o agente não selecionou a tool de resposta (`replyToolName`).
 
-- Erros em `src/core/tools/tools.errors.ts`: `ToolSelectionError`, `AgentToolsError` (`unknownTools`, `invalidToolConfig`) e as funções `describe…Error`.
+- `agentToolsFinding` resume o `checkAgentTools` para quem só reporta: erro (com o texto de `describeAgentToolsError`), aviso de agente sem a tool de resposta, ou `null`.
+- `REPLY_TOOL_NAME` é o único lugar com o nome da tool de resposta; a própria tool `send` usa a constante.
+- Erros em `src/core/tools/tools.errors.ts`: `ToolSelectionError`, `AgentToolsError` (`unknownTools`, `invalidToolConfig`) e as funções `describe…Error`. A checagem de nomes saiu de `agent-definition.core.ts` (`validateToolNames` e a variante `unknownTools` do `DefinitionError` não existem mais).
 
 ### Validação da definição de agente
 
@@ -245,28 +251,38 @@ export const describeApprovalWith = (definition: ToolDefinition | undefined, req
 
 | Ponto | Nome desconhecido ou config inválida | Agente sem `send` |
 |---|---|---|
-| `npm run seed` (import de `agents/*.md`) | o seed falha com `<arquivo>: Tools que não existem no registry: x, y` | aviso no stdout |
-| Subida da app (`onApplicationBootstrap`, versões ativas) | `logger.error` por agente; a app sobe e os outros agentes seguem | `logger.warn` |
-| Montagem do agente na run (`AgentService.buildAgent`) | a run falha como `configuration` (sem retry) com a mesma mensagem | nada |
+| `npm run seed` (import de `agents/*.md`) | o seed falha com `<arquivo>: Tools que não existem no registry: x, y` | linha `<arquivo>: aviso: ...` no stdout |
+| Subida da app (`AgentToolsAudit`, no `onApplicationBootstrap`, uma vez por versão ativa de agente ativo) | `logger.error` por agente; a app sobe e os outros agentes seguem | `logger.warn` |
+| Montagem do agente na run (`AgentService.buildAgent`) | a run falha como `configuration` (sem retry) com a mesma mensagem, sem chamar o modelo | nada |
 
-- O seed deixa de importar as tools das features uma a uma: monta o catálogo com `BUILTIN_TOOLS` do core mais as listas exportadas pelas slices.
-- Hoje um nome desconhecido já gravado no banco é ignorado em silêncio na run. Passa a falhar a run. É a mudança pedida ("nome errado falha no load").
+- O seed não importa as tools das features uma a uma: monta o catálogo com as listas exportadas pelas slices (`CHAT_TOOLS`, `MEMORY_TOOLS`, `TIMER_TOOLS`, `webhookTools([])`).
+- Um nome desconhecido já gravado no banco falha a run (antes era ignorado em silêncio). É a mudança pedida ("nome errado falha no load").
+- `AgentRepository.listActiveVersions()` devolve a versão ativa de cada agente ativo, para a conferência da subida.
 
 ### Prompt
 
-- `buildInstructions(base, sections)` continua igual. As seções passam a vir de `toolInstructionSections(selecionadas)`: uma seção `## <nome da tool>` por tool selecionada, em ordem de nome.
-- Consequência: o texto das instruções é reagrupado por tool (hoje é por slice: `## chat`, `## memory`, `## timers`, `## webhooks`). O conteúdo das frases é mantido; muda a divisão. No modo só leitura, o prompt para de citar as tools removidas.
-- As frases que falam de evento e não de tool (ex.: "Eventos message.received são mensagens do usuário") vão para a tool que responde a ele (`send`, `timer_followup`).
+- `buildInstructions(base, sections)` continua igual. As seções vêm de `toolInstructionSections(selecionadas)`: uma seção `## <nome da tool>` por tool selecionada, em ordem de nome. Os arquivos `<slice>.prompt.ts` não existem mais; o texto mora no `instructions` de cada tool.
+- O texto das instruções é agrupado por tool (antes era por slice: `## chat`, `## memory`, `## timers`, `## webhooks`). O conteúdo das frases foi mantido; mudou a divisão. No modo só leitura, o prompt não cita as tools removidas.
+- As frases que falam de evento e não de tool (ex.: "Eventos message.received são mensagens do usuário") ficam na tool que responde a ele (`send`, `timer_followup`). A frase sobre o início da mensagem da run (`instructions.md` e `notes/index.md`) fica no `memory_read`.
+- Frases que valem para mais de uma tool (a nota do timer, a confirmação do horário e a hora atual) aparecem no `timer_followup` e no `timer_schedule`, para cada seção valer sozinha quando o agente só tem uma delas.
 
 ### Descrição da aprovação
 
-`describeApprovalRequest` em `approval.core.ts` perde o `switch` por nome. O `RunService` passa para o `planDeferral` uma função que busca a definição no registry:
+`approval.core.ts` não tem mais o `switch` por nome de tool: `approvalMessage(description)` só põe o cabeçalho do pedido, e `quote` é exportada para as tools montarem o texto. O `RunService` passa para o `planDeferral` uma função que pede a descrição ao `AgentService`, que já tem o registry:
 
 ```ts
-(request) => approvalMessage(describeApprovalWith(this.tools.find(request.toolName), request))
+(request) => this.agent.describeApproval(request)
+
+describeApproval(request: ApprovalRequest): string {
+  return approvalMessage(describeApprovalWith(this.tools.find(request.toolName), request));
+}
 ```
 
-Os textos de `webhook_post`, `memory_write` e `timer_schedule` ficam iguais aos de hoje, cada um no `describeApproval` da própria tool.
+Os textos de `webhook_post`, `memory_write` e `timer_schedule` são os mesmos de antes, cada um no `describeApproval` da própria tool. Uma tool sem `describeApproval`, uma entrada que não passa no schema ou um nome que não está no registry caem no JSON dos argumentos.
+
+### Escopo da rotina
+
+`withRoutineScope(definitions, scope)` devolve as tools do SDK já com a regra da rotina: tool `read` passa intacta; nas demais, o `needsApproval` pede aprovação quando a própria tool pede, quando a tool está fora de `allowed_tools` ou quando `definition.destinationOf(input, runtime)` está fora de `allowed_destinations`.
 
 ## Config por agente (`tool_config`)
 
@@ -343,6 +359,7 @@ src/core/tools/
   tools.errors.ts             ToolSelectionError, AgentToolsError, describe…Error
   define-tool.ts              factory
   tool.registry.ts            ToolRegistry
+  agent-tools.audit.ts        AgentToolsAudit (confere as versões ativas na subida da app)
   builtin/
     send.tool.ts
     memory.tools.ts

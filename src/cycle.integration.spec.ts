@@ -98,6 +98,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     },
   };
   const conversations: ConversationId[] = [];
+  const seededAgents: AgentId[] = [];
   const classifier = {
     next: null as ControlClassification | null,
     classify(): Promise<ControlClassification | null> {
@@ -159,6 +160,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
         versionId,
       );
     });
+    seededAgents.push(agentId);
     return agentId;
   };
 
@@ -216,7 +218,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await db.delete(routineAlerts).where(inArray(routineAlerts.routineId, db.select({ id: routines.id }).from(routines).where(eq(routines.orgId, orgId))));
     await db.delete(routines).where(eq(routines.orgId, orgId));
     await db.delete(events).where(eq(events.orgId, orgId));
-    for (const agentId of [mainAgentId, otherAgentId]) {
+    for (const agentId of seededAgents) {
       await db.delete(agentActiveVersions).where(eq(agentActiveVersions.agentId, agentId));
       await db.delete(agentVersions).where(eq(agentVersions.agentId, agentId));
       await db.delete(agents).where(eq(agents.id, agentId));
@@ -1233,10 +1235,28 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       expect(tools).toContain('memory_read');
       expect(tools).not.toContain('memory_write');
       expect(tools).not.toContain('timer_followup');
+      const prompt = model.lastCall?.request.systemInstructions ?? '';
+      expect(prompt).toContain('## send');
+      expect(prompt).toContain('## memory_read');
+      expect(prompt).not.toContain('## memory_write');
+      expect(prompt).not.toContain('## timer_followup');
     } finally {
       await inbox.enqueue(message(conversationId, `ro-off-${conversationId}`, 'modo escrita'));
       await waitFor(async () => (await textsOf(conversationId)).some((text) => text.includes('modo escrita de volta')));
     }
+  });
+
+  it('fails the run once, without retry, when the agent version names a tool that does not exist', async () => {
+    const brokenAgentId = await seedAgent(`broken-${randomUUID().slice(0, 8)}`, 'Agente com tool errada.', ['send', 'sned']);
+    const conversationId = conversation();
+    await inbox.enqueue(message(conversationId, `broken-${conversationId}`, 'oi', brokenAgentId));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'failed'));
+
+    const [event] = await eventsOf(conversationId);
+    const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(event?.attempts).toBe(1);
+    expect(receipts.map((receipt) => receipt.outcome)).toEqual(['failed']);
+    expect(receipts[0]?.modelCalls).toBe(0);
   });
 
   it('understands a paraphrased command through the model classifier and ignores a doubtful one', async () => {

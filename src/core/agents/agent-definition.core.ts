@@ -53,14 +53,6 @@ export const parseAgentDefinition = (raw: string): Result<AgentDefinition, Defin
   });
 };
 
-export const validateToolNames = (
-  definition: AgentDefinition,
-  known: ReadonlyArray<string>,
-): Result<AgentDefinition, DefinitionError> => {
-  const unknown = definition.toolNames.filter((name) => !known.includes(name));
-  return unknown.length === 0 ? ok(definition) : err({ kind: 'unknownTools', toolNames: unknown });
-};
-
 export const serializeAgentDefinition = (definition: AgentDefinition): string => {
   const header = stringify({
     slug: definition.slug,

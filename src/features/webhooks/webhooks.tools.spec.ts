@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { describeApprovalRequest } from '../../core/approval/approval.core';
 import { toolFailure } from '../../core/guards/tool-failure.core';
 import { fakeToolRunContext, runTool } from '../../testing/run-tool';
 import { buildWebhookPostTool } from './webhooks.tools';
@@ -44,11 +43,8 @@ describe('webhook_post', () => {
     expect(webhookPost.destinationOf({ content: 'oi' }, context)).toBeNull();
   });
 
-  it('describes the approval request with the same text as before', () => {
+  it('describes the approval request with the webhook and the quoted content', () => {
     const args = { webhook: 'anuncios', content: 'oi\ntudo' };
     expect(webhookPost.describeApproval(args)).toBe('Postar no webhook **anuncios**:\n> oi\n> tudo');
-    expect(webhookPost.describeApproval(args)).toBe(
-      describeApprovalRequest({ callId: 'call-1', toolName: 'webhook_post', arguments: args }),
-    );
   });
 });

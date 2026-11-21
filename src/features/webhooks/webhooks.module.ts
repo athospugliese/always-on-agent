@@ -1,10 +1,9 @@
 import { Logger, Module, type OnModuleInit } from '@nestjs/common';
 import { ChannelRegistry } from '../../core/outbox/channel.registry';
-import { ToolRegistry } from '../../core/registry/tool.registry';
+import { ToolRegistry } from '../../core/tools/tool.registry';
 import { parseWebhookConfig } from './webhooks.core';
-import { WEBHOOKS_INSTRUCTIONS } from './webhooks.prompt';
 import { WebhookSender } from './webhooks.sender';
-import { buildWebhookPostTool } from './webhooks.tools';
+import { webhookTools } from './webhooks.tools';
 
 @Module({ providers: [WebhookSender] })
 export class WebhooksModule implements OnModuleInit {
@@ -23,13 +22,7 @@ export class WebhooksModule implements OnModuleInit {
     }
     this.sender.configure(config.value);
     this.channels.register(this.sender);
-    const webhookPost = buildWebhookPostTool(this.sender.names());
-    this.tools.register({
-      name: 'webhooks',
-      instructions: WEBHOOKS_INSTRUCTIONS,
-      tools: [webhookPost.tool],
-      destinations: { [webhookPost.name]: webhookPost.destinationOf },
-    });
+    this.tools.register(...webhookTools(this.sender.names()));
     this.logger.log(`webhooks configured: ${this.sender.names().join(', ') || 'none'}`);
   }
 }

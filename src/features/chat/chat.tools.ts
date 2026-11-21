@@ -3,10 +3,12 @@ import { planSend } from '../../core/outbox/outbox.core';
 import { describeSendError } from '../../core/outbox/outbox.errors';
 import { err, ok } from '../../core/shared/result';
 import { defineTool } from '../../core/tools/define-tool';
+import type { ToolDefinition } from '../../core/tools/tool.types';
+import { REPLY_TOOL_NAME } from '../../core/tools/tools.core';
 import { MAX_MESSAGE_LENGTH } from './chat.core';
 
 export const sendTool = defineTool({
-  name: 'send',
+  name: REPLY_TOOL_NAME,
   description: 'Envia uma mensagem ao usuário. A mensagem entra na outbox e é entregue depois da run.',
   instructions: [
     'Eventos message.received são mensagens do usuário no Discord.',
@@ -28,3 +30,5 @@ export const sendTool = defineTool({
     return ok('Mensagem na fila da outbox.');
   },
 });
+
+export const CHAT_TOOLS: ReadonlyArray<ToolDefinition> = [sendTool];

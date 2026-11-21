@@ -31,3 +31,7 @@ export const buildWebhookPostTool = (available: ReadonlyArray<string>): ToolDefi
       return ok(`Mensagem aprovada e na fila para o webhook ${webhook}.`);
     },
   });
+
+export const webhookTools = (available: ReadonlyArray<string>): ReadonlyArray<ToolDefinition> => [
+  buildWebhookPostTool(available),
+];

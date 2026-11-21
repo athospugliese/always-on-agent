@@ -6,6 +6,7 @@ import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../core/memory/prof
 import { describeMemoryAccessError } from '../../core/routines/routines.errors';
 import { err, ok } from '../../core/shared/result';
 import { defineTool } from '../../core/tools/define-tool';
+import type { ToolDefinition } from '../../core/tools/tool.types';
 
 export const memoryReadTool = defineTool({
   name: 'memory_read',
@@ -81,3 +82,5 @@ export const memoryWriteTool = defineTool({
     return ok(`${path} gravado.`);
   },
 });
+
+export const MEMORY_TOOLS: ReadonlyArray<ToolDefinition> = [memoryReadTool, memoryListTool, memoryWriteTool];
