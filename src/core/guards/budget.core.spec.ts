@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { InboxEvent } from '../inbox/inbox.types';
 import {
   budgetNoticeDrafts,
   crossedMonthlyWarning,
   decideModelCall,
   formatUsd,
-  hasContinueCommand,
-  isContinueCommand,
   runBudgetNotices,
   startOfUtcMonth,
 } from './budget.core';
@@ -54,48 +51,6 @@ describe('crossedMonthlyWarning', () => {
 describe('startOfUtcMonth', () => {
   it('returns midnight of the first day of the UTC month', () => {
     expect(startOfUtcMonth(new Date('2026-11-21T02:30:00-03:00')).toISOString()).toBe('2026-11-01T00:00:00.000Z');
-  });
-});
-
-describe('isContinueCommand', () => {
-  const names = ['ferro', 'Ferro Bô'];
-
-  it('accepts continue alone or after a name of the agent', () => {
-    expect(isContinueCommand('continue', names)).toBe(true);
-    expect(isContinueCommand('  Continue! ', names)).toBe(true);
-    expect(isContinueCommand('/continue', names)).toBe(true);
-    expect(isContinueCommand('ferro continue', names)).toBe(true);
-    expect(isContinueCommand('@Ferro Bô, continue', names)).toBe(true);
-  });
-
-  it('rejects sentences that only mention continue', () => {
-    expect(isContinueCommand('não continue', names)).toBe(false);
-    expect(isContinueCommand('pode continue', names)).toBe(false);
-    expect(isContinueCommand('continue amanhã', names)).toBe(false);
-    expect(isContinueCommand('arquivista continue', names)).toBe(false);
-    expect(isContinueCommand('', names)).toBe(false);
-  });
-});
-
-describe('hasContinueCommand', () => {
-  const event = (kind: string, payload: unknown): InboxEvent => ({
-    id: 'e1',
-    scope: { orgId: 'o', agentId: 'a', conversationId: 'c', personId: null },
-    source: 'discord',
-    sourceId: 's1',
-    kind,
-    schemaVersion: 2,
-    payload,
-    attempts: 0,
-    createdAt: new Date('2026-11-21T10:00:00Z'),
-  });
-
-  it('finds a continue message among pending events', () => {
-    expect(hasContinueCommand([event('message.received', { text: 'oi' }), event('message.received', { text: 'continue' })], [])).toBe(true);
-  });
-
-  it('ignores other kinds and malformed payloads', () => {
-    expect(hasContinueCommand([event('timer.due', { text: 'continue' }), event('message.received', { body: 'continue' })], [])).toBe(false);
   });
 });
 

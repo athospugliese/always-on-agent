@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   index,
   integer,
@@ -21,6 +22,10 @@ const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull(
 export const orgs = pgTable('orgs', {
   id: uuid('id').primaryKey(),
   name: text('name').notNull(),
+  paused: boolean('paused').notNull().default(false),
+  readOnly: boolean('read_only').notNull().default(false),
+  controlsChangedAt: timestamp('controls_changed_at', { withTimezone: true }),
+  controlsChangedBy: uuid('controls_changed_by'),
   createdAt: createdAt(),
 });
 
@@ -61,6 +66,8 @@ export const agents = pgTable(
     avatarUrl: text('avatar_url'),
     homeConversationId: uuid('home_conversation_id').notNull(),
     status: text('status').notNull().default('active'),
+    paused: boolean('paused').notNull().default(false),
+    readOnly: boolean('read_only').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -116,6 +123,8 @@ export const events = pgTable(
     status: text('status').notNull().default('pending'),
     attempts: integer('attempts').notNull().default(0),
     runId: uuid('run_id'),
+    controlIntent: text('control_intent'),
+    classifiedAt: timestamp('classified_at', { withTimezone: true }),
     createdAt: createdAt(),
     processedAt: timestamp('processed_at', { withTimezone: true }),
   },
@@ -127,7 +136,14 @@ export const events = pgTable(
       table.status,
       table.createdAt,
     ),
-    check('events_status_check', sql`${table.status} in ('pending', 'processing', 'done', 'failed')`),
+    index('events_unclassified_idx')
+      .on(table.agentId, table.conversationId, table.createdAt)
+      .where(sql`${table.classifiedAt} is null and ${table.status} = 'pending'`),
+    check('events_status_check', sql`${table.status} in ('pending', 'processing', 'done', 'failed', 'cancelled')`),
+    check(
+      'events_control_intent_check',
+      sql`${table.controlIntent} is null or ${table.controlIntent} in ('none', 'stop', 'continue', 'pause_all', 'resume_all', 'pause_agent', 'resume_agent', 'read_only_on', 'read_only_off')`,
+    ),
   ],
 );
 
@@ -139,6 +155,7 @@ export const timers = pgTable(
     agentId: uuid('agent_id').notNull(),
     conversationId: uuid('conversation_id').notNull(),
     personId: uuid('person_id'),
+    routineId: uuid('routine_id').references(() => routines.id),
     kind: text('kind').notNull(),
     dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
     rrule: text('rrule'),
@@ -149,6 +166,7 @@ export const timers = pgTable(
   },
   (table) => [
     index('timers_status_due_idx').on(table.status, table.dueAt),
+    uniqueIndex('timers_routine_key').on(table.routineId).where(sql`${table.routineId} is not null`),
     check('timers_kind_check', sql`${table.kind} in ('followup', 'schedule')`),
     check('timers_status_check', sql`${table.status} in ('active', 'done', 'cancelled')`),
   ],
@@ -173,7 +191,7 @@ export const sessions = pgTable(
       .on(table.agentId, table.conversationId)
       .where(sql`${table.status} <> 'closed'`),
     check('sessions_status_check', sql`${table.status} in ('active', 'awaiting_approval', 'paused', 'closed')`),
-    check('sessions_pause_reason_check', sql`${table.pauseReason} is null or ${table.pauseReason} in ('response', 'monthly')`),
+    check('sessions_pause_reason_check', sql`${table.pauseReason} is null or ${table.pauseReason} in ('response', 'monthly', 'turns', 'duration', 'routine_budget')`),
     check('sessions_pause_reason_status_check', sql`(${table.pauseReason} is null) = (${table.status} <> 'paused')`),
   ],
 );
@@ -234,6 +252,8 @@ export const outbox = pgTable(
     createdAt: createdAt(),
     sentAt: timestamp('sent_at', { withTimezone: true }),
     lockedUntil: timestamp('locked_until', { withTimezone: true }),
+    notifyOnFailure: boolean('notify_on_failure').notNull().default(true),
+    carriesEffects: boolean('carries_effects').notNull().default(true),
   },
   (table) => [
     index('outbox_status_created_idx').on(table.status, table.createdAt),
@@ -287,14 +307,116 @@ export const runUsage = pgTable(
     durationMs: integer('duration_ms').notNull(),
     costUsd: numeric('cost_usd', { precision: 14, scale: 8, mode: 'number' }).notNull(),
     outcome: text('outcome').notNull(),
+    cuts: jsonb('cuts').notNull().default(sql`'[]'::jsonb`),
+    initiatorKind: text('initiator_kind').notNull(),
+    initiatorId: uuid('initiator_id'),
+    routineId: uuid('routine_id'),
+    occurrenceDueAt: timestamp('occurrence_due_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (table) => [
     uniqueIndex('run_usage_run_id_key').on(table.runId),
     index('run_usage_agent_created_idx').on(table.agentId, table.createdAt),
+    index('run_usage_routine_created_idx').on(table.routineId, table.createdAt),
     check(
       'run_usage_outcome_check',
-      sql`${table.outcome} in ('completed', 'deferred', 'paused', 'stopped', 'retry', 'failed')`,
+      sql`${table.outcome} in ('sent', 'silent', 'deferred', 'paused', 'stopped', 'retry', 'failed')`,
+    ),
+    check(
+      'run_usage_initiator_kind_check',
+      sql`${table.initiatorKind} in ('person', 'routine', 'handoff', 'system')`,
+    ),
+  ],
+);
+
+export const routines = pgTable(
+  'routines',
+  {
+    id: uuid('id').primaryKey(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => orgs.id),
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => agents.id),
+    slug: text('slug').notNull(),
+    conversationId: uuid('conversation_id').notNull(),
+    ownerPersonId: uuid('owner_person_id')
+      .notNull()
+      .references(() => people.id),
+    rrule: text('rrule').notNull(),
+    timezone: text('timezone'),
+    initialMessage: text('initial_message').notNull(),
+    replyTo: jsonb('reply_to').notNull(),
+    alertTo: jsonb('alert_to'),
+    budgetUsd: numeric('budget_usd', { precision: 14, scale: 8, mode: 'number' }),
+    maxDurationMs: integer('max_duration_ms'),
+    memoryAccess: jsonb('memory_access').notNull(),
+    requiredFiles: jsonb('required_files').notNull().default(sql`'[]'::jsonb`),
+    allowedTools: text('allowed_tools').array().notNull().default(sql`'{}'::text[]`),
+    allowedDestinations: text('allowed_destinations').array().notNull().default(sql`'{}'::text[]`),
+    status: text('status').notNull().default('active'),
+    sourceHash: text('source_hash').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('routines_org_slug_key').on(table.orgId, table.slug),
+    check('routines_status_check', sql`${table.status} in ('active', 'disabled')`),
+  ],
+);
+
+export const routineAlerts = pgTable(
+  'routine_alerts',
+  {
+    routineId: uuid('routine_id')
+      .notNull()
+      .references(() => routines.id),
+    occurrenceDueAt: timestamp('occurrence_due_at', { withTimezone: true }).notNull(),
+    alertedAt: timestamp('alerted_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.routineId, table.occurrenceDueAt] })],
+);
+
+export const stopRequests = pgTable(
+  'stop_requests',
+  {
+    id: uuid('id').primaryKey(),
+    orgId: uuid('org_id').notNull(),
+    conversationId: uuid('conversation_id'),
+    agentId: uuid('agent_id'),
+    eventId: uuid('event_id').notNull(),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('stop_requests_open_idx').on(table.agentId).where(sql`${table.consumedAt} is null`),
+    check('stop_requests_target_check', sql`${table.conversationId} is not null or ${table.agentId} is not null`),
+  ],
+);
+
+export const pendingMemoryWrites = pgTable(
+  'pending_memory_writes',
+  {
+    id: uuid('id').primaryKey(),
+    runId: uuid('run_id').notNull(),
+    orgId: uuid('org_id').notNull(),
+    scope: text('scope').notNull(),
+    agentId: uuid('agent_id'),
+    personId: uuid('person_id'),
+    path: text('path').notNull(),
+    content: text('content').notNull(),
+    status: text('status').notNull().default('pending'),
+    createdAt: createdAt(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('pending_memory_writes_run_idx').on(table.runId, table.status),
+    check('pending_memory_writes_scope_check', sql`${table.scope} in ('org', 'agent', 'person')`),
+    check('pending_memory_writes_status_check', sql`${table.status} in ('pending', 'applied', 'discarded')`),
+    check(
+      'pending_memory_writes_scope_shape_check',
+      sql`(${table.scope} = 'org' and ${table.agentId} is null and ${table.personId} is null) or (${table.scope} = 'agent' and ${table.agentId} is not null and ${table.personId} is null) or (${table.scope} = 'person' and ${table.agentId} is not null and ${table.personId} is not null)`,
     ),
   ],
 );

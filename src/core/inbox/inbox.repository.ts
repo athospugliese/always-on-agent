@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { events } from '../db/schema';
-import type { InboxEvent, InboxKey, NewEvent } from './inbox.types';
+import { needsControlClassification } from '../control/control.core';
+import { MESSAGE_RECEIVED, type InboxEvent, type InboxKey, type NewEvent } from './inbox.types';
 
 type EventRow = typeof events.$inferSelect;
 
@@ -21,6 +22,7 @@ const toInboxEvent = (row: EventRow): InboxEvent => ({
   payload: row.payload,
   attempts: row.attempts,
   createdAt: row.createdAt,
+  controlIntent: row.controlIntent,
 });
 
 const matchesKey = (key: InboxKey) =>
@@ -44,6 +46,7 @@ export class InboxRepository {
         kind: event.kind,
         schemaVersion: event.schemaVersion,
         payload: event.payload,
+        classifiedAt: needsControlClassification(event) ? null : sql`now()`,
       })
       .onConflictDoNothing({ target: [events.agentId, events.source, events.sourceId] })
       .returning({ id: events.id });
@@ -62,11 +65,86 @@ export class InboxRepository {
         and(
           matchesKey(key),
           eq(events.status, 'pending'),
+          or(ne(events.kind, MESSAGE_RECEIVED), isNotNull(events.classifiedAt)),
+          sql`${events.createdAt} < coalesce((
+            select min(waiting.created_at) from ${events} as waiting
+            where waiting.agent_id = ${key.agentId}
+              and waiting.conversation_id = ${key.conversationId}
+              and waiting.status = 'pending'
+              and waiting.kind = ${MESSAGE_RECEIVED}
+              and waiting.classified_at is null
+          ), 'infinity'::timestamptz)`,
           onlyKinds === null ? undefined : inArray(events.kind, [...onlyKinds]),
         ),
       )
       .returning();
     return rows.map(toInboxEvent);
+  }
+
+  async findUnclassified(id: string): Promise<InboxEvent | null> {
+    const [row] = await this.db
+      .select()
+      .from(events)
+      .where(and(eq(events.id, id), eq(events.status, 'pending'), isNull(events.classifiedAt)));
+    return row === undefined ? null : toInboxEvent(row);
+  }
+
+  async classify(executor: Executor, id: string, intent: string, done: boolean): Promise<boolean> {
+    const updated = await executor
+      .update(events)
+      .set({
+        classifiedAt: sql`now()`,
+        controlIntent: intent,
+        ...(done ? { status: 'done', processedAt: sql`now()` } : {}),
+      })
+      .where(and(eq(events.id, id), eq(events.status, 'pending'), isNull(events.classifiedAt)))
+      .returning({ id: events.id });
+    return updated.length > 0;
+  }
+
+  async unclassifiedOlderThan(cutoff: Date): Promise<ReadonlyArray<string>> {
+    const rows = await this.db
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.status, 'pending'), isNull(events.classifiedAt), lt(events.createdAt, cutoff)));
+    return rows.map((row) => row.id);
+  }
+
+  async isRunning(agentId: string, conversationId: string | null): Promise<boolean> {
+    const rows = await this.db
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.agentId, agentId),
+          conversationId === null ? undefined : eq(events.conversationId, conversationId),
+          eq(events.status, 'processing'),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
+  }
+
+  async insertClassified(executor: Executor, event: NewEvent, id: string, intent: string): Promise<boolean> {
+    const inserted = await executor
+      .insert(events)
+      .values({
+        id,
+        orgId: event.scope.orgId,
+        agentId: event.scope.agentId,
+        conversationId: event.scope.conversationId,
+        personId: event.scope.personId,
+        source: event.source,
+        sourceId: event.sourceId,
+        kind: event.kind,
+        schemaVersion: event.schemaVersion,
+        payload: event.payload,
+        classifiedAt: sql`now()`,
+        controlIntent: intent,
+      })
+      .onConflictDoNothing({ target: [events.agentId, events.source, events.sourceId] })
+      .returning({ id: events.id });
+    return inserted.length > 0;
   }
 
   async pendingOf(key: InboxKey): Promise<ReadonlyArray<InboxEvent>> {
@@ -87,6 +165,30 @@ export class InboxRepository {
 
   async markFailedWith(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
     await this.setFinalStatus(executor, eventIds, 'failed');
+  }
+
+  async markCancelled(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+    await this.setFinalStatus(executor, eventIds, 'cancelled');
+  }
+
+  async releaseWith(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+    if (eventIds.length === 0) {
+      return;
+    }
+    await executor
+      .update(events)
+      .set({ status: 'pending', runId: null })
+      .where(and(inArray(events.id, [...eventIds]), eq(events.status, 'processing')));
+  }
+
+  async unclaim(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+    if (eventIds.length === 0) {
+      return;
+    }
+    await executor
+      .update(events)
+      .set({ status: 'pending', runId: null, attempts: sql`greatest(${events.attempts} - 1, 0)` })
+      .where(and(inArray(events.id, [...eventIds]), eq(events.status, 'processing')));
   }
 
   async release(eventIds: ReadonlyArray<string>): Promise<void> {
@@ -139,7 +241,7 @@ export class InboxRepository {
   private async setFinalStatus(
     executor: Executor,
     eventIds: ReadonlyArray<string>,
-    status: 'done' | 'failed',
+    status: 'done' | 'failed' | 'cancelled',
   ): Promise<void> {
     if (eventIds.length === 0) {
       return;

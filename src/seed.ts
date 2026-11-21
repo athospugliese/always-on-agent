@@ -16,7 +16,11 @@ import {
 import { ConfigModule } from './core/config/config.module';
 import { DB, type Database, DbModule } from './core/db/db.module';
 import { memory } from './core/db/schema';
+import { MemoryRepository } from './core/memory/memory.repository';
+import { PersonTimezoneService } from './core/memory/person-timezone.service';
 import { OrgRepository } from './core/org/org.repository';
+import { RoutineImportService } from './core/routines/routine-import.service';
+import { RoutineRepository } from './core/routines/routine.repository';
 import { DEFAULT_AGENT_SLUG, DISCORD_SOURCE } from './features/discord/discord.core';
 import { sendTool } from './features/chat/chat.tools';
 import { memoryListTool, memoryReadTool, memoryWriteTool } from './features/memory/memory.tools';
@@ -34,11 +38,22 @@ import {
   describeAgentSeed,
   describeSeeded,
   OWNER_DISPLAY_NAME,
+  ROUTINES_DIRECTORY,
   resolveOwner,
   type AgentSeedOutcome,
 } from './seed.core';
 
-@Module({ imports: [ConfigModule, DbModule], providers: [AgentRepository, OrgRepository] })
+@Module({
+  imports: [ConfigModule, DbModule],
+  providers: [
+    AgentRepository,
+    OrgRepository,
+    RoutineRepository,
+    RoutineImportService,
+    MemoryRepository,
+    PersonTimezoneService,
+  ],
+})
 class SeedModule {}
 
 const KNOWN_TOOL_NAMES: ReadonlyArray<string> = [
@@ -73,6 +88,25 @@ const loadDefinitions = async (): Promise<ReadonlyArray<AgentDefinition>> => {
     definitions.push(checked.value);
   }
   return definitions;
+};
+
+const routineFiles = async (): Promise<ReadonlyArray<string>> => {
+  try {
+    return (await readdir(ROUTINES_DIRECTORY)).filter((name) => name.endsWith('.md')).sort();
+  } catch {
+    return [];
+  }
+};
+
+const seedRoutines = async (importer: RoutineImportService, orgId: string, ownerPersonId: string): Promise<void> => {
+  for (const file of await routineFiles()) {
+    const raw = await readFile(join(ROUTINES_DIRECTORY, file), 'utf8');
+    const imported = await importer.importFile(raw, orgId, ownerPersonId, new Date());
+    if (!imported.ok) {
+      throw new Error(`${file}: ${imported.error}`);
+    }
+    report(`routine ${imported.value.slug}: ${imported.value.outcome}`);
+  }
 };
 
 const seedAgent = async (
@@ -180,6 +214,7 @@ const main = async (): Promise<void> => {
     for (const definition of definitions) {
       report(describeAgentSeed(definition.slug, await seedAgent(db, agents, orgId, definition)));
     }
+    await seedRoutines(app.get(RoutineImportService), orgId, owner.value.personId);
     const defaultAgent = await agents.findBySlug(orgId, DEFAULT_AGENT_SLUG);
     if (defaultAgent === null) {
       report(`memory skipped: no agent with slug ${DEFAULT_AGENT_SLUG}`);

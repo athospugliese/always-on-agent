@@ -1,5 +1,6 @@
 import type { OutboxDraft } from '../outbox/outbox.core';
-import { runBudgetNotices, type BudgetLimits, type PauseReason } from './budget.core';
+import type { RunCut } from '../usage/usage.core';
+import { pauseNotice, runBudgetNotices, type BudgetLimits, type PauseReason } from './budget.core';
 import { loopStopNotice, type LoopStop } from './loop.core';
 
 export type GuardStop =
@@ -66,4 +67,52 @@ export const distinctDrafts = (drafts: ReadonlyArray<OutboxDraft>): ReadonlyArra
     seen.add(key);
     return true;
   });
+};
+
+export const STOP_NOTICE = 'Parei a run como você pediu. Nada do que ela fez foi aplicado.';
+
+export const RESUME_TIMEOUT_NOTICE =
+  'A ação aprovada não terminou dentro do teto de duração e não foi aplicada. Peça de novo se ainda quiser.';
+
+export type AbortedRunPlan = Readonly<{
+  events: 'release' | 'cancel' | 'done';
+  pause: PauseReason | null;
+  outcome: 'paused' | 'stopped' | 'failed';
+  notice: string;
+  cut: RunCut;
+}>;
+
+export const planAbortedRun = (
+  reason: 'duration' | 'stop',
+  spentUsd: number,
+  limits: BudgetLimits,
+  resuming = false,
+): AbortedRunPlan => {
+  switch (reason) {
+    case 'duration':
+      if (resuming) {
+        return {
+          events: 'done',
+          pause: null,
+          outcome: 'failed',
+          notice: RESUME_TIMEOUT_NOTICE,
+          cut: { kind: 'duration', detail: 'retomada de aprovação abortada no meio de uma chamada' },
+        };
+      }
+      return {
+        events: 'release',
+        pause: 'duration',
+        outcome: 'paused',
+        notice: pauseNotice('duration', spentUsd, limits),
+        cut: { kind: 'duration', detail: 'abortada no meio de uma chamada' },
+      };
+    case 'stop':
+      return {
+        events: 'cancel',
+        pause: null,
+        outcome: 'stopped',
+        notice: STOP_NOTICE,
+        cut: { kind: 'stop', detail: 'pedido da pessoa' },
+      };
+  }
 };

@@ -1,6 +1,7 @@
 import { latestWrites, type MemoryWrite } from '../memory/memory.core';
 import { z } from 'zod';
 import type { ApprovalRequest } from '../approval/approval.core';
+import type { PauseReason } from '../guards/budget.core';
 import type { ReplyTarget } from '../inbox/inbox.types';
 import type { TimerOp } from '../scheduler/scheduler.core';
 import type { OutboxDraft } from '../outbox/outbox.core';
@@ -17,30 +18,22 @@ export type RunFailureKind =
 export type StagedEffects = Readonly<{
   drafts: ReadonlyArray<OutboxDraft>;
   memoryWrites: ReadonlyArray<MemoryWrite>;
+  deliveryWrites: ReadonlyArray<MemoryWrite>;
   timerOps: ReadonlyArray<TimerOp>;
 }>;
 
 export type RunOutcome =
   | Readonly<{ kind: 'deferred'; state: string; requests: ReadonlyArray<ApprovalRequest>; effects: StagedEffects }>
-  | Readonly<{
-      kind: 'completed';
-      drafts: ReadonlyArray<OutboxDraft>;
-      memoryWrites: ReadonlyArray<MemoryWrite>;
-      timerOps: ReadonlyArray<TimerOp>;
-    }>
-  | Readonly<{ kind: 'failed'; failure: RunFailureKind; reason: string }>;
+  | (Readonly<{ kind: 'completed' }> & StagedEffects)
+  | Readonly<{ kind: 'failed'; failure: RunFailureKind; reason: string }>
+  | Readonly<{ kind: 'aborted'; reason: 'duration' | 'stop' }>;
 
 export type RunPlan =
   | Readonly<{ kind: 'defer'; state: string; requests: ReadonlyArray<ApprovalRequest>; effects: StagedEffects }>
-  | Readonly<{
-      kind: 'commit';
-      drafts: ReadonlyArray<OutboxDraft>;
-      memoryWrites: ReadonlyArray<MemoryWrite>;
-      timerOps: ReadonlyArray<TimerOp>;
-      note: string | null;
-    }>
+  | (Readonly<{ kind: 'commit'; note: string | null }> & StagedEffects)
   | Readonly<{ kind: 'retry'; reason: string }>
-  | Readonly<{ kind: 'fail'; reason: string }>;
+  | Readonly<{ kind: 'fail'; reason: string }>
+  | Readonly<{ kind: 'abort'; reason: 'duration' | 'stop' }>;
 
 const retryable = (failure: RunFailureKind, attempts: number, maxAttempts: number): boolean => {
   switch (failure) {
@@ -64,14 +57,33 @@ export const planRunOutcome = (outcome: RunOutcome, attempts: number, maxAttempt
         kind: 'defer',
         state: outcome.state,
         requests: outcome.requests,
-        effects: { ...outcome.effects, memoryWrites: latestWrites(outcome.effects.memoryWrites) },
+        effects: {
+          ...outcome.effects,
+          memoryWrites: latestWrites(outcome.effects.memoryWrites),
+          deliveryWrites: latestWrites(outcome.effects.deliveryWrites),
+        },
       };
     case 'completed':
-      return { kind: 'commit', drafts: outcome.drafts, memoryWrites: latestWrites(outcome.memoryWrites),
-        timerOps: outcome.timerOps, note: null };
+      return {
+        kind: 'commit',
+        drafts: outcome.drafts,
+        memoryWrites: latestWrites(outcome.memoryWrites),
+        deliveryWrites: latestWrites(outcome.deliveryWrites),
+        timerOps: outcome.timerOps,
+        note: null,
+      };
+    case 'aborted':
+      return { kind: 'abort', reason: outcome.reason };
     case 'failed':
       if (outcome.failure === 'modelRefusal' || outcome.failure === 'guardrail') {
-        return { kind: 'commit', drafts: [], memoryWrites: [], timerOps: [], note: `${outcome.failure}: ${outcome.reason}` };
+        return {
+          kind: 'commit',
+          drafts: [],
+          memoryWrites: [],
+          deliveryWrites: [],
+          timerOps: [],
+          note: `${outcome.failure}: ${outcome.reason}`,
+        };
       }
       return retryable(outcome.failure, attempts, maxAttempts)
         ? { kind: 'retry', reason: `${outcome.failure}: ${outcome.reason}` }
@@ -100,6 +112,8 @@ const pendingStateSchema = z.object({
   callIds: z.array(z.string()),
   replyTo: z.object({ channel: z.string(), address: z.string() }).nullable(),
   agentVersionId: z.string().min(1),
+  routineId: z.string().nullable().default(null),
+  deliveryWrites: z.array(z.object({ path: z.string(), content: z.string() })).default([]),
 });
 
 export type PendingState = Readonly<{
@@ -107,6 +121,8 @@ export type PendingState = Readonly<{
   callIds: ReadonlyArray<string>;
   replyTo: ReplyTarget | null;
   agentVersionId: string;
+  routineId: string | null;
+  deliveryWrites: ReadonlyArray<MemoryWrite>;
 }>;
 
 export const encodePendingState = (pending: PendingState): string => JSON.stringify(pending);
@@ -129,6 +145,8 @@ export const planDeferral = (
   ttlMs: number,
   describe: (request: ApprovalRequest) => string,
   agentVersionId: string,
+  routineId: string | null = null,
+  deliveryWrites: ReadonlyArray<MemoryWrite> = [],
 ): DeferralPlan => {
   const approvals = requests.map((request, index) => ({
     id: ids[index] ?? `${request.callId}-approval`,
@@ -152,6 +170,8 @@ export const planDeferral = (
       callIds: requests.map((request) => request.callId),
       replyTo,
       agentVersionId,
+      routineId,
+      deliveryWrites,
     }),
   };
 };
@@ -164,11 +184,11 @@ export const planAbort = (attempts: number, maxAttempts: number): AbortPlan =>
 export type SessionState =
   | Readonly<{ status: 'active'; pendingState: null; pauseReason: null }>
   | Readonly<{ status: 'awaiting_approval'; pendingState: string; pauseReason: null }>
-  | Readonly<{ status: 'paused'; pendingState: null; pauseReason: 'response' | 'monthly' }>;
+  | Readonly<{ status: 'paused'; pendingState: null; pauseReason: PauseReason }>;
 
 export const planSessionState = (run: Readonly<{
   deferredState: string | null;
-  pause: 'response' | 'monthly' | null;
+  pause: PauseReason | null;
   resuming: boolean;
   clearsPause: boolean;
 }>): SessionState | null => {

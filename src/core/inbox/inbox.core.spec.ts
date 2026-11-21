@@ -12,6 +12,7 @@ const event = (id: string, at: string, payload: unknown, kind = 'message.receive
   schemaVersion: 2,
   payload,
   attempts: 1,
+  controlIntent: null,
   createdAt: new Date(at),
 });
 

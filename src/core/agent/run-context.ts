@@ -8,7 +8,9 @@ import {
   type MemoryWrite,
 } from '../memory/memory.core';
 import type { OutboxDraft } from '../outbox/outbox.core';
+import { checkWriteAccess, readableScopes, type MemoryAccess, type MemoryAccessError } from '../routines/routine.core';
 import { applyTimerOps, type Timer, type TimerOp } from '../scheduler/scheduler.core';
+import type { Result } from '../shared/result';
 
 export interface MemoryStore {
   load(scope: MemoryScope, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, string>>;
@@ -25,6 +27,7 @@ export type RunScope = Readonly<{
   now: Date;
   timezone: string;
   replyTo: ReplyTarget | null;
+  memoryAccess: MemoryAccess;
 }>;
 
 export type RunStores = Readonly<{ memory: MemoryStore; timers: TimerStore; newId: () => string }>;
@@ -32,6 +35,7 @@ export type RunStores = Readonly<{ memory: MemoryStore; timers: TimerStore; newI
 export class AgentRunContext {
   private readonly drafts: OutboxDraft[] = [];
   private readonly memoryWrites: MemoryWrite[] = [];
+  private readonly deliveryWrites: MemoryWrite[] = [];
   private readonly timerOps: TimerOp[] = [];
 
   constructor(
@@ -79,9 +83,17 @@ export class AgentRunContext {
     return [...this.memoryWrites];
   }
 
+  stageMemoryAfterDelivery(write: MemoryWrite): void {
+    this.deliveryWrites.push(write);
+  }
+
+  stagedAfterDelivery(): ReadonlyArray<MemoryWrite> {
+    return [...this.deliveryWrites];
+  }
+
   async readMemory(path: string): Promise<string | null> {
     const persisted = new Map<string, string>();
-    for (const scope of readScopesFor(this.scope.event)) {
+    for (const scope of this.readableScopes()) {
       for (const [key, value] of await this.stores.memory.load(scope, [path])) {
         persisted.set(key, value);
       }
@@ -91,7 +103,7 @@ export class AgentRunContext {
 
   async listMemory(): Promise<ReadonlyArray<string>> {
     const persisted: string[] = [];
-    for (const scope of readScopesFor(this.scope.event)) {
+    for (const scope of this.readableScopes()) {
       persisted.push(...(await this.stores.memory.listPaths(scope)));
     }
     return [...new Set([...persisted, ...this.memoryWrites.map((write) => write.path)])].sort();
@@ -99,6 +111,14 @@ export class AgentRunContext {
 
   writeScope(): MemoryScope {
     return writeScopeFor(this.scope.event);
+  }
+
+  checkWrite(): Result<MemoryScope, MemoryAccessError> {
+    return checkWriteAccess(this.writeScope(), this.scope.memoryAccess);
+  }
+
+  private readableScopes(): ReadonlyArray<MemoryScope> {
+    return readableScopes(readScopesFor(this.scope.event), this.scope.memoryAccess);
   }
 
   stageTimer(op: TimerOp): void {

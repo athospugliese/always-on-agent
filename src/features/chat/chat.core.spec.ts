@@ -12,6 +12,7 @@ const event = (payload: unknown, schemaVersion = 2): InboxEvent => ({
   schemaVersion,
   payload,
   attempts: 1,
+  controlIntent: null,
   createdAt: new Date('2026-11-15T10:00:00Z'),
 });
 

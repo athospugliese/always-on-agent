@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { outbox } from '../db/schema';
 import type { EventScope } from '../inbox/inbox.types';
@@ -16,6 +16,11 @@ export type OutboxMessage = Readonly<{
   approvalId: string | null;
   identity: DeliveryIdentity | null;
   attempts: number;
+  runId: string;
+  orgId: string;
+  agentId: string;
+  conversationId: string;
+  notifyOnFailure: boolean;
 }>;
 
 type ClaimedRow = Readonly<{
@@ -25,6 +30,11 @@ type ClaimedRow = Readonly<{
   body: unknown;
   attempts: number;
   created_at: string;
+  run_id: string;
+  org_id: string;
+  agent_id: string;
+  conversation_id: string;
+  notify_on_failure: boolean;
 }>;
 
 const toMessage = (row: ClaimedRow): OutboxMessage => {
@@ -43,6 +53,11 @@ const toMessage = (row: ClaimedRow): OutboxMessage => {
     approvalId: body.approvalId ?? null,
     identity: body.identity ?? null,
     attempts: row.attempts,
+    runId: row.run_id,
+    orgId: row.org_id,
+    agentId: row.agent_id,
+    conversationId: row.conversation_id,
+    notifyOnFailure: row.notify_on_failure,
   };
 };
 
@@ -56,6 +71,8 @@ export class OutboxRepository {
     runId: string,
     drafts: ReadonlyArray<OutboxDraft>,
     identity: DeliveryIdentity,
+    notifyOnFailure = true,
+    carriesEffects = true,
   ): Promise<void> {
     if (drafts.length === 0) {
       return;
@@ -70,6 +87,8 @@ export class OutboxRepository {
         channel: draft.channel,
         kind: draft.kind,
         body: { ...draft.body, identity },
+        notifyOnFailure,
+        carriesEffects,
       })),
     );
   }
@@ -94,23 +113,35 @@ export class OutboxRepository {
         limit ${limit}
         for update skip locked
       )
-      returning id, channel, kind, body, attempts, created_at`);
+      returning id, channel, kind, body, attempts, created_at, run_id, org_id, agent_id, conversation_id, notify_on_failure`);
     return [...result.rows]
       .sort((left, right) => new Date(left.created_at).getTime() - new Date(right.created_at).getTime())
       .map(toMessage);
   }
 
-  async markSent(id: string, claimedAttempts: number): Promise<void> {
-    await this.db
+  async markSent(executor: Executor, id: string, claimedAttempts: number): Promise<boolean> {
+    const updated = await executor
       .update(outbox)
       .set({ status: 'sent', sentAt: sql`now()`, lockedUntil: null })
-      .where(and(eq(outbox.id, id), eq(outbox.attempts, claimedAttempts)));
+      .where(and(eq(outbox.id, id), eq(outbox.attempts, claimedAttempts)))
+      .returning({ id: outbox.id });
+    return updated.length > 0;
   }
 
-  async markFailed(id: string, claimedAttempts: number): Promise<void> {
-    await this.db
+  async markFailed(executor: Executor, id: string, claimedAttempts: number): Promise<boolean> {
+    const updated = await executor
       .update(outbox)
       .set({ status: 'failed', lockedUntil: null })
-      .where(and(eq(outbox.id, id), eq(outbox.attempts, claimedAttempts)));
+      .where(and(eq(outbox.id, id), eq(outbox.attempts, claimedAttempts)))
+      .returning({ id: outbox.id });
+    return updated.length > 0;
+  }
+
+  async unsentCount(executor: Executor, runId: string): Promise<number> {
+    const rows = await executor
+      .select({ id: outbox.id })
+      .from(outbox)
+      .where(and(eq(outbox.runId, runId), eq(outbox.carriesEffects, true), ne(outbox.status, 'sent')));
+    return rows.length;
   }
 }

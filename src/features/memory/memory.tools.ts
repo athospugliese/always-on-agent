@@ -8,6 +8,8 @@ import {
   validateReadPath,
 } from '../../core/memory/memory.core';
 import { toolFailure } from '../../core/guards/tool-failure.core';
+import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../core/memory/profile.core';
+import { describeMemoryAccessError } from '../../core/routines/routine.core';
 
 const contextOf = runtimeOf;
 
@@ -47,17 +49,36 @@ export const memoryListTool = tool({
 export const memoryWriteTool = tool({
   name: 'memory_write',
   description:
-    'Grava (substitui) um arquivo da memória: instructions.md ou notes/<nome>.md. Vale ao fim da run. Alterar instructions.md pede aprovação do usuário.',
-  parameters: z.object({ path: z.string(), content: z.string() }),
+    'Grava (substitui) um arquivo da memória: instructions.md, profile.md (frontmatter com o fuso da pessoa, ex.: "timezone: America/Sao_Paulo") ou notes/<nome>.md. Vale ao fim da run. Alterar instructions.md pede aprovação do usuário.',
+  parameters: z.object({
+    path: z.string(),
+    content: z.string(),
+    after_delivery: z
+      .boolean()
+      .nullable()
+      .default(null)
+      .describe('true = a escrita só vale se as mensagens desta run forem entregues (ex.: marcador do que foi reportado).'),
+  }),
   needsApproval: (_runContext, { path }) => Promise.resolve(path === INSTRUCTIONS_PATH),
-  execute: ({ path, content }, runContext): string => {
+  execute: ({ path, content, after_delivery: afterDelivery }, runContext): string => {
     const context = contextOf(runContext);
     if (context === undefined) {
       return NO_CONTEXT;
     }
+    const access = context.checkWrite();
+    if (!access.ok) {
+      return toolFailure(describeMemoryAccessError(access.error));
+    }
+    if (!profileFitsScope(path, access.value.kind)) {
+      return toolFailure(PROFILE_OUTSIDE_PERSON);
+    }
     const planned = planMemoryWrite(path, content);
     if (!planned.ok) {
       return toolFailure(describeMemoryError(planned.error));
+    }
+    if (afterDelivery === true) {
+      context.stageMemoryAfterDelivery(planned.value);
+      return `${path} gravado quando as mensagens desta run forem entregues.`;
     }
     context.stageMemory(planned.value);
     return `${path} gravado.`;

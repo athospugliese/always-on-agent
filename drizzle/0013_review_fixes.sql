@@ -1,0 +1,7 @@
+DROP INDEX "stop_requests_open_idx";--> statement-breakpoint
+ALTER TABLE "stop_requests" ALTER COLUMN "conversation_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "outbox" ADD COLUMN "carries_effects" boolean DEFAULT true NOT NULL;--> statement-breakpoint
+CREATE INDEX "events_unclassified_idx" ON "events" USING btree ("agent_id","conversation_id","created_at") WHERE "events"."classified_at" is null and "events"."status" = 'pending';--> statement-breakpoint
+CREATE INDEX "stop_requests_open_idx" ON "stop_requests" USING btree ("agent_id") WHERE "stop_requests"."consumed_at" is null;--> statement-breakpoint
+ALTER TABLE "pending_memory_writes" ADD CONSTRAINT "pending_memory_writes_scope_shape_check" CHECK (("pending_memory_writes"."scope" = 'org' and "pending_memory_writes"."agent_id" is null and "pending_memory_writes"."person_id" is null) or ("pending_memory_writes"."scope" = 'agent' and "pending_memory_writes"."agent_id" is not null and "pending_memory_writes"."person_id" is null) or ("pending_memory_writes"."scope" = 'person' and "pending_memory_writes"."agent_id" is not null and "pending_memory_writes"."person_id" is not null));--> statement-breakpoint
+ALTER TABLE "stop_requests" ADD CONSTRAINT "stop_requests_target_check" CHECK ("stop_requests"."conversation_id" is not null or "stop_requests"."agent_id" is not null);

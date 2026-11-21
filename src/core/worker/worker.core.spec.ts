@@ -9,10 +9,11 @@ describe('planRunOutcome', () => {
       { path: 'notes/a.md', content: '1' },
       { path: 'notes/a.md', content: '2' },
     ];
-    expect(planRunOutcome({ kind: 'completed', drafts: [draft], memoryWrites: writes, timerOps: [] }, 1, 3)).toEqual({
+    expect(planRunOutcome({ kind: 'completed', drafts: [draft], memoryWrites: writes, deliveryWrites: writes, timerOps: [] }, 1, 3)).toEqual({
       kind: 'commit',
       drafts: [draft],
       memoryWrites: [{ path: 'notes/a.md', content: '2' }],
+      deliveryWrites: [{ path: 'notes/a.md', content: '2' }],
       timerOps: [],
       note: null,
     });
@@ -35,6 +36,7 @@ describe('planRunOutcome', () => {
       kind: 'commit',
       drafts: [],
       memoryWrites: [],
+      deliveryWrites: [],
       timerOps: [],
       note: 'modelRefusal: no',
     });
@@ -82,7 +84,14 @@ describe('deferral', () => {
       callIds: ['c1'],
       replyTo: { channel: 'discord', address: 'chan' },
       agentVersionId: 'version-1',
+      routineId: null,
+      deliveryWrites: [],
     });
+  });
+
+  it('reads pending state written before routines existed', () => {
+    const legacy = JSON.stringify({ state: 'S', callIds: [], replyTo: null, agentVersionId: 'v1' });
+    expect(decodePendingState(legacy)?.routineId).toBeNull();
   });
 
   it('rejects malformed pending state', () => {

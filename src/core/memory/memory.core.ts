@@ -1,5 +1,6 @@
 import type { EventScope } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
+import { describeProfileError, parseProfile, PROFILE_PATH } from './profile.core';
 
 export const INSTRUCTIONS_PATH = 'instructions.md';
 export const NOTES_INDEX_PATH = 'notes/index.md';
@@ -47,7 +48,8 @@ export type MemoryError =
   | Readonly<{ kind: 'invalidPath'; path: string }>
   | Readonly<{ kind: 'readOnlyPath'; path: string }>
   | Readonly<{ kind: 'tooLarge'; length: number; maxLength: number }>
-  | Readonly<{ kind: 'secretDetected' }>;
+  | Readonly<{ kind: 'secretDetected' }>
+  | Readonly<{ kind: 'invalidProfile'; reason: string }>;
 
 export const validateReadPath = (path: string): Result<string, MemoryError> =>
   READABLE_PATH.test(path) && !path.includes('..') ? ok(path) : err({ kind: 'invalidPath', path });
@@ -57,8 +59,14 @@ export const planMemoryWrite = (path: string, content: string): Result<MemoryWri
   if (!readable.ok) {
     return readable;
   }
-  if (path !== INSTRUCTIONS_PATH && !WRITABLE_NOTE.test(path)) {
+  if (path !== INSTRUCTIONS_PATH && path !== PROFILE_PATH && !WRITABLE_NOTE.test(path)) {
     return err({ kind: 'readOnlyPath', path });
+  }
+  if (path === PROFILE_PATH) {
+    const profile = parseProfile(content);
+    if (!profile.ok) {
+      return err({ kind: 'invalidProfile', reason: describeProfileError(profile.error) });
+    }
   }
   if (content.length > MAX_MEMORY_CONTENT) {
     return err({ kind: 'tooLarge', length: content.length, maxLength: MAX_MEMORY_CONTENT });
@@ -74,11 +82,13 @@ export const describeMemoryError = (error: MemoryError): string => {
     case 'invalidPath':
       return `Path inválido: ${error.path}. Use minúsculas, sem "..", terminando em .md.`;
     case 'readOnlyPath':
-      return `Sem permissão de escrita em ${error.path}. Só instructions.md e notes/<nome>.md podem ser gravados.`;
+      return `Sem permissão de escrita em ${error.path}. Só instructions.md, profile.md e notes/<nome>.md podem ser gravados.`;
     case 'tooLarge':
       return `Conteúdo com ${String(error.length)} caracteres; o limite é ${String(error.maxLength)}. Resuma.`;
     case 'secretDetected':
       return 'O conteúdo parece ter um segredo (chave, token ou webhook). Não grave segredos na memória.';
+    case 'invalidProfile':
+      return error.reason;
   }
 };
 

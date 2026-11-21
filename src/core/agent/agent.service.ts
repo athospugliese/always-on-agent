@@ -4,7 +4,9 @@ import type { ModelAlias, ResolvedAgent } from '../agents/agents.core';
 import { parseToolArguments, type ApprovalRequest, type ApprovalVerdict } from '../approval/approval.core';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
-import { ToolRegistry } from '../registry/tool.registry';
+import { ToolRegistry, withoutWrites } from '../registry/tool.registry';
+import type { RoutineScope } from '../routines/routine.core';
+import { withRoutineScope } from './routine-scope';
 import type { PostgresSession } from '../session/postgres-session';
 import type { RunGuard } from '../guards/run-guard';
 import type { RunMeter } from '../usage/run-meter';
@@ -12,11 +14,20 @@ import type { RunOutcome } from '../worker/worker.core';
 import { buildInstructions } from './agent.core';
 import { classifyRunError, errorReason } from './agent-errors';
 import { MeteredModel } from './metered-model';
+import { abortReasonOf } from './run-abort';
 import { toRunContext, type AgentRunContext, type SerializableRunContext } from './run-context';
 
 export const AGENT_MODEL = Symbol('AGENT_MODEL');
 
 export type AgentModelResolver = (alias: ModelAlias) => Model | Promise<Model>;
+
+export type RunOptions = Readonly<{
+  meter: RunMeter;
+  guard: RunGuard;
+  signal: AbortSignal;
+  readOnly: boolean;
+  routineScope: RoutineScope | null;
+}>;
 
 export const REJECTION_MESSAGE = 'O usuário rejeitou esta ação (ou o pedido expirou). Não tente de novo sem um novo pedido dele.';
 
@@ -44,20 +55,20 @@ export class AgentService {
     input: string,
     session: PostgresSession,
     context: AgentRunContext,
-    meter: RunMeter,
-    guard: RunGuard,
+    options: RunOptions,
   ): Promise<RunOutcome> {
+    const { signal } = options;
     try {
-      const agent = await this.buildAgent(resolved, meter, guard);
+      const agent = await this.buildAgent(resolved, options);
       session.excludeFromHistory(preamble);
       const items: AgentInputItem[] = [
         { role: 'user', content: preamble },
         { role: 'user', content: input },
       ];
-      const result = await run(agent, items, { context: toRunContext(context), session, maxTurns: this.config.agentMaxTurns });
+      const result = await run(agent, items, { context: toRunContext(context), session, maxTurns: this.sdkMaxTurns(), signal });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
-      return { kind: 'failed', failure: classifyRunError(error), reason: errorReason(error) };
+      return this.failureOf(error, signal);
     }
   }
 
@@ -67,11 +78,11 @@ export class AgentService {
     verdicts: ReadonlyMap<string, ApprovalVerdict>,
     session: PostgresSession,
     context: AgentRunContext,
-    meter: RunMeter,
-    guard: RunGuard,
+    options: RunOptions,
   ): Promise<RunOutcome> {
+    const { signal } = options;
     try {
-      const agent = await this.buildAgent(resolved, meter, guard);
+      const agent = await this.buildAgent(resolved, options);
       const state = await RunState.fromStringWithContext(agent, savedState, new RunContext(toRunContext(context)), {
         contextStrategy: 'replace',
       });
@@ -83,24 +94,34 @@ export class AgentService {
           state.reject(item, { message: REJECTION_MESSAGE });
         }
       }
-      const result = await run(agent, state, { session, maxTurns: this.config.agentMaxTurns });
+      const result = await run(agent, state, { session, maxTurns: this.sdkMaxTurns(), signal });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
-      return { kind: 'failed', failure: classifyRunError(error), reason: errorReason(error) };
+      return this.failureOf(error, signal);
     }
   }
 
-  private async buildAgent(
-    resolved: ResolvedAgent,
-    meter: RunMeter,
-    guard: RunGuard,
-  ): Promise<Agent<SerializableRunContext>> {
-    const contributions = this.tools.select(resolved.version.toolNames);
+  private sdkMaxTurns(): number {
+    return this.config.agentMaxTurns + 1;
+  }
+
+  private failureOf(error: unknown, signal: AbortSignal): RunOutcome {
+    const aborted = abortReasonOf(signal);
+    if (aborted !== null) {
+      return { kind: 'aborted', reason: aborted };
+    }
+    return { kind: 'failed', failure: classifyRunError(error), reason: errorReason(error) };
+  }
+
+  private async buildAgent(resolved: ResolvedAgent, options: RunOptions): Promise<Agent<SerializableRunContext>> {
+    const selected = this.tools.select(resolved.version.toolNames);
+    const writable = options.readOnly ? withoutWrites(selected) : selected;
+    const contributions = options.routineScope === null ? writable : withRoutineScope(writable, options.routineScope);
     const model = await this.resolveModel(resolved.version.model);
     return new Agent<SerializableRunContext>({
       name: resolved.identity.slug,
       instructions: buildInstructions(resolved.version.instructions, contributions),
-      model: new MeteredModel(model, meter, guard),
+      model: new MeteredModel(model, options.meter, options.guard),
       tools: contributions.flatMap((contribution) => [...contribution.tools]),
     });
   }
@@ -109,6 +130,7 @@ export class AgentService {
     const effects = {
       drafts: context.queuedDrafts(),
       memoryWrites: context.stagedMemory(),
+      deliveryWrites: context.stagedAfterDelivery(),
       timerOps: context.stagedTimers(),
     };
     const requests = (result.interruptions ?? [])

@@ -13,6 +13,10 @@ export const SWEEP_JOB = 'sweep';
 export const DISPATCH_JOB = 'dispatch';
 export const TIMERS_QUEUE = 'timers';
 export const TICK_JOB = 'tick';
+export const CONTROL_QUEUE = 'control';
+export const CLASSIFY_JOB = 'classify';
+
+export type ControlJobData = Readonly<{ eventId: string }>;
 
 export type RunJobData = InboxKey;
 
@@ -28,6 +32,7 @@ export class TriggerService {
     @InjectQueue(RUNS_QUEUE) private readonly runs: Queue,
     @InjectQueue(OUTBOX_QUEUE) private readonly outbox: Queue,
     @InjectQueue(TIMERS_QUEUE) private readonly timers: Queue,
+    @InjectQueue(CONTROL_QUEUE) private readonly control: Queue,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -58,6 +63,11 @@ export class TriggerService {
     } catch (error: unknown) {
       this.logger.warn(`priority not raised job=${jobId}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  async triggerControl(eventId: string): Promise<void> {
+    const data: ControlJobData = { eventId };
+    await this.control.add(CLASSIFY_JOB, data, { jobId: `${CLASSIFY_JOB}-${eventId}`, ...ephemeral });
   }
 
   async triggerDispatch(): Promise<void> {

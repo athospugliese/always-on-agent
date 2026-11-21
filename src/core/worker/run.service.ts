@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AgentService } from '../agent/agent.service';
+import { AgentService, type RunOptions } from '../agent/agent.service';
 import { AgentRunContext } from '../agent/run-context';
 import { AgentRepository } from '../agents/agent.repository';
 import {
@@ -26,6 +26,8 @@ import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
 import { MemoryRepository } from '../memory/memory.repository';
+import { notifiesOnFailure } from '../outbox/delivery-failure.core';
+import type { OutboxDraft } from '../outbox/outbox.core';
 import { OutboxRepository } from '../outbox/outbox.repository';
 import { EventRouter } from '../registry/event.router';
 import { TimerRepository } from '../scheduler/timer.repository';
@@ -36,17 +38,44 @@ import { err } from '../shared/result';
 import { TriggerService } from '../trigger/trigger.service';
 import {
   budgetNoticeDrafts,
-  hasContinueCommand,
   releaseFailedNotice,
   startOfUtcMonth,
   type PauseReason,
 } from '../guards/budget.core';
 import { distinctDrafts, planGuardOutcome } from '../guards/guard-outcome.core';
 import { RunGuard } from '../guards/run-guard';
+import {
+  hardAbortAfterMs,
+  ROUTINE_BUDGET_SAMPLE,
+  routineSpendCap,
+  type RunLimits,
+} from '../guards/limits.core';
+import {
+  FULL_MEMORY_ACCESS,
+  missingRequiredFiles,
+  readableScopes,
+  requiredFileKey,
+  requiredMemoryNotice,
+  routineBudgetLimits,
+  routineScopeOf,
+  type MemoryAccess,
+  type RequiredFile,
+  type Routine,
+} from '../routines/routine.core';
+import { RoutineRepository } from '../routines/routine.repository';
+import { ControlRepository } from '../control/control.repository';
+import { isPaused, isReadOnly } from '../control/controls.core';
+import { StopRequestRepository } from '../control/stop-request.repository';
+import { PersonTimezoneService } from '../memory/person-timezone.service';
+import { deliveryWritesTarget } from '../memory/pending-writes.core';
+import { PendingWritesRepository } from '../memory/pending-writes.repository';
 import { priceOf } from '../usage/model-pricing.core';
 import { RunMeter } from '../usage/run-meter';
 import { RunUsageRepository } from '../usage/run-usage.repository';
-import { usageReceipt, type RunUsageOutcome } from '../usage/usage.core';
+import { initiatorOf, isRoutineEvent, oneRoutineOccurrence, routineOccurrenceOf } from '../usage/run-record.core';
+import { finishedOutcome, usageReceipt, type RunCut, type RunUsageOutcome } from '../usage/usage.core';
+import { RunAbort, type RunAbortReason } from '../agent/run-abort';
+import { planAbortedRun } from '../guards/guard-outcome.core';
 import { RunLockService } from './run-lock.service';
 import {
   decodePendingState,
@@ -61,6 +90,8 @@ import {
 } from './worker.core';
 
 const RETRY_DELAY_MS = 5_000;
+const STOP_POLL_MS = 1_000;
+const READ_ONLY_REASON = 'O modo só leitura está ligado; peça de novo depois do "modo escrita".';
 
 export type RunResult = 'idle' | 'committed' | 'retry' | 'failed';
 
@@ -80,6 +111,9 @@ type RunFrame = Readonly<{
   clearsPause: boolean;
   meter: RunMeter;
   guard: RunGuard;
+  routine: Routine | null;
+  abort: AbortController;
+  readOnly: boolean;
   startedAt: Date;
 }>;
 
@@ -115,12 +149,21 @@ export class RunService {
     private readonly locks: RunLockService,
     private readonly trigger: TriggerService,
     private readonly usage: RunUsageRepository,
+    private readonly routines: RoutineRepository,
+    private readonly timezones: PersonTimezoneService,
+    private readonly pendingWrites: PendingWritesRepository,
+    private readonly controls: ControlRepository,
+    private readonly stops: StopRequestRepository,
   ) {}
 
   async processInbox(key: InboxKey): Promise<void> {
     const resolved = await this.agents.resolve(key.agentId);
     if (!resolved.ok) {
       this.logger.error(`run skipped agent=${key.agentId}: ${describeAgentLookupError(resolved.error)}`);
+      return;
+    }
+    if (isPaused(await this.controls.controlsFor(resolved.value.identity.orgId, key.agentId))) {
+      this.logger.log(`run held agent=${resolved.value.identity.slug} conversation=${key.conversationId}: paused`);
       return;
     }
     const locked = await this.locks.withRunLock(key, () => this.drainInbox(key, resolved.value));
@@ -172,7 +215,7 @@ export class RunService {
       }
     }
     const pending = await this.inbox.pendingOf(key);
-    if (!hasContinueCommand(pending, [active.identity.slug, active.identity.displayName])) {
+    if (!pending.some((event) => event.controlIntent === 'continue')) {
       return 'idle';
     }
     this.logger.log(`run released by continue agent=${active.identity.slug} conversation=${base.conversationId}`);
@@ -192,7 +235,8 @@ export class RunService {
       return 'idle';
     }
     const staleDecisions = all.filter((event) => event.kind === APPROVAL_DECIDED);
-    const claimed = all.filter((event) => event.kind !== APPROVAL_DECIDED);
+    const { batch: claimed, deferred } = oneRoutineOccurrence(all.filter((event) => event.kind !== APPROVAL_DECIDED));
+    await this.inbox.unclaim(this.db, deferred.map((event) => event.id));
     if (staleDecisions.length > 0) {
       await this.inbox.markDone(this.db, staleDecisions.map((event) => event.id));
       this.logger.warn(
@@ -206,37 +250,90 @@ export class RunService {
     this.logger.log(
       `run start run=${runId} agent=${active.identity.slug} conversation=${base.conversationId} events=${String(claimed.length)}`,
     );
-    const input = buildRunInput(claimed, this.describe, this.config.defaultTimezone, new Date());
+    const personId = personOfBatch(claimed);
+    const timezone = await this.timezones.timezoneFor(base.orgId, base.agentId, personId);
+    const input = buildRunInput(claimed, this.describe, timezone, new Date());
     if (!input.ok) {
       await this.inbox.markFailed(eventIds);
       this.logger.error(`run failed run=${runId} reason=${describeInputError(input.error)}`);
       return 'failed';
     }
     const now = new Date();
-    const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
+    const scope: EventScope = { ...base, personId };
     const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(now));
+    const occurrence = routineOccurrenceOf(claimed);
+    const routine = occurrence === null ? null : await this.routines.findById(occurrence.routineId);
     const frame = this.frame(scope, active, runId, sessionId, claimed, input.value.replyTo, now, {
       resuming: false,
       ...release,
       monthSpentBeforeUsd: monthSpent,
+      routine,
+      routineCapUsd: await this.routineCap(routine),
+      timezone,
+      readOnly: isReadOnly(await this.controls.controlsFor(scope.orgId, scope.agentId)),
     });
+    if (routine !== null) {
+      const missing = missingRequiredFiles(routine.requiredFiles, await this.loadRequired(scope, routine));
+      if (missing.length > 0) {
+        await this.stopForRequiredMemory(frame, routine, missing);
+        return 'committed';
+      }
+    }
     return this.executeGuarded(frame, async () => {
-      const preamble = buildMemoryPreamble(await this.loadMemory(scope));
+      const preamble = buildMemoryPreamble(await this.loadMemory(scope, frame.context.scope.memoryAccess));
       return this.agent.execute(
         active,
         preamble,
         input.value.text,
         frame.session,
         frame.context,
-        frame.meter,
-        frame.guard,
+        this.runOptions(frame),
       );
     });
   }
 
-  private async loadMemory(scope: EventScope): Promise<ReadonlyArray<ScopedMemory>> {
+  private async loadRequired(scope: EventScope, routine: Routine): Promise<ReadonlyMap<string, string | null>> {
+    const loaded = new Map<string, string | null>();
+    for (const file of routine.requiredFiles) {
+      const memoryScope = readScopesFor(scope).find((candidate) => candidate.kind === file.scope);
+      const files = memoryScope === undefined ? new Map<string, string>() : await this.memory.load(memoryScope, [file.path]);
+      loaded.set(requiredFileKey(file), files.get(file.path) ?? null);
+    }
+    return loaded;
+  }
+
+  private async stopForRequiredMemory(
+    frame: RunFrame,
+    routine: Routine,
+    missing: ReadonlyArray<RequiredFile>,
+  ): Promise<void> {
+    const target = routine.alertTo ?? this.config.defaultReplyTo;
+    const notices = budgetNoticeDrafts([requiredMemoryNotice(routine.slug, missing)], target);
+    await this.db.transaction(async (tx) => {
+      await this.inbox.markDone(tx, frame.claimed.filter(isRoutineEvent).map((event) => event.id));
+      await this.inbox.unclaim(tx, frame.claimed.filter((event) => !isRoutineEvent(event)).map((event) => event.id));
+      await this.outbox.insertDrafts(
+        tx,
+        frame.scope,
+        frame.runId,
+        notices,
+        { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
+        false,
+        false,
+      );
+      await this.recordUsage(frame, 'failed', tx, [
+        { kind: 'requiredMemory', detail: missing.map(requiredFileKey).join(', ') },
+      ]);
+    });
+    if (notices.length > 0) {
+      await this.trigger.triggerDispatch();
+    }
+    this.logger.warn(`run skipped run=${frame.runId} routine=${routine.slug} missing=${missing.map(requiredFileKey).join(',')}`);
+  }
+
+  private async loadMemory(scope: EventScope, access: MemoryAccess): Promise<ReadonlyArray<ScopedMemory>> {
     const scoped: ScopedMemory[] = [];
-    for (const memoryScope of readScopesFor(scope)) {
+    for (const memoryScope of readableScopes(readScopesFor(scope), access)) {
       scoped.push({ kind: memoryScope.kind, files: await this.memory.load(memoryScope, STARTUP_PATHS) });
     }
     return scoped;
@@ -279,19 +376,30 @@ export class RunService {
         describeAgentLookupError(resumeAgent.error),
       );
     }
+    if (isReadOnly(await this.controls.controlsFor(base.orgId, base.agentId))) {
+      return this.abandonPending(base, active.identity, pending, sessionId, claimed, replyTo, READ_ONLY_REASON);
+    }
     this.logger.log(
       `run resume run=${runId} agent=${active.identity.slug} version=${String(resumeAgent.value.version.version)} decisions=${String(plan.verdicts.size)}`,
     );
     const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
     const resumedAt = new Date();
+    const resumedRoutine = pending.routineId === null ? null : await this.routines.findById(pending.routineId);
     const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(resumedAt));
     const frame = this.frame(scope, resumeAgent.value, runId, sessionId, claimed, replyTo, resumedAt, {
       resuming: true,
       ...SAME_PAUSE,
       monthSpentBeforeUsd: monthSpent,
+      routine: resumedRoutine,
+      routineCapUsd: await this.routineCap(resumedRoutine),
+      readOnly: isReadOnly(await this.controls.controlsFor(scope.orgId, scope.agentId)),
+      timezone: await this.timezones.timezoneFor(scope.orgId, scope.agentId, scope.personId),
     });
+    for (const write of pending.deliveryWrites) {
+      frame.context.stageMemoryAfterDelivery(write);
+    }
     return this.executeGuarded(frame, () =>
-      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter, frame.guard),
+      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, this.runOptions(frame)),
     );
   }
 
@@ -322,6 +430,8 @@ export class RunService {
             },
           ],
           { name: identity.displayName, avatarUrl: identity.avatarUrl },
+          true,
+          false,
         );
       }
       await this.inbox.markDone(tx, claimed.map((event) => event.id));
@@ -366,7 +476,15 @@ export class RunService {
     claimed: ReadonlyArray<InboxEvent>,
     replyTo: ReplyTarget | null,
     now: Date,
-    mode: PauseRelease & Readonly<{ resuming: boolean; monthSpentBeforeUsd: number }>,
+    mode: PauseRelease &
+      Readonly<{
+        resuming: boolean;
+        monthSpentBeforeUsd: number;
+        routine: Routine | null;
+        routineCapUsd: number | null;
+        timezone: string;
+        readOnly: boolean;
+      }>,
   ): RunFrame {
     const meter = this.meterFor(agent);
     return {
@@ -378,7 +496,18 @@ export class RunService {
       resuming: mode.resuming,
       clearsPause: mode.clearsPause,
       meter,
-      guard: new RunGuard(meter, this.config.budget, mode.monthSpentBeforeUsd, mode.monthlyWaived),
+      guard: new RunGuard({
+        meter,
+        budget: routineBudgetLimits(this.config.budget, mode.routineCapUsd),
+        monthSpentBeforeUsd: mode.monthSpentBeforeUsd,
+        monthlyWaived: mode.monthlyWaived,
+        runLimits: this.runLimitsFor(mode.routine),
+        startedAtMs: now.getTime(),
+        clock: Date.now,
+      }),
+      routine: mode.routine,
+      abort: new AbortController(),
+      readOnly: mode.readOnly,
       startedAt: now,
       session: new PostgresSession(sessionId, this.sessions),
       context: new AgentRunContext(
@@ -386,8 +515,9 @@ export class RunService {
           event: scope,
           runId,
           now,
-          timezone: this.config.defaultTimezone,
+          timezone: mode.timezone,
           replyTo: replyTo ?? this.config.defaultReplyTo,
+          memoryAccess: mode.routine?.memoryAccess ?? FULL_MEMORY_ACCESS,
         },
         { memory: this.memory, timers: this.timers, newId: randomUUID },
       ),
@@ -396,8 +526,17 @@ export class RunService {
 
   private async executeGuarded(frame: RunFrame, execute: () => Promise<RunOutcome>): Promise<RunResult> {
     const eventIds = frame.claimed.map((event) => event.id);
+    const hardAbort = setTimeout(() => {
+      frame.abort.abort(new RunAbort('duration'));
+    }, hardAbortAfterMs(this.runLimitsFor(frame.routine)));
+    const stopWatch = this.watchStops(frame);
     try {
-      return await this.apply(frame, await execute());
+      const outcome = await execute();
+      clearInterval(stopWatch);
+      const stoppedLate =
+        !frame.abort.signal.aborted &&
+        (await this.stops.consumeFor(frame.scope.conversationId, frame.scope.agentId, frame.startedAt));
+      return await this.apply(frame, stoppedLate ? { kind: 'aborted', reason: 'stop' } : outcome);
     } catch (error: unknown) {
       const abort = planAbort(
         maxAttemptsOf(frame.claimed.map((event) => event.attempts)),
@@ -415,7 +554,75 @@ export class RunService {
       await this.inbox.release(eventIds);
       await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
       return 'retry';
+    } finally {
+      clearTimeout(hardAbort);
+      clearInterval(stopWatch);
     }
+  }
+
+  private watchStops(frame: RunFrame): ReturnType<typeof setInterval> {
+    let checking = false;
+    return setInterval(() => {
+      if (checking || frame.abort.signal.aborted) {
+        return;
+      }
+      checking = true;
+      void this.stops
+        .consumeFor(frame.scope.conversationId, frame.scope.agentId, frame.startedAt)
+        .then((stopped) => {
+          if (stopped) {
+            frame.abort.abort(new RunAbort('stop'));
+          }
+        })
+        .catch((error: unknown) => {
+          this.logger.warn(`stop check failed run=${frame.runId}: ${error instanceof Error ? error.message : String(error)}`);
+        })
+        .finally(() => {
+          checking = false;
+        });
+    }, STOP_POLL_MS);
+  }
+
+  private async abortRun(frame: RunFrame, reason: RunAbortReason): Promise<void> {
+    const eventIds = frame.claimed.map((event) => event.id);
+    const plan = planAbortedRun(reason, frame.meter.costUsd(), this.config.budget, frame.resuming);
+    const notices = budgetNoticeDrafts([plan.notice], frame.context.replyTo);
+    await this.db.transaction(async (tx) => {
+      switch (plan.events) {
+        case 'release':
+          await this.inbox.releaseWith(tx, eventIds);
+          break;
+        case 'cancel':
+          await this.inbox.markCancelled(tx, eventIds);
+          break;
+        case 'done':
+          await this.inbox.markDone(tx, eventIds);
+          break;
+      }
+      const nextState = planSessionState({
+        deferredState: null,
+        pause: plan.pause,
+        resuming: frame.resuming,
+        clearsPause: frame.clearsPause,
+      });
+      if (nextState !== null) {
+        await this.sessions.setState(tx, frame.sessionId, nextState);
+      }
+      await this.outbox.insertDrafts(
+        tx,
+        frame.scope,
+        frame.runId,
+        notices,
+        { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
+        notifiesOnFailure(frame.claimed),
+        false,
+      );
+      await this.recordUsage(frame, plan.outcome, tx, [plan.cut]);
+    });
+    if (notices.length > 0) {
+      await this.trigger.triggerDispatch();
+    }
+    this.logger.warn(`run aborted reason=${reason} run=${frame.runId} agent=${frame.scope.agentId}`);
   }
 
   private async apply(frame: RunFrame, outcome: RunOutcome): Promise<RunResult> {
@@ -438,8 +645,15 @@ export class RunService {
     const notices = budgetNoticeDrafts(guarded.notices, frame.context.replyTo);
     switch (plan.kind) {
       case 'commit': {
-        const drafts = [...(guarded.dropRepeatedDrafts ? distinctDrafts(plan.drafts) : plan.drafts), ...notices];
-        await this.commit(frame, { ...plan, drafts }, null, guarded.outcome, guarded.pause);
+        const drafts = guarded.dropRepeatedDrafts ? distinctDrafts(plan.drafts) : plan.drafts;
+        await this.commit(
+          frame,
+          { ...plan, drafts },
+          notices,
+          null,
+          finishedOutcome(guarded.outcome, drafts.length),
+          guarded.pause,
+        );
         this.logger.log(
           `run ${guarded.label} run=${runId} agent=${scope.agentId} outbox=${String(drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)} cost=${frame.meter.costUsd().toFixed(6)}${plan.note ? ` note=${plan.note}` : ''}`,
         );
@@ -455,14 +669,10 @@ export class RunService {
           APPROVAL_TTL_MS,
           approvalMessage,
           frame.agent.version.id,
+          frame.routine?.id ?? null,
+          plan.effects.deliveryWrites,
         );
-        await this.commit(
-          frame,
-          { ...plan.effects, drafts: [...plan.effects.drafts, ...notices, ...deferral.drafts] },
-          deferral,
-          'deferred',
-          null,
-        );
+        await this.commit(frame, plan.effects, [...notices, ...deferral.drafts], deferral, 'deferred', null);
         this.logger.log(
           `run deferred run=${runId} agent=${scope.agentId} approvals=${plan.requests.map((request) => request.toolName).join(',')}`,
         );
@@ -478,6 +688,9 @@ export class RunService {
         await this.failRun(frame, eventIds);
         this.logger.error(`run failed run=${runId} agent=${scope.agentId} reason=${plan.reason}`);
         return 'failed';
+      case 'abort':
+        await this.abortRun(frame, plan.reason);
+        return 'committed';
       default:
         return assertNever(plan);
     }
@@ -490,10 +703,15 @@ export class RunService {
         await this.sessions.setPending(tx, frame.sessionId, null);
       }
       await this.inbox.markFailedWith(tx, eventIds);
-      await this.outbox.insertDrafts(tx, frame.scope, frame.runId, notices, {
-        name: frame.agent.identity.displayName,
-        avatarUrl: frame.agent.identity.avatarUrl,
-      });
+      await this.outbox.insertDrafts(
+        tx,
+        frame.scope,
+        frame.runId,
+        notices,
+        { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
+        notifiesOnFailure(frame.claimed),
+        false,
+      );
       await this.recordUsage(frame, 'failed', tx);
     });
     if (notices.length > 0) {
@@ -504,6 +722,7 @@ export class RunService {
   private async commit(
     frame: RunFrame,
     effects: StagedEffects,
+    systemDrafts: ReadonlyArray<OutboxDraft>,
     deferral: Readonly<{ approvals: ReturnType<typeof planDeferral>['approvals']; pendingState: string }> | null,
     outcome: RunUsageOutcome,
     pause: PauseReason | null,
@@ -511,11 +730,35 @@ export class RunService {
     const { scope, runId, sessionId, claimed, session, context } = frame;
     await this.db.transaction(async (tx) => {
       await session.commit(tx);
-      await this.outbox.insertDrafts(tx, scope, runId, effects.drafts, {
-        name: frame.agent.identity.displayName,
-        avatarUrl: frame.agent.identity.avatarUrl,
-      });
+      await this.outbox.insertDrafts(
+        tx,
+        scope,
+        runId,
+        effects.drafts,
+        { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
+        notifiesOnFailure(claimed),
+      );
+      await this.outbox.insertDrafts(
+        tx,
+        scope,
+        runId,
+        systemDrafts,
+        { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
+        notifiesOnFailure(claimed),
+        false,
+      );
       await this.memory.upsert(tx, context.writeScope(), effects.memoryWrites, randomUUID);
+      switch (deliveryWritesTarget(effects.drafts.length, outcome)) {
+        case 'pending':
+          await this.pendingWrites.insert(tx, runId, context.writeScope(), effects.deliveryWrites, randomUUID);
+          break;
+        case 'memory':
+          await this.memory.upsert(tx, context.writeScope(), effects.deliveryWrites, randomUUID);
+          break;
+        case 'carry':
+        case 'drop':
+          break;
+      }
       await this.timers.applyOps(tx, scope, effects.timerOps);
       if (deferral !== null) {
         await this.approvals.insert(tx, scope, sessionId, deferral.approvals);
@@ -532,7 +775,7 @@ export class RunService {
       await this.inbox.markDone(tx, claimed.map((event) => event.id));
       await this.recordUsage(frame, outcome, tx);
     });
-    if (effects.drafts.length > 0) {
+    if (effects.drafts.length + systemDrafts.length > 0) {
       await this.trigger.triggerDispatch();
     }
     for (const op of effects.timerOps) {
@@ -540,6 +783,28 @@ export class RunService {
         await this.trigger.triggerTickAt(op.timer.id, op.timer.dueAt, new Date());
       }
     }
+  }
+
+  private runOptions(frame: RunFrame): RunOptions {
+    return {
+      meter: frame.meter,
+      guard: frame.guard,
+      signal: frame.abort.signal,
+      readOnly: frame.readOnly,
+      routineScope: frame.routine === null ? null : routineScopeOf(frame.routine, this.config.defaultReplyTo),
+    };
+  }
+
+  private runLimitsFor(routine: Routine | null): RunLimits {
+    return { maxTurns: this.config.agentMaxTurns, maxDurationMs: routine?.maxDurationMs ?? this.config.runMaxDurationMs };
+  }
+
+  private async routineCap(routine: Routine | null): Promise<number | null> {
+    if (routine === null) {
+      return null;
+    }
+    const recent = await this.usage.recentRoutineCosts(routine.id, ROUTINE_BUDGET_SAMPLE);
+    return routineSpendCap(routine, recent, this.config.routineBudgetFloorUsd);
   }
 
   private meterFor(agent: ResolvedAgent): RunMeter {
@@ -551,7 +816,13 @@ export class RunService {
     return new RunMeter(model, price.value);
   }
 
-  private async recordUsage(frame: RunFrame, outcome: RunUsageOutcome, executor: Executor = this.db): Promise<void> {
+  private async recordUsage(
+    frame: RunFrame,
+    outcome: RunUsageOutcome,
+    executor: Executor = this.db,
+    extraCuts: ReadonlyArray<RunCut> = [],
+  ): Promise<void> {
+    const occurrence = routineOccurrenceOf(frame.claimed);
     const receipt = usageReceipt(
       {
         id: randomUUID(),
@@ -562,11 +833,15 @@ export class RunService {
         conversationId: frame.scope.conversationId,
         originEventId: orderBatch(frame.claimed)[0]?.id ?? null,
         model: frame.meter.model,
+        initiator: initiatorOf(frame.claimed),
+        routineId: occurrence?.routineId ?? null,
+        occurrenceDueAt: occurrence?.dueAt ?? null,
       },
       frame.meter.totals(),
       frame.meter.costUsd(),
       Date.now() - frame.startedAt.getTime(),
       outcome,
+      [...frame.guard.cuts(), ...extraCuts],
     );
     await this.usage.insert(receipt, executor);
   }

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { memory } from '../db/schema';
 import type { MemoryScope, MemoryWrite } from './memory.core';
@@ -37,6 +37,33 @@ export class MemoryRepository {
       .where(matchesScope(scope))
       .orderBy(asc(memory.path));
     return rows.map((row) => row.path);
+  }
+
+  async upsertUnlessNewer(
+    executor: Executor,
+    scope: MemoryScope,
+    write: MemoryWrite,
+    since: Date,
+    newId: () => string,
+  ): Promise<boolean> {
+    const written = await executor
+      .insert(memory)
+      .values({
+        id: newId(),
+        orgId: scope.orgId,
+        scope: scope.kind,
+        agentId: agentOf(scope),
+        personId: personOf(scope),
+        path: write.path,
+        content: write.content,
+      })
+      .onConflictDoUpdate({
+        target: [memory.orgId, memory.scope, memory.agentId, memory.personId, memory.path],
+        set: { content: sql`excluded.content`, updatedAt: sql`now()` },
+        setWhere: lte(memory.updatedAt, since),
+      })
+      .returning({ id: memory.id });
+    return written.length > 0;
   }
 
   async upsert(

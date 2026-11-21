@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, lte } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
-import { timers } from '../db/schema';
+import { agents, orgs, timers } from '../db/schema';
 import type { EventScope, InboxKey } from '../inbox/inbox.types';
 import type { Timer, TimerKind, TimerOp, TimerPayload, TimerUpdate } from './scheduler.core';
 
@@ -21,6 +21,7 @@ const toTimer = (row: TimerRow): Timer => ({
   timezone: row.timezone,
   payload: row.payload as TimerPayload,
   createdAt: row.createdAt,
+  routineId: row.routineId,
 });
 
 @Injectable()
@@ -71,6 +72,7 @@ export class TimerRepository {
                 eq(timers.agentId, scope.agentId),
                 eq(timers.conversationId, scope.conversationId),
                 eq(timers.status, 'active'),
+                isNull(timers.routineId),
               ),
             );
           break;
@@ -80,13 +82,15 @@ export class TimerRepository {
 
   async lockDue(executor: Executor, now: Date, limit: number): Promise<ReadonlyArray<Timer>> {
     const rows = await executor
-      .select()
+      .select({ timer: timers })
       .from(timers)
-      .where(and(eq(timers.status, 'active'), lte(timers.dueAt, now)))
+      .innerJoin(agents, eq(agents.id, timers.agentId))
+      .innerJoin(orgs, eq(orgs.id, agents.orgId))
+      .where(and(eq(timers.status, 'active'), lte(timers.dueAt, now), eq(agents.paused, false), eq(orgs.paused, false)))
       .orderBy(asc(timers.dueAt))
       .limit(limit)
-      .for('update', { skipLocked: true });
-    return rows.map(toTimer);
+      .for('update', { of: timers, skipLocked: true });
+    return rows.map((row) => toTimer(row.timer));
   }
 
   async applyUpdate(executor: Executor, timerId: string, update: TimerUpdate): Promise<void> {

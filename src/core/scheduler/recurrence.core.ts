@@ -108,3 +108,25 @@ export const describeRecurrenceError = (error: RecurrenceError): string => {
       return `Frequência não suportada em ${error.rrule}. Use FREQ=DAILY, WEEKLY ou MONTHLY.`;
   }
 };
+
+export const occurrencesBetween = (
+  rrule: string,
+  timezone: string,
+  anchor: Date,
+  from: Date,
+  to: Date,
+): Result<ReadonlyArray<Date>, RecurrenceError> => {
+  const zone = validateTimezone(timezone);
+  if (!zone.ok) {
+    return zone;
+  }
+  const options = parseRecurrence(rrule);
+  if (!options.ok) {
+    return options;
+  }
+  if (to.getTime() < from.getTime()) {
+    return ok([]);
+  }
+  const rule = new RRule({ ...options.value, dtstart: toWallTime(anchor, timezone) });
+  return ok(rule.between(toWallTime(from, timezone), toWallTime(to, timezone), true).map((wall) => fromWallTime(wall, timezone)));
+};

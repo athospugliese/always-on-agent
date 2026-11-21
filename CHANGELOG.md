@@ -5,6 +5,57 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-21
+
+### Added
+- Desenho e migration da fatia 7: tabelas `routines`, `routine_alerts`, `stop_requests` e `pending_memory_writes`; flags `paused` e `read_only` em `orgs` e `agents`; `routine_id` nos timers; `outbox.failed`, status `cancelled` e classificação de controle nos eventos; `notify_on_failure` na outbox.
+- O registro de cada run em `run_usage` ganha iniciador (`person`, `routine`, `handoff`, `system`), rotina e ocorrência de origem, e a lista do que foi cortado.
+- Rotinas declaradas em `routines/<slug>.md` (frontmatter + mensagem inicial no corpo), importadas pelo `npm run seed` de forma idempotente (hash do arquivo). O import cria ou atualiza o timer de schedule da rotina, e uma rotina desativada cancela o timer.
+- O `timer.due` de uma rotina leva o ID dela, e o disparo usa a mensagem e o destino atuais da rotina. A run aplica o teto de gasto e o acesso à memória declarados: escopo `none` some da leitura, e `memory_write` num escopo sem `read_write` devolve erro ao modelo.
+- A aprovação pendente guarda a rotina da run, para a retomada manter o mesmo escopo.
+- Rotina de exemplo desativada (`routines/revisao-semanal.md`).
+- Fuso da pessoa no `profile.md` (escopo `person`, frontmatter `timezone`), com fallback no `DEFAULT_TIMEZONE`. O cabeçalho dos eventos, o `timer_schedule` e a expansão da RRULE das rotinas sem fuso próprio usam esse fuso. O `memory_write` aceita `profile.md` e recusa fuso inválido.
+- Teto de duração por run (`RUN_MAX_DURATION_MS`, 2 min, com override `max_duration_ms` na rotina) e teto de turnos (`AGENT_MAX_TURNS`) conferidos antes de cada chamada ao modelo: a run termina `paused`, grava a nota na sessão e avisa no canal que não é um dia sem novidade. Uma chamada ou tool presa é abortada 30 s depois do teto pelo `AbortSignal` do SDK; os efeitos dessa run são descartados e os eventos voltam para a inbox.
+- Teto de gasto da rotina: o declarado em `budget_usd` ou 4 vezes a mediana de custo das últimas 10 runs dela, com piso `ROUTINE_BUDGET_FLOOR_USD` (US$ 0,25) enquanto não houver 10 runs. Na rotina, o teto pausa direto, sem liberações automáticas.
+- Os cortes da run (liberação automática, pausas por teto, trava anti-loop, resultado de tool cortado) ficam registrados em `run_usage.cuts`.
+- `memory_write` com `after_delivery: true`: a escrita só vale se as mensagens da run forem entregues. Ela fica em `pending_memory_writes`, e o dispatcher a aplica na mesma transação do `markSent` da última mensagem da run, respeitando o fencing do lease. Uma falha definitiva de qualquer mensagem da run descarta as escritas. Se a run não envia nada, a escrita vale no commit da run.
+- Falha definitiva de entrega volta ao agente: o `markFailed` grava, na mesma transação, o evento `outbox.failed` na inbox da conversa de origem, com o texto que não chegou e o motivo, e dispara a run. A resposta a um `outbox.failed` sai com `notify_on_failure` desligado, para uma nova falha não gerar outro evento.
+- Heartbeat das rotinas no sweep: cada ocorrência vencida há mais de `ROUTINE_HEARTBEAT_MS` (15 min) sem run registrada em `run_usage` manda um alerta ao dono pela outbox (`alert_to` da rotina ou `DEFAULT_REPLY_TARGET`), uma vez por ocorrência (`routine_alerts`). Olha no máximo um dia para trás e nunca antes da última mudança da rotina.
+- Memória exigida pela rotina (`required_files`): se um arquivo não existe ou está vazio, a run termina sem chamar o modelo, registra o corte `requiredMemory` e avisa o dono, em vez de rodar com valores padrão.
+- Classificador de controle: toda mensagem de pessoa passa por um job próprio (fila `control`) antes da run. Regras em código decidem o caso óbvio ("pare", "continue", "pausar tudo", "<agente> pausar", "modo leitura"...); o resto vai ao modelo `fast` com saída por schema, aplicado só com confiança de 0,8 ou mais, e o canal recebe a confirmação do que foi entendido. Pedidos sobre o conteúdo ("pare de falar de crypto") seguem para a run.
+- "Pare" interrompe a run em andamento daquela conversa: a run confere `stop_requests` a cada segundo, aborta pelo `AbortSignal`, descarta os efeitos em buffer, marca os eventos `cancelled` sem retry e avisa no canal. Sem run em andamento, o canal é avisado.
+- Pausar tudo e pausa por agente: com a org ou o agente pausados, o worker não começa runs (os eventos esperam `pending`), o scheduler não dispara os timers e o heartbeat não alerta. Ao retomar, as inboxes pendentes rodam e as ocorrências perdidas de schedule são puladas.
+- Modo só leitura da org ou do agente: a run monta o agente sem as tools de escrita declaradas pelas slices (`writeTools`), mantendo as que só respondem na conversa (`replyTools`, hoje o `send`).
+- Escopo da rotina como âncora da autorização: numa run de rotina, uma tool de escrita só roda sem nova aprovação se estiver em `allowed_tools` e o destino estiver em `allowed_destinations` ou for o `reply_to` da rotina. Qualquer outra escrita pede aprovação, mesmo que normalmente não pedisse. As slices declaram o destino de cada tool de escrita (`destinations`), e a decisão é função pura.
+- Checks 14 a 20 no verify-cycle: fuso da pessoa, entrega com falha, rotina que não rodou, teto de tempo, "pare", pausa e modo só leitura, escrita fora do escopo da rotina.
+
+### Changed
+- O `CLAUDE.md` registra as regras do classificador de controle e da lista `readTools`.
+- O desfecho `completed` do registro de run se divide em `sent` (a run enfileirou mensagem) e `silent` (terminou sem mensagem). As linhas antigas foram migradas pelo que existe na outbox.
+- O agente não cancela pelo `timer_cancel` o timer de uma rotina; ele é gerido pelo import.
+- O parser de frontmatter (agentes e rotinas) virou um helper compartilhado do core.
+- O `continue` da 6c passa a ser reconhecido pelo classificador de controle, e não mais por comparação de texto dentro da run.
+- O `AgentService` recebe as opções da run (medidor, guarda, sinal, modo só leitura e escopo da rotina) num objeto só.
+- Toda tool conta como escrita, salvo as que a slice declara em `readTools`. Uma tool nova sem declaração some no modo só leitura e pede aprovação fora do escopo da rotina, em vez de passar sem controle.
+- O classificador de controle com modelo só decide comandos que apertam o controle (`stop`, `continue`, `pause_all`, `pause_agent`, `read_only_on`). Retomar e sair do modo leitura só valem pelas frases exatas.
+- O heartbeat conta as ocorrências perdidas só a partir da última mudança da rotina, do agente ou dos controles da org, para não alertar sobre o tempo em que tudo estava pausado.
+- Comando de pausa ou de modo que já estava em vigor responde "Nada mudou", em vez de repetir a confirmação.
+
+### Fixed
+- Uma run executa no máximo uma ocorrência de rotina; as outras voltam para a inbox e rodam nas runs seguintes, cada uma com o próprio recibo.
+- O scheduler filtra os agentes e as orgs pausados no SQL, então timers pausados não ocupam mais o lote de 50 nem atrasam os timers ativos.
+- O classificador com modelo desiste depois de 5 s, e a mensagem segue como comum.
+- A run não pega eventos mais novos que uma mensagem de pessoa ainda sem classificação, preservando a ordem das mensagens.
+- Uma rotina parada por falta de memória obrigatória só fecha o próprio `timer.due`; as mensagens do mesmo lote voltam para a inbox e rodam em seguida.
+- `profile.md` só é gravado no escopo da pessoa; numa run sem pessoa o `memory_write` devolve erro.
+- Uma rotina com erro no heartbeat é registrada no log e não impede a checagem das outras.
+- Um resultado de tool em texto que não passou de 40 KB não conta mais como cortado, e um resultado cortado entra uma vez só nos cortes da run, não uma vez por chamada ao modelo.
+- As escritas `after_delivery` só dependem das mensagens do agente: os avisos do sistema (pausa, orçamento, anti-loop, controle) saem com `carries_effects = false` e não liberam a escrita. Numa run `paused` ou `stopped` elas são descartadas, e numa run `deferred` vão no `pending_state` e voltam para a mensagem da run retomada.
+- Uma escrita `after_delivery` entregue com atraso não sobrescreve o arquivo se ele foi gravado depois; ela fica `discarded`. O `outbox.failed` lista os paths das escritas descartadas.
+- Uma rotina pausada na conversa própria do agente não fica mais presa: o `continue` mandado no canal também libera a sessão pausada da conversa `home` daquele agente.
+- "<agente> pare" para a run daquele agente em qualquer conversa, inclusive a de uma rotina. Um "pare" sem run em andamento é consumido na hora, e um "pare" que chega no fim da run é conferido uma última vez antes do commit.
+- Uma retomada de aprovação abortada pelo teto de duração rejeita a ação com aviso, em vez de deixar a conversa pausada sem o estado pendente. Com o modo só leitura ligado, uma aprovação pendente é rejeitada com aviso.
+
 ## [0.8.0] - 2026-11-21
 
 ### Added

@@ -63,9 +63,13 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - Run morta no meio (`kill -9`) não grava recibo em `run_usage`: os tokens já gastos ficam fora do mensal.
 - Recibo ignora gravação de cache e preço de contexto longo (acima de 272 mil tokens), que o uso do SDK não separa.
 - Trava anti-loop conta só as chamadas feitas na run atual (por `callId`). Um loop que atravessa aprovações (uma chamada por run) não é visto.
-- O comando `continue` é lido do `payload.text` do `message.received`, que é tipo do core. Se uma slice nova trouxer mensagens com outro formato, o `continue` dela não é reconhecido.
+- Os comandos de controle (`continue`, `pare`, pausas, modo leitura) são lidos do `payload.text` do `message.received`, que é tipo do core. Se uma slice nova trouxer mensagens com outro formato, os comandos dela não são reconhecidos.
+- Comandos globais ("pausar tudo", "modo leitura" sem agente) não conferem se quem mandou é o dono da org. Hoje só o `DISCORD_OWNER_ID` gera evento; vira risco real no multiusuário (fase 14).
+- O custo do classificador de controle com modelo não entra em `run_usage` nem no orçamento mensal. É uma chamada curta ao modelo rápido por mensagem que as regras não reconhecem.
+- `notify_on_failure` e `carries_effects` valem para o lote inteiro de drafts de uma run, não por mensagem.
+- A janela do heartbeat começa na última mudança do agente (`agents.updated_at`), que também muda por motivos que não são controle. O erro é para o lado de alertar menos.
 - Erros de tool só contam para a trava de 8 seguidos quando a tool devolve `toolFailure(...)` (prefixo `Erro: `) ou quando o SDK reporta exceção ou timeout. Tool nova precisa usar o helper.
-- Timezone vem de `DEFAULT_TIMEZONE` (env). O `CLAUDE.md` pede timezone na memória do usuário: ler de `instructions.md`/notas com fallback no env (fazer junto com o digest).
+- O fuso da pessoa vem do `profile.md` no escopo `person`, que é o par (pessoa, agente). Mudar o fuso com um agente não muda com os outros até existir memória de pessoa sem agente (fase 14).
 
 ## Roadmap de fatias
 
@@ -77,7 +81,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 6a. [x] Base de engenharia: CI, banco de teste separado, seeds. Fechada em 2026-11-20 (v0.6.0).
 6b. [x] Agentes como entidade: migration com org, pessoa e agente padrão, lock por agente e conversa, tools por agente. Fechada em 2026-11-20 (v0.7.0).
 6c. [x] Guardas de run: uso, orçamento, anti-loop, corte de resultado de tool, prioridade para pessoas. Fechada em 2026-11-21 (v0.8.0).
-7. [ ] Automações confiáveis: rotina em arquivo, fuso da pessoa, tetos visíveis, efeito só após a entrega, heartbeat (v0.9.0). Prompt: `.claude/prompts/fatia-7.md`.
+7. [x] Automações confiáveis: rotina em arquivo, fuso da pessoa, tetos visíveis, efeito só após a entrega, heartbeat (v0.9.0). Fechada em 2026-11-21. Prompt: `.claude/prompts/fatia-7.md`.
 8. [ ] Sessão e memória em camadas: compactação reversível, releitura e busca, checkpoint por turno, tempo até a primeira resposta, contexto injetado com teto, wiki por agente mantida por dreaming (v0.10.0). Prompt: `.claude/prompts/fatia-8.md`.
 9a. [ ] Observabilidade e segurança: spans do SDK no Postgres, linha do tempo e replay de run, métricas e alertas, feedback, classes de tool, decisão de aprovação, limites de ambiente (v0.11.0). Prompt: `.claude/prompts/fatia-9a.md`.
 9b. [ ] Evals: runner com casos versionados, juiz calibrado, portão de promoção, revisão semanal (v0.12.0). Prompt: `.claude/prompts/fatia-9b.md`.
@@ -146,3 +150,11 @@ e esperar aprovação antes de uma ação de escrita.
   - architecture-reviewer: 16 achados, nenhum invariante do núcleo quebrado. Corrigidos 13, entre eles o HIGH: retomada de aprovação com orçamento estourado violava o `CHECK` da sessão e falhava em loop. Ficaram como risco: gasto mensal lido no início da run, run morta sem recibo e loop que atravessa aprovações. Depois do fechamento, entraram o teste da ordem real na fila (com a fila pausada, a pessoa fica à frente da rotina) e o aviso no canal quando a run liberada por `continue` falha.
   - Variáveis novas com padrão no código (`RUN_BUDGET_USD`, `MONTHLY_BUDGET_USD`, `RUN_BUDGET_AUTO_RELEASES`). Pendente: acrescentá-las ao `.env.example` (o agente não tem permissão de ler nem escrever nesse arquivo).
   - Risco do `instructions.md` sem aprovação removido da lista: o `needsApproval` em `memory_write` para `instructions.md` existe desde a fatia 4.
+- 2026-11-21: fatia 7 fechada (branch `feat/slice-7-reliable-automations`, v0.9.0).
+  - Decisões do usuário: fuso da pessoa em `profile.md` no escopo `person` (frontmatter `timezone`); teto de gasto da rotina = 4 × a mediana das últimas 10 runs, com piso de US$ 0,25; heartbeat alerta 15 min depois do `due_at`; teto de tempo padrão de 2 min com abort duro 30 s depois; import das rotinas pelo `npm run seed`.
+  - Comandos de controle: o usuário pediu entendimento, não match de palavra. Classificador híbrido num job próprio (fila `control`): regras de frase exata primeiro, depois o modelo rápido com schema; aplica só com confiança de 0,8 ou mais e confirma no canal. A mensagem de pessoa só entra numa run depois de classificada.
+  - Decisão tomada fora dos docs, na revisão: o modelo só decide `stop`, `continue`, `pause_all`, `pause_agent` e `read_only_on`. Retomar e sair do modo leitura só por frase exata, para que um texto ambíguo nunca afrouxe um controle. `continue` ficou com o modelo porque o usuário decidiu que ele passa pelo classificador.
+  - Desenho: "pare" grava um `stop_request` que a run consulta a cada 1 s e de novo antes do commit; a run parada não aplica efeito nenhum. Escritas `after_delivery` esperam em `pending_memory_writes` e só valem no `markSent` das mensagens do próprio agente. Tools contam como escrita salvo as declaradas em `readTools`.
+  - verify-cycle com a app real e o modelo real (via `npm run inject`, canal falso): checks 1, 18 ("pare" no meio de uma run) e 19 PASS. No 19, o classificador com modelo entendeu uma paráfrase como `pause_all`, "retomar tudo" liberou a mensagem e o modo leitura montou a run sem `memory_write`. Checks 14 a 17 e 20 cobertos pelos testes de integração (38/38, duas vezes seguidas). Unitários: 236.
+  - architecture-reviewer: 2 HIGH, corrigidos. (1) Os avisos do sistema liberavam as escritas `after_delivery`; agora só as mensagens do agente (`carries_effects`) liberam. (2) Uma rotina parada por pausa ficava presa e o "pare" não alcançava runs de outra conversa. Os MEDIUM e LOW também foram corrigidos: uma ocorrência de rotina por run, pausa filtrada no SQL do scheduler, timeout de 5 s no classificador, ordem das mensagens preservada, `profile.md` só no escopo da pessoa, heartbeat contado a partir da última mudança de controle.
+  - Variáveis novas com padrão no código: `RUN_MAX_DURATION_MS`, `ROUTINE_BUDGET_FLOOR_USD`, `ROUTINE_HEARTBEAT_MS`. Pendente: acrescentá-las ao `.env.example`, junto com as da 6c.

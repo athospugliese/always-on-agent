@@ -1,9 +1,8 @@
-import { parse, stringify } from 'yaml';
+import { stringify } from 'yaml';
 import { z } from 'zod';
+import { splitFrontmatter } from '../shared/frontmatter.core';
 import { err, ok, type Result } from '../shared/result';
 import { MODEL_ALIASES, type ModelAlias } from './agents.core';
-
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
 
 const frontmatterSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -47,17 +46,12 @@ export const describeDefinitionError = (error: DefinitionError): string => {
 };
 
 export const parseAgentDefinition = (raw: string): Result<AgentDefinition, DefinitionError> => {
-  const matched = FRONTMATTER.exec(raw.trimStart());
-  if (matched === null) {
-    return err({ kind: 'noFrontmatter' });
+  const split = splitFrontmatter(raw);
+  if (!split.ok) {
+    return split;
   }
-  const [, header = '', body = ''] = matched;
-  let loaded: unknown;
-  try {
-    loaded = parse(header);
-  } catch (error: unknown) {
-    return err({ kind: 'invalidYaml', reason: error instanceof Error ? error.message : String(error) });
-  }
+  const loaded = split.value.header;
+  const body = split.value.body;
   const parsed = frontmatterSchema.safeParse(loaded);
   if (!parsed.success) {
     return err({

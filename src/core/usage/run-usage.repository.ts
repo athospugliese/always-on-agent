@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gte, sum } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sum } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { runUsage } from '../db/schema';
 import type { RunUsageReceipt } from './usage.core';
@@ -10,6 +10,24 @@ export class RunUsageRepository {
 
   async insert(receipt: RunUsageReceipt, executor: Executor = this.db): Promise<void> {
     await executor.insert(runUsage).values(receipt).onConflictDoNothing({ target: runUsage.runId });
+  }
+
+  async recentRoutineCosts(routineId: string, limit: number): Promise<ReadonlyArray<number>> {
+    const rows = await this.db
+      .select({ costUsd: runUsage.costUsd })
+      .from(runUsage)
+      .where(and(eq(runUsage.routineId, routineId), inArray(runUsage.outcome, ['sent', 'silent', 'deferred'])))
+      .orderBy(desc(runUsage.createdAt))
+      .limit(limit);
+    return rows.map((row) => row.costUsd);
+  }
+
+  async recordedOccurrences(routineId: string, since: Date): Promise<ReadonlySet<number>> {
+    const rows = await this.db
+      .select({ occurrenceDueAt: runUsage.occurrenceDueAt })
+      .from(runUsage)
+      .where(and(eq(runUsage.routineId, routineId), gte(runUsage.occurrenceDueAt, since)));
+    return new Set(rows.flatMap((row) => (row.occurrenceDueAt === null ? [] : [row.occurrenceDueAt.getTime()])));
   }
 
   async spentSince(agentId: string, since: Date): Promise<number> {

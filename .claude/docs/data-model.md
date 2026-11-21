@@ -28,9 +28,15 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 |---|---|---|
 | id | uuid PK | |
 | name | text | |
+| paused | bool default false | "pausar tudo": worker e scheduler não começam nada da org |
+| read_only | bool default false | modo só leitura de todos os agentes da org |
+| controls_changed_at | timestamptz null | |
+| controls_changed_by | uuid null | pessoa que mudou `paused` ou `read_only` |
 | created_at | timestamptz | |
 
 - Uma linha na 6b (org padrão, criada pelo backfill e garantida pelo seed). Membros e papéis entram na fase 14.
+- `paused`: o worker não faz claim e o scheduler não dispara timers da org. Ao retomar, ocorrências perdidas de schedule seguem a política atual (pular).
+- `read_only`: a montagem do agente tira todas as tools de escrita (`send` continua, para a run poder avisar).
 
 ## people
 
@@ -66,6 +72,8 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | avatar_url | text null | webhook `avatar_url` |
 | home_conversation_id | uuid | conversa própria do agente; rotinas e backfill usam ela |
 | status | text | `active` / `disabled` |
+| paused | bool default false | pausa só este agente: os eventos dele esperam `pending` |
+| read_only | bool default false | só leitura só para este agente |
 | created_at / updated_at | timestamptz | |
 
 - `UNIQUE (org_id, slug)`.
@@ -110,10 +118,12 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | person_id | uuid null | quem originou, quando foi uma pessoa |
 | source | text | `discord`, `timer`, `approval`, ... |
 | source_id | text | ID da origem; dedupe |
-| kind | text | tipo do evento (`message.received`, `timer.due`, `approval.decided`) |
+| kind | text | tipo do evento (`message.received`, `timer.due`, `approval.decided`, `outbox.failed`) |
 | schema_version | int default 1 | versão do contrato do `payload` |
 | payload | jsonb | |
-| status | text | `pending` → `processing` → `done` / `failed` |
+| status | text | `pending` → `processing` → `done` / `failed` / `cancelled` |
+| control_intent | text null | intenção de controle classificada (`none`, `stop`, `continue`, `pause_all`, `resume_all`, `pause_agent`, `resume_agent`, `read_only_on`, `read_only_off`) |
+| classified_at | timestamptz null | quando o classificador de controle decidiu; só `message.received` de pessoa passa por ele |
 | attempts | int default 0 | |
 | run_id | uuid null | run que consumiu o evento |
 | created_at | timestamptz | |
@@ -125,6 +135,9 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 - `processing` órfão (crash) volta para `pending` via sweep, que só age se conseguir o lock daquele par (nenhuma run ativa).
 - A run é atômica: itens da sessão, linhas da outbox e `done` dos eventos são gravados numa única transação no fim da run.
 - `schema_version`: os handlers aceitam a versão atual e a anterior, com fixture por versão nos testes.
+- Classificação de controle: `message.received` de pessoa entra `pending` com `classified_at` nulo, e o claim da run ignora esses eventos. Um job próprio (fila `control`) aplica regras em código e, se elas não decidem, o modelo `fast` com saída por schema (intenção, agente-alvo, confiança). Comando aplicado vira `done` sem run; `none` e `continue` recebem `classified_at` e disparam a run. O sweep redispara a classificação de eventos parados sem `classified_at`.
+- `cancelled`: eventos da run interrompida por "pare". Não voltam para `pending` e não têm retry.
+- `outbox.failed`: `source='outbox'`, `source_id` = id da linha da outbox, na conversa e no agente da linha, gravado na transação do `markFailed`. Payload `{ outboxId, channel, address, text, reason }`.
 
 ## timers
 
@@ -135,10 +148,11 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | agent_id | uuid | |
 | conversation_id | uuid | herdada da conversa em que o timer foi criado |
 | person_id | uuid null | quem pediu |
+| routine_id | uuid null FK routines | preenchido só no timer de uma rotina |
 | kind | text | `followup` / `schedule` |
 | due_at | timestamptz | próximo disparo |
 | rrule | text null | recorrência (só `schedule`) |
-| timezone | text null | |
+| timezone | text null | nulo = fuso da pessoa (`profile.md`), com fallback no `DEFAULT_TIMEZONE`, resolvido a cada disparo |
 | payload | jsonb | |
 | status | text | `active` → `done` / `cancelled` |
 | created_at | timestamptz | |
@@ -147,8 +161,66 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 - No disparo, insere em `events` com `source='timer'` e `source_id = timer.id || ':' || due_at`, o que torna o disparo idempotente, agora dentro do `agent_id` e da `conversation_id` do timer.
 - Depois: follow-up vira `done`; schedule tem o `due_at` avançado (ocorrências perdidas durante downtime são puladas).
 - `rrule`: RFC 5545 sem `DTSTART`/`TZID` (FREQ=DAILY, WEEKLY ou MONTHLY). A âncora é `created_at`, e o horário é local em `timezone`.
-- `payload`: `{ note, replyTo }`. O evento `timer.due` leva `{ timerId, timerKind, dueAt, note, replyTo }`.
+- `payload`: `{ note, replyTo }`. O evento `timer.due` leva `{ timerId, timerKind, dueAt, note, replyTo, routineId? }`.
+- `UNIQUE (routine_id) WHERE routine_id IS NOT NULL`: um timer de schedule por rotina, criado ou atualizado pelo import.
 - Criação e cancelamento entram na transação da run. Um job atrasado `tick-<id>-<dueMs>` dispara na hora, e o tick periódico (15 s) cobre perdas.
+
+## routines
+
+Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + mensagem inicial no corpo) e importada pelo `npm run seed`, que cria ou atualiza a linha e o timer de schedule dela. Aprovar a rotina (o PR que muda o arquivo) é aprovar o escopo declarado nela.
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| org_id | uuid FK orgs | |
+| agent_id | uuid FK agents | |
+| slug | text | |
+| conversation_id | uuid | conversa `home` do agente, salvo se a rotina declarar outra |
+| owner_person_id | uuid | dono: recebe alertas e é a pessoa da run (escopo `person` da memória e fuso) |
+| rrule | text | mesmo formato dos timers |
+| timezone | text null | nulo = fuso do dono |
+| initial_message | text | corpo do arquivo; vira o texto do evento `timer.due` |
+| reply_to | jsonb | `{ channel, address }` onde a rotina posta |
+| alert_to | jsonb null | `{ channel, address }` dos alertas; nulo = `DEFAULT_REPLY_TARGET` |
+| budget_usd | numeric(14,8) null | teto de gasto fixo; nulo = calibrado (4 × mediana das últimas 10 runs, piso `ROUTINE_BUDGET_FLOOR_USD`) |
+| max_duration_ms | int null | teto de duração; nulo = `RUN_MAX_DURATION_MS` |
+| memory_access | jsonb | `{ org, agent, person }`, cada um `none` / `read_only` / `read_write` |
+| required_files | jsonb | `[{ scope, path }]`; arquivo ausente ou ilegível para a run antes do modelo |
+| allowed_tools | text[] | tools de escrita liberadas sem nova aprovação na run da rotina |
+| allowed_destinations | text[] | destinos liberados (`discord:<id>`, `webhook:<nome>`) |
+| status | text | `active` / `disabled` |
+| source_hash | text | hash do arquivo; o import só atualiza se mudou |
+| created_at / updated_at | timestamptz | |
+
+- `UNIQUE (org_id, slug)`.
+- `memory_write` num escopo `read_only` ou `none` devolve erro ao modelo; a leitura num escopo `none` também.
+- Na run da rotina, uma tool de escrita fora de `allowed_tools`, ou com destino fora de `allowed_destinations`, pede aprovação, mesmo que normalmente não pedisse. A decisão é função pura.
+
+## routine_alerts
+
+| coluna | tipo | nota |
+|---|---|---|
+| routine_id | uuid FK routines | |
+| occurrence_due_at | timestamptz | ocorrência vencida sem run registrada no prazo |
+| alerted_at | timestamptz | |
+
+- `PRIMARY KEY (routine_id, occurrence_due_at)`: o heartbeat (sweep) alerta uma vez por ocorrência, na mesma transação da linha da outbox do alerta.
+- Prazo: 15 min depois do `due_at` (`ROUTINE_HEARTBEAT_MS`).
+
+## stop_requests
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| org_id | uuid | |
+| conversation_id | uuid null | nulo = qualquer conversa do agente ("<agente> pare" para a run de uma rotina) |
+| agent_id | uuid null | nulo = todos os agentes da conversa |
+| event_id | uuid | mensagem "pare" que originou o pedido |
+| requested_at | timestamptz | |
+| consumed_at | timestamptz null | |
+
+- `CHECK (conversation_id is not null or agent_id is not null)`.
+- A run em andamento confere o pedido a cada segundo e uma última vez antes do commit; ao achar, aborta (`AbortSignal` do `run()`), descarta os efeitos em buffer e marca os eventos `cancelled` numa transação. Um pedido sem run em andamento é consumido na transação do controle, sem efeito.
 
 ## sessions
 
@@ -160,7 +232,7 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | conversation_id | uuid | |
 | status | text | `active` / `awaiting_approval` / `paused` / `closed` |
 | pending_state | text null | JSON `{ state, callIds, replyTo, agentVersionId }`; `state` = `RunState.toString()` quando aguarda aprovação |
-| pause_reason | text null | `response` (a run passou do teto por resposta depois das liberações automáticas) / `monthly` (o agente passou do orçamento mensal); preenchido só com `status = 'paused'` |
+| pause_reason | text null | `response` (teto por resposta depois das liberações automáticas) / `monthly` (orçamento mensal do agente) / `turns` (teto de turnos) / `duration` (teto de duração) / `routine_budget` (teto de gasto da rotina); preenchido só com `status = 'paused'` |
 | pending_version | int default 0 | consumo atômico da aprovação |
 | created_at / updated_at | timestamptz | |
 
@@ -199,6 +271,7 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 - O escopo `person` é o par **(pessoa, agente)**: são as preferências daquela pessoa com aquele agente, por isso as duas colunas estão preenchidas.
 - `CHECK` por escopo: `org` exige `agent_id` e `person_id` nulos; `agent` exige `agent_id` e `person_id` nulo; `person` exige as duas.
 - Carregados no início de toda run: `instructions.md` + `notes/index.md` de cada escopo que existir.
+- `profile.md` no escopo `person`: frontmatter com dados da pessoa que o shell lê sem passar pelo modelo. Hoje só `timezone` (IANA, ex.: `America/Sao_Paulo`), com fallback no `DEFAULT_TIMEZONE`. Usado no cabeçalho dos eventos e na expansão da RRULE.
 - Ordem no prompt: **org → agente → pessoa**, a mais específica por último. Conflito explícito: pessoa vence agente, que vence org.
 - A escrita em escopo `org` exige aprovação (hoje vale a regra de `instructions.md`; papel de admin entra na fase 14).
 
@@ -218,6 +291,8 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | run_id | uuid | |
 | created_at / sent_at | timestamptz | |
 | locked_until | timestamptz null | lease do dispatcher (45 s); outra entrega só depois que vencer |
+| notify_on_failure | bool default true | falso nas respostas a um `outbox.failed`, para uma falha não gerar outra em cadeia |
+| carries_effects | bool default true | falso nos avisos do sistema (pausa, orçamento, anti-loop, controle); só as linhas com `true` liberam as escritas `after_delivery` da run |
 
 - `INDEX (status, created_at)`.
 - O dispatcher envia e marca. Uma linha por envio; nunca reenviar `sent`.
@@ -227,10 +302,33 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 - `discord-agent` é **at-least-once**: a rota de webhook do Discord não aceita `nonce`/`enforce_nonce`, então um crash entre o POST e o `markSent` repete a mensagem. Só o canal `discord` tem entrega exatamente-uma-vez.
 - A identidade sai do `body`, e não do `agent_id`, para a mensagem já entregue não mudar de nome quando o agente for renomeado.
 - `webhook`: at-least-once (risco aceito). Um crash entre o POST e o `markSent` repete o post.
+- Falha definitiva (`markFailed` com o teto de tentativas): na mesma transação, descarta as escritas pendentes da run e, se `notify_on_failure`, grava o evento `outbox.failed`.
+
+## pending_memory_writes
+
+Escritas de memória que só valem se a entrega da run der certo (`memory_write` com `after_delivery: true`).
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| run_id | uuid | run que pediu a escrita |
+| org_id | uuid | |
+| scope | text | `org` / `agent` / `person` |
+| agent_id | uuid null | |
+| person_id | uuid null | |
+| path | text | |
+| content | text | |
+| status | text | `pending` → `applied` / `discarded` |
+| created_at / decided_at | timestamptz | |
+
+- Gravadas na transação da run, junto das linhas da outbox dela.
+- O dispatcher aplica as escritas da run na mesma transação do `markSent` da última linha da run ainda não enviada (só contam as linhas com `carries_effects`), respeitando o fencing do lease. Uma falha definitiva de qualquer linha da run descarta todas, e os paths descartados vão no payload do `outbox.failed`.
+- Uma escrita não sobrescreve o arquivo se ele foi gravado depois que ela ficou pendente: nesse caso ela fica `discarded`.
+- Se a run não enfileira nenhuma mensagem do agente, as escritas marcadas são aplicadas direto no commit da run. Numa run `paused` ou `stopped`, elas são descartadas; numa run `deferred`, elas vão no `pending_state` e voltam para a run retomada.
 
 ## run_usage
 
-Um recibo por run, gravado na mesma transação dos efeitos da run (ou sozinho, quando a run volta para retry).
+Registro de cada run: uso, custo, desfecho, cortes e iniciador. Um por run, gravado na mesma transação dos efeitos da run (ou sozinho, quando a run volta para retry). A fatia 7 estende a tabela da 6c em vez de criar outra.
 
 | coluna | tipo | nota |
 |---|---|---|
@@ -248,11 +346,18 @@ Um recibo por run, gravado na mesma transação dos efeitos da run (ou sozinho, 
 | output_tokens | int | saída, incluindo raciocínio |
 | duration_ms | int | |
 | cost_usd | numeric(14,8) | custo pela tabela de preço do modelo: entrada sem cache, entrada do cache e saída com preços próprios |
-| outcome | text | `completed` / `deferred` / `paused` / `stopped` / `retry` / `failed` |
+| outcome | text | `sent` (enfileirou mensagem) / `silent` (terminou sem mensagem) / `deferred` / `paused` / `stopped` (trava anti-loop ou "pare") / `retry` / `failed` |
+| cuts | jsonb default '[]' | o que foi cortado ou bateu teto: `[{ kind, detail }]`, `kind` em `responseBudget`, `monthlyBudget`, `routineBudget`, `turns`, `duration`, `repeatedCall`, `toolErrors`, `toolOutput`, `requiredMemory`, `stop` |
+| initiator_kind | text | `person` / `routine` / `handoff` / `system` |
+| initiator_id | uuid null | pessoa ou rotina que iniciou |
+| routine_id | uuid null | rotina da run, se houver |
+| occurrence_due_at | timestamptz null | ocorrência da rotina que gerou a run; o heartbeat procura por ela |
 | created_at | timestamptz | |
 
 - `UNIQUE (run_id)`: um recibo por run; a gravação usa `on conflict do nothing`, para um retry depois do commit não contar o custo duas vezes.
 - `INDEX (agent_id, created_at)`: soma do mês corrente (UTC) para o orçamento mensal.
+- `INDEX (routine_id, created_at)`: mediana das últimas runs da rotina e heartbeat.
+- Migration: `completed` vira `sent` quando a run tem linha na outbox, senão `silent`; as linhas antigas ganham `initiator_kind = 'person'` (ou `routine`/`system` pelo tipo do evento de origem).
 - Uma run morta no meio (`kill -9`) não deixa recibo: os tokens já gastos nela ficam fora da soma do mês.
 - A tabela de preço fica no core (`model-pricing.core.ts`), por modelo e em US$ por milhão de tokens. Um modelo sem preço na tabela impede a app de subir.
 - A gravação de cache (`cache write`) e o preço de contexto longo (acima de 272 mil tokens de entrada) não entram no cálculo: o uso do SDK não separa esses tokens.

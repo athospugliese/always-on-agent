@@ -52,6 +52,14 @@ export class SessionRepository {
     };
   }
 
+  async isPaused(agentId: string, conversationId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ status: sessions.status })
+      .from(sessions)
+      .where(and(this.matchesKey({ agentId, conversationId }), eq(sessions.status, 'paused')));
+    return row !== undefined;
+  }
+
   async setState(executor: Executor, sessionId: string, state: SessionState): Promise<void> {
     await executor
       .update(sessions)

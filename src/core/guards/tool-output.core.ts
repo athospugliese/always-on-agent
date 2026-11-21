@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const MAX_TOOL_OUTPUT_BYTES = 40 * 1024;
 
-const resultSchema = z.object({ type: z.literal('function_call_result'), output: z.unknown() });
+const resultSchema = z.object({ type: z.literal('function_call_result'), callId: z.string().optional(), output: z.unknown() });
 const textOutputSchema = z.object({ type: z.literal('text'), text: z.string() });
 
 const encoder = new TextEncoder();
@@ -27,7 +27,11 @@ const truncateOutput = (output: unknown, limit: number): unknown => {
     return truncateText(output, limit);
   }
   const text = textOutputSchema.safeParse(output);
-  return text.success ? { ...text.data, text: truncateText(text.data.text, limit) } : output;
+  if (!text.success) {
+    return output;
+  }
+  const cut = truncateText(text.data.text, limit);
+  return cut === text.data.text ? output : { ...text.data, text: cut };
 };
 
 export const truncateToolOutputs = <Item>(
@@ -41,4 +45,13 @@ export const truncateToolOutputs = <Item>(
     }
     const output = truncateOutput(result.data.output, limit);
     return output === result.data.output ? item : { ...item, output };
+  });
+
+export const truncatedCallIds = <Item>(before: ReadonlyArray<Item>, after: ReadonlyArray<Item>): ReadonlyArray<string> =>
+  before.flatMap((item, index) => {
+    if (after[index] === item) {
+      return [];
+    }
+    const result = resultSchema.safeParse(item);
+    return result.success && result.data.callId !== undefined ? [result.data.callId] : [];
   });

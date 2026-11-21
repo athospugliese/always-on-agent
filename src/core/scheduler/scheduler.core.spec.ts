@@ -15,6 +15,7 @@ const followup: Timer = {
   timezone: null,
   payload: { note: 'perguntar do deploy', replyTo },
   createdAt: now,
+  routineId: null,
 };
 
 const schedule: Timer = {
@@ -103,5 +104,34 @@ describe('timer ops', () => {
   it('cancels only active timers', () => {
     expect(planCancel('t1', [followup])).toEqual({ ok: true, value: { kind: 'cancel', timerId: 't1' } });
     expect(planCancel('x', [followup])).toEqual(err({ kind: 'notFound', timerId: 'x' }));
+  });
+});
+
+describe('planTimerFire for routines', () => {
+  const routineTimer: Timer = { ...schedule, id: 'rt1', routineId: 'routine-1', timezone: null };
+  const routine = {
+    id: 'routine-1',
+    initialMessage: 'faça a revisão',
+    replyTo: { channel: 'discord', address: 'routine-chan' },
+    timezone: 'America/Sao_Paulo',
+    active: true,
+  };
+
+  it('fires with the current routine message, target and id, and advances in the routine timezone', () => {
+    const fire = planTimerFire(routineTimer, new Date('2026-11-16T11:00:00Z'), routine);
+    expect(fire.event?.payload).toMatchObject({
+      routineId: 'routine-1',
+      note: 'faça a revisão',
+      replyTo: { channel: 'discord', address: 'routine-chan' },
+    });
+    expect(fire.update).toEqual({ kind: 'advance', dueAt: new Date('2026-11-17T11:00:00Z') });
+  });
+
+  it('cancels the timer without an event when the routine is gone or disabled', () => {
+    expect(planTimerFire(routineTimer, now, null)).toEqual({
+      event: null,
+      update: { kind: 'cancelled', reason: 'rotina desativada ou removida' },
+    });
+    expect(planTimerFire(routineTimer, now, { ...routine, active: false }).event).toBeNull();
   });
 });

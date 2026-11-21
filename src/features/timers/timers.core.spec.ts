@@ -37,6 +37,7 @@ describe('describeTimerDue', () => {
         replyTo: { channel: 'discord', address: 'c1' },
       },
       attempts: 1,
+      controlIntent: null,
       createdAt: now,
     });
     expect(result).toEqual(

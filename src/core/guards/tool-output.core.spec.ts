@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_TOOL_OUTPUT_BYTES, truncateText, truncateToolOutputs } from './tool-output.core';
+import { MAX_TOOL_OUTPUT_BYTES, truncatedCallIds, truncateText, truncateToolOutputs } from './tool-output.core';
 
 const byteLength = (text: string): number => new TextEncoder().encode(text).length;
 
@@ -39,5 +39,15 @@ describe('truncateToolOutputs', () => {
     expect(JSON.stringify(truncated[2])).toContain('Resultado cortado');
     expect(truncated[3]).toBe(items[3]);
     expect(items[1]).toEqual({ type: 'function_call_result', callId: 'c1', output: big });
+  });
+});
+
+describe('truncatedCallIds', () => {
+  it('names only the results that were actually cut', () => {
+    const items = [
+      { type: 'function_call_result', callId: 'big', output: 'x'.repeat(20) },
+      { type: 'function_call_result', callId: 'small', output: { type: 'text', text: 'ok' } },
+    ];
+    expect(truncatedCallIds(items, truncateToolOutputs(items, 10))).toEqual(['big']);
   });
 });
