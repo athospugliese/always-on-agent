@@ -1,5 +1,6 @@
 import {
   Usage,
+  type AgentInputItem,
   type AgentOutputItem,
   type Model,
   type ModelRequest,
@@ -35,6 +36,15 @@ const stoppedResponse = (note: string): ModelResponse => {
   return { usage: new Usage(), output: [message] };
 };
 
+const withWarning = (request: ModelRequest, warning: string | null): ModelRequest => {
+  if (warning === null) {
+    return request;
+  }
+  const items: AgentInputItem[] =
+    typeof request.input === 'string' ? [{ role: 'user', content: request.input }] : [...request.input];
+  return { ...request, input: [...items, { role: 'user', content: warning }] };
+};
+
 export class MeteredModel implements Model {
   constructor(
     private readonly inner: Model,
@@ -43,11 +53,12 @@ export class MeteredModel implements Model {
   ) {}
 
   async getResponse(request: ModelRequest): Promise<ModelResponse> {
-    const verdict = this.guard.beforeCall();
+    const items = typeof request.input === 'string' ? [] : request.input;
+    const verdict = this.guard.beforeCall(items);
     if (verdict.kind === 'stop') {
       return stoppedResponse(verdict.note);
     }
-    const response = await this.inner.getResponse(request);
+    const response = await this.inner.getResponse(withWarning(request, verdict.warning));
     this.meter.record(callUsageOf(response.usage));
     return response;
   }

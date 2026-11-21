@@ -62,6 +62,33 @@ describe('MeteredModel', () => {
     expect(JSON.stringify(response.output)).toContain('Run pausada pelo orçamento');
   });
 
+  it('adds the loop warning to the model input without touching the original request', async () => {
+    const meter = new RunMeter('gpt-6-luna', price);
+    const inner = new ScriptedModel([[assistantMessage('ok')]]);
+    const model = new MeteredModel(inner, meter, guardFor(meter));
+    const exchange = (index: number) => [
+      { type: 'function_call' as const, callId: `c${String(index)}`, name: 'memory_list', arguments: '{}' },
+      {
+        type: 'function_call_result' as const,
+        callId: `c${String(index)}`,
+        name: 'memory_list',
+        status: 'completed' as const,
+        output: 'vazio',
+      },
+    ];
+    await model.getResponse({ ...request, input: [{ role: 'user', content: 'oi' }] });
+    const looping: ModelRequest = {
+      ...request,
+      input: [{ role: 'user', content: 'oi' }, ...exchange(1), ...exchange(2), ...exchange(3)],
+    };
+    inner.enqueue([assistantMessage('ok')]);
+
+    await model.getResponse(looping);
+
+    expect(JSON.stringify(inner.lastCall?.request.input)).toContain('Aviso do sistema');
+    expect(JSON.stringify(looping.input)).not.toContain('Aviso do sistema');
+  });
+
   it('refuses streamed responses, which it cannot meter', () => {
     const meter = new RunMeter('gpt-6-luna', price);
     const model = new MeteredModel(new ScriptedModel(), meter, guardFor(meter));

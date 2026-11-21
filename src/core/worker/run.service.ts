@@ -34,13 +34,8 @@ import { SessionRepository } from '../session/session.repository';
 import { assertNever } from '../shared/assert-never';
 import { err } from '../shared/result';
 import { TriggerService } from '../trigger/trigger.service';
-import {
-  budgetNoticeDrafts,
-  hasContinueCommand,
-  runBudgetNotices,
-  startOfUtcMonth,
-  type PauseReason,
-} from '../guards/budget.core';
+import { budgetNoticeDrafts, hasContinueCommand, startOfUtcMonth, type PauseReason } from '../guards/budget.core';
+import { planGuardOutcome } from '../guards/guard-outcome.core';
 import { RunGuard } from '../guards/run-guard';
 import { priceOf } from '../usage/model-pricing.core';
 import { RunMeter } from '../usage/run-meter';
@@ -415,26 +410,22 @@ export class RunService {
       maxAttemptsOf(claimed.map((event) => event.attempts)),
       this.config.runMaxAttempts,
     );
-    const stop = frame.guard.stop();
-    const notices = budgetNoticeDrafts(
-      runBudgetNotices(
-        {
-          releaseNotices: frame.guard.releaseNotices(),
-          pause: stop,
-          monthSpentBeforeUsd: frame.guard.monthSpentBeforeUsd,
-          runCostUsd: frame.meter.costUsd(),
-        },
-        this.config.budget,
-      ),
-      frame.context.replyTo,
+    const guarded = planGuardOutcome(
+      {
+        stop: frame.guard.stop(),
+        releaseNotices: frame.guard.releaseNotices(),
+        monthSpentBeforeUsd: frame.guard.monthSpentBeforeUsd,
+        runCostUsd: frame.meter.costUsd(),
+      },
+      this.config.budget,
     );
+    const notices = budgetNoticeDrafts(guarded.notices, frame.context.replyTo);
     switch (plan.kind) {
       case 'commit': {
-        const pause: PauseReason | null = stop?.reason ?? null;
         const drafts = [...plan.drafts, ...notices];
-        await this.commit(frame, { ...plan, drafts }, null, pause === null ? 'completed' : 'paused', pause);
+        await this.commit(frame, { ...plan, drafts }, null, guarded.outcome, guarded.pause);
         this.logger.log(
-          `run ${pause === null ? 'done' : `paused reason=${pause}`} run=${runId} agent=${scope.agentId} outbox=${String(drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)} cost=${frame.meter.costUsd().toFixed(6)}${plan.note ? ` note=${plan.note}` : ''}`,
+          `run ${guarded.label} run=${runId} agent=${scope.agentId} outbox=${String(drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)} cost=${frame.meter.costUsd().toFixed(6)}${plan.note ? ` note=${plan.note}` : ''}`,
         );
         return 'committed';
       }

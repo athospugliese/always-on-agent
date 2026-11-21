@@ -4,18 +4,20 @@ import {
   decideModelCall,
   pausedRunNote,
   type BudgetLimits,
-  type PauseReason,
 } from './budget.core';
+import type { GuardStop } from './guard-outcome.core';
+import { decideLoop, loopWarning, stoppedRunNote, toolExchangesOf } from './loop.core';
 
-export type GuardStop = Readonly<{ kind: 'paused'; reason: PauseReason; spentUsd: number }>;
-
-export type GuardVerdict = Readonly<{ kind: 'proceed' }> | Readonly<{ kind: 'stop'; note: string }>;
+export type GuardVerdict =
+  | Readonly<{ kind: 'proceed'; warning: string | null }>
+  | Readonly<{ kind: 'stop'; note: string }>;
 
 export class RunGuard {
   private releasesUsed = 0;
   private notices: ReadonlyArray<string> = [];
   private stopped: GuardStop | null = null;
   private stopNote: string | null = null;
+  private baseline: number | null = null;
 
   constructor(
     private readonly meter: RunMeter,
@@ -24,10 +26,31 @@ export class RunGuard {
     private readonly monthlyWaived: boolean,
   ) {}
 
-  beforeCall(): GuardVerdict {
+  beforeCall(input: ReadonlyArray<unknown>): GuardVerdict {
     if (this.stopNote !== null) {
       return { kind: 'stop', note: this.stopNote };
     }
+    this.baseline ??= input.length;
+    const loop = decideLoop(toolExchangesOf(input.slice(this.baseline)));
+    if (loop.kind === 'stop') {
+      return this.halt({ kind: 'loop', loop }, stoppedRunNote(loop));
+    }
+    const budget = this.checkBudget();
+    if (budget !== null) {
+      return budget;
+    }
+    return { kind: 'proceed', warning: loop.kind === 'warn' ? loopWarning(loop.toolName, loop.repeats) : null };
+  }
+
+  releaseNotices(): ReadonlyArray<string> {
+    return this.notices;
+  }
+
+  stop(): GuardStop | null {
+    return this.stopped;
+  }
+
+  private checkBudget(): GuardVerdict | null {
     for (;;) {
       const decision = decideModelCall(
         {
@@ -40,24 +63,23 @@ export class RunGuard {
       );
       switch (decision.kind) {
         case 'proceed':
-          return { kind: 'proceed' };
+          return null;
         case 'autoRelease':
           this.releasesUsed = decision.release;
           this.notices = [...this.notices, autoReleaseNotice(decision.release, decision.spentUsd, this.limits)];
           continue;
         case 'pause':
-          this.stopped = { kind: 'paused', reason: decision.reason, spentUsd: decision.spentUsd };
-          this.stopNote = pausedRunNote(decision.reason);
-          return { kind: 'stop', note: this.stopNote };
+          return this.halt(
+            { kind: 'paused', reason: decision.reason, spentUsd: decision.spentUsd },
+            pausedRunNote(decision.reason),
+          );
       }
     }
   }
 
-  releaseNotices(): ReadonlyArray<string> {
-    return this.notices;
-  }
-
-  stop(): GuardStop | null {
-    return this.stopped;
+  private halt(stop: GuardStop, note: string): GuardVerdict {
+    this.stopped = stop;
+    this.stopNote = note;
+    return { kind: 'stop', note };
   }
 }

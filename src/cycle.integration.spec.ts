@@ -518,6 +518,29 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(resumedInput).toContain('continue');
   });
 
+  it('warns on a repeated tool call and cuts the run on the fifth repeat', async () => {
+    const conversationId = conversation();
+    const listCall = () => [functionCall('memory_list', {}, { callId: `call-${randomUUID()}` })];
+    const callsBefore = model.calls.length;
+    model.enqueue(listCall(), listCall(), listCall(), listCall(), listCall());
+    await inbox.enqueue(message(conversationId, `loop-${conversationId}`, 'liste a memória até achar algo'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+
+    const runCalls = model.calls.slice(callsBefore);
+    expect(runCalls).toHaveLength(5);
+    expect(JSON.stringify(runCalls[3]?.request.input)).toContain('Aviso do sistema');
+    expect(JSON.stringify(runCalls[2]?.request.input)).not.toContain('Aviso do sistema');
+    const texts = await textsOf(conversationId);
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain('`memory_list` se repetiu 5 vezes');
+    const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(receipt?.outcome).toBe('stopped');
+    expect((await sessionOf(conversationId))?.status).toBe('active');
+    const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+    const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? ''));
+    expect(JSON.stringify(items.map((row) => row.item))).toContain('Run parada pela trava anti-loop');
+  });
+
   it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {
     const conversationId = conversation();
     const spentId = randomUUID();
