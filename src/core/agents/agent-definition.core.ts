@@ -12,6 +12,7 @@ import {
   type NewAgent,
   type NewAgentVersion,
 } from './agents.core';
+import { versionLimitsSchema, type VersionLimits } from './agent-limits.core';
 import type { AgentImportError, DefinitionError } from './agents.errors';
 
 const frontmatterSchema = z.object({
@@ -27,6 +28,7 @@ const frontmatterSchema = z.object({
   model: z.enum(MODEL_ALIASES),
   tools: z.array(z.string().min(1)).min(1),
   tool_config: z.record(z.string(), z.unknown()).default({}),
+  limits: versionLimitsSchema.default({}),
 });
 
 export type AgentDefinition = Readonly<{
@@ -37,6 +39,7 @@ export type AgentDefinition = Readonly<{
   model: ModelAlias;
   toolNames: ReadonlyArray<string>;
   toolConfig: Readonly<Record<string, unknown>>;
+  limits: VersionLimits;
   instructions: string;
 }>;
 
@@ -66,6 +69,7 @@ export const parseAgentDefinition = (raw: string): Result<AgentDefinition, Defin
     model: parsed.data.model,
     toolNames: parsed.data.tools,
     toolConfig: parsed.data.tool_config,
+    limits: parsed.data.limits,
     instructions,
   });
 };
@@ -79,6 +83,7 @@ export const serializeAgentDefinition = (definition: AgentDefinition): string =>
     model: definition.model,
     tools: [...definition.toolNames],
     tool_config: definition.toolConfig,
+    ...(Object.keys(definition.limits).length === 0 ? {} : { limits: definition.limits }),
   }).trimEnd();
   return `---\n${header}\n---\n\n${definition.instructions.trim()}\n`;
 };
@@ -89,6 +94,7 @@ export type VersionShape = Readonly<{
   model: ModelAlias;
   toolNames: ReadonlyArray<string>;
   toolConfig: Readonly<Record<string, unknown>>;
+  limits: VersionLimits;
 }>;
 
 const withSortedKeys = (value: unknown): unknown => {
@@ -112,7 +118,8 @@ export const definitionMatchesVersion = (definition: AgentDefinition, version: V
   definition.instructions === version.instructions &&
   definition.model === version.model &&
   stableJson([...definition.toolNames].sort()) === stableJson([...version.toolNames].sort()) &&
-  stableJson(definition.toolConfig) === stableJson(version.toolConfig);
+  stableJson(definition.toolConfig) === stableJson(version.toolConfig) &&
+  stableJson(definition.limits) === stableJson(version.limits);
 
 export type AgentImportSubject = Readonly<{
   identity: AgentIdentity;
@@ -145,6 +152,7 @@ const versionOf = (definition: AgentDefinition): NewAgentVersion => ({
   model: definition.model,
   toolNames: definition.toolNames,
   toolConfig: definition.toolConfig,
+  limits: definition.limits,
 });
 
 export const planAgentImport = (

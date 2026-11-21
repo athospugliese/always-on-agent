@@ -11,11 +11,13 @@ import {
 } from '../tools/tools.core';
 import type { AgentToolsError } from '../tools/tools.errors';
 import { buildInstructions } from './agent.core';
+import { resolveAgentLimits, type AgentLimits } from '../agents/agent-limits.core';
 
 export type AgentSpecConfig = Readonly<{
   modelNames: ModelNames;
   readOnly: boolean;
   routineScope: RoutineScope | null;
+  defaultLimits: AgentLimits;
 }>;
 
 export type AgentSpec = Readonly<{
@@ -25,6 +27,7 @@ export type AgentSpec = Readonly<{
   tools: ReadonlyArray<ToolDefinition>;
   toolConfig: Readonly<Record<string, unknown>>;
   routineScope: RoutineScope | null;
+  limits: AgentLimits;
 }>;
 
 export const buildAgentSpec = (
@@ -46,5 +49,6 @@ export const buildAgentSpec = (
     tools,
     toolConfig: version.toolConfig,
     routineScope: config.routineScope,
+    limits: resolveAgentLimits(version.limits, config.defaultLimits),
   });
 };

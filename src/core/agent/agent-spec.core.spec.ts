@@ -63,6 +63,7 @@ const agent = (
     model,
     toolNames,
     toolConfig,
+    limits: {},
   },
 });
 
@@ -70,6 +71,16 @@ const config: AgentSpecConfig = {
   modelNames: { modelFast: 'gpt-fast', modelStrong: 'gpt-strong' },
   readOnly: false,
   routineScope: null,
+  defaultLimits: {
+    maxTurns: 10,
+    maxDurationMs: 120_000,
+    perRunUsd: 0.25,
+    autoReleases: 2,
+    loop: { repeatWarnAt: 3, repeatStopAt: 5, consecutiveErrorStopAt: 8 },
+    window: { staleToolResultTurns: 3, toolOutputBytes: 40_960 },
+    compaction: { tokens: 24_000, recentItems: 20 },
+    injected: { maxLines: 200, maxBytes: 16_384 },
+  },
 };
 
 const specOf = (resolved: ResolvedAgent, overrides: Partial<AgentSpecConfig> = {}) => {

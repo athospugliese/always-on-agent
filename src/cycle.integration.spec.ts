@@ -173,6 +173,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
         model: 'fast',
         toolNames,
         toolConfig,
+        limits: {},
         instructions,
       }),
       orgId,
@@ -1501,6 +1502,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
         model: 'fast',
         toolNames: overrides.toolNames ?? ['send'],
         toolConfig: {},
+        limits: {},
         instructions: overrides.instructions ?? 'Primeira versão.',
       });
 

@@ -31,6 +31,7 @@ export const FAKE_RUN_SCOPE: RunScope = {
   replyTo: { channel: 'discord', address: 'canal-de-teste' },
   memoryAccess: FULL_MEMORY_ACCESS,
   toolConfig: {},
+  toolOutputBytes: 40 * 1024,
 };
 
 const memoryStoreOf = (scope: RunScope, files: FakeRunState['memory']): MemoryStore => {

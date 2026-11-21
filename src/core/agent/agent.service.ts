@@ -10,6 +10,7 @@ import {
   type RunToolApprovalItem,
 } from '@openai/agents';
 import { shapeWindow } from '../session/window.core';
+import { resolveAgentLimits, type AgentLimits } from '../agents/agent-limits.core';
 import { COMPACTION_INSTRUCTIONS, compactionOutputSchema, type CompactionOutput } from '../session/compaction.core';
 import type { ModelAlias, ResolvedAgent } from '../agents/agents.core';
 import {
@@ -92,9 +93,9 @@ export class AgentService {
       const result = await run(agent, items, {
         context: toRunContext(context),
         session,
-        maxTurns: this.sdkMaxTurns(),
+        maxTurns: this.limitsOf(resolved).maxTurns + 1,
         signal,
-        callModelInputFilter: this.windowFilter(historyLength, session),
+        callModelInputFilter: this.windowFilter(this.limitsOf(resolved), historyLength, session),
       });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
@@ -132,9 +133,9 @@ export class AgentService {
       }
       const result = await run(agent, state, {
         session,
-        maxTurns: this.sdkMaxTurns(),
+        maxTurns: this.limitsOf(resolved).maxTurns + 1,
         signal,
-        callModelInputFilter: this.windowFilter(0, null),
+        callModelInputFilter: this.windowFilter(this.limitsOf(resolved), 0, null),
       });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
@@ -169,16 +170,16 @@ export class AgentService {
     return approvalMessage(describeApprovalWith(this.tools.find(request.toolName), request));
   }
 
-  private windowFilter(historyLength: number, session: PostgresSession | null): CallModelInputFilter {
+  private limitsOf(resolved: ResolvedAgent): AgentLimits {
+    return resolveAgentLimits(resolved.version.limits, this.config.limits);
+  }
+
+  private windowFilter(limits: AgentLimits, historyLength: number, session: PostgresSession | null): CallModelInputFilter {
     return async ({ modelData, context }) => {
       runtimeOf({ context })?.trackLiveItems(modelData.input);
       await session?.checkpointTurn(modelData.input.slice(historyLength));
-      return { ...modelData, input: [...shapeWindow(modelData.input, this.config.window, historyLength)] };
+      return { ...modelData, input: [...shapeWindow(modelData.input, limits.window, historyLength)] };
     };
-  }
-
-  private sdkMaxTurns(): number {
-    return this.config.agentMaxTurns + 1;
   }
 
   private failureOf(error: unknown, signal: AbortSignal): RunOutcome {
@@ -197,6 +198,7 @@ export class AgentService {
       modelNames: this.config,
       readOnly: options.readOnly,
       routineScope: options.routineScope,
+      defaultLimits: this.config.limits,
     });
     if (!built.ok) {
       return err(describeAgentToolsError(built.error));

@@ -4,6 +4,8 @@ import type { BudgetLimits } from '../guards/budget.core';
 import { priceOf } from '../usage/model-pricing.core';
 import type { WindowLimits } from '../session/window.core';
 import type { CompactionLimits } from '../session/compaction.core';
+import type { AgentLimits } from '../agents/agent-limits.core';
+import { LOOP_LIMITS } from '../guards/loop.core';
 import type { InjectedLimits } from '../memory/memory.core';
 
 const envSchema = z.object({
@@ -73,6 +75,7 @@ export type AppConfig = Readonly<{
   window: WindowLimits;
   injected: InjectedLimits;
   compaction: CompactionLimits;
+  limits: AgentLimits;
 }>;
 
 export type ConfigError = Readonly<{ kind: 'invalidEnv'; issues: ReadonlyArray<string> }>;
@@ -125,5 +128,15 @@ export const parseConfig = (env: Readonly<Record<string, string | undefined>>): 
     window: { staleToolResultTurns: values.STALE_TOOL_RESULT_TURNS, toolOutputBytes: values.TOOL_OUTPUT_MAX_BYTES },
     injected: { maxLines: values.INJECTED_MAX_LINES, maxBytes: values.INJECTED_MAX_BYTES },
     compaction: { tokens: values.COMPACTION_TOKENS, recentItems: values.WINDOW_RECENT_ITEMS },
+    limits: {
+      maxTurns: values.AGENT_MAX_TURNS,
+      maxDurationMs: values.RUN_MAX_DURATION_MS,
+      perRunUsd: values.RUN_BUDGET_USD,
+      autoReleases: values.RUN_BUDGET_AUTO_RELEASES,
+      loop: LOOP_LIMITS,
+      window: { staleToolResultTurns: values.STALE_TOOL_RESULT_TURNS, toolOutputBytes: values.TOOL_OUTPUT_MAX_BYTES },
+      compaction: { tokens: values.COMPACTION_TOKENS, recentItems: values.WINDOW_RECENT_ITEMS },
+      injected: { maxLines: values.INJECTED_MAX_LINES, maxBytes: values.INJECTED_MAX_BYTES },
+    },
   });
 };

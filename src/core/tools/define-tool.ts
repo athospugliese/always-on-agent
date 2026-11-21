@@ -2,7 +2,7 @@ import { tool } from '@openai/agents';
 import type { z } from 'zod';
 import { runtimeOf, type SerializableRunContext } from '../agent/run-context';
 import { toolFailure } from '../guards/tool-failure.core';
-import { exceedsBytes, MAX_TOOL_OUTPUT_BYTES, TOOL_OUTPUT_HARD_MAX_BYTES, truncateText } from '../guards/tool-output.core';
+import { exceedsBytes, TOOL_OUTPUT_HARD_MAX_BYTES, truncateText } from '../guards/tool-output.core';
 import { err, ok, type Result } from '../shared/result';
 import type { ToolContext, ToolRunContext } from './tool-context.types';
 import type { ConfiguredToolSpec, PlainToolSpec, ToolDefinition, ToolSpecBase } from './tool.types';
@@ -71,7 +71,7 @@ const build = <Input, Config>(spec: ToolSpecBase<Input, Config>, config: ToolCon
 
   const runTool = async (rawInput: unknown, run: ToolRunContext, callId?: string): Promise<string> => {
     const output = await outputOf(rawInput, run);
-    if (exceedsBytes(output, MAX_TOOL_OUTPUT_BYTES)) {
+    if (exceedsBytes(output, run.scope.toolOutputBytes)) {
       run.noteOutputCut(callId ?? run.newId());
     }
     return truncateText(output, TOOL_OUTPUT_HARD_MAX_BYTES);

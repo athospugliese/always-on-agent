@@ -47,6 +47,7 @@ import { TimerRepository } from '../scheduler/timer.repository';
 import { PostgresSession } from '../session/postgres-session';
 import { SessionRepository } from '../session/session.repository';
 import { checkpointedEventIds } from '../session/checkpoint.core';
+import { resolveAgentLimits, type AgentLimits } from '../agents/agent-limits.core';
 import { ToolRegistry } from '../tools/tool.registry';
 import { assertNever } from '../shared/assert-never';
 import { err } from '../shared/result';
@@ -55,6 +56,7 @@ import {
   budgetNoticeDrafts,
   releaseFailedNotice,
   startOfUtcMonth,
+  type BudgetLimits,
   type PauseReason,
 } from '../guards/budget.core';
 import { distinctDrafts, planGuardOutcome } from '../guards/guard-outcome.core';
@@ -133,6 +135,7 @@ type RunFrame = Readonly<{
   abort: AbortController;
   readOnly: boolean;
   startedAt: Date;
+  limits: AgentLimits;
 }>;
 
 @Injectable()
@@ -347,7 +350,7 @@ export class RunService {
       modelAlias: 'fast',
     });
     const eventIds = claimed.map((event) => event.id);
-    const plan = planCompaction(await this.sessions.loadItems(sessionId), this.config.compaction);
+    const plan = planCompaction(await this.sessions.loadItems(sessionId), frame.limits.compaction);
     if (plan === null) {
       await this.db.transaction(async (tx) => {
         await this.inbox.markDone(tx, eventIds);
@@ -418,7 +421,7 @@ export class RunService {
 
   private async maybeCompact(frame: RunFrame): Promise<void> {
     const rows = await this.sessions.loadItems(frame.sessionId);
-    if (!needsCompaction(rows, this.config.compaction) || planCompaction(rows, this.config.compaction) === null) {
+    if (!needsCompaction(rows, frame.limits.compaction) || planCompaction(rows, frame.limits.compaction) === null) {
       return;
     }
     const lastSeq = rows.at(-1)?.seq ?? 0;
@@ -480,11 +483,11 @@ export class RunService {
 
   private async preambleFor(frame: RunFrame): Promise<string> {
     const access = frame.context.scope.memoryAccess;
-    const memoryPreamble = buildMemoryPreamble(await this.loadMemory(frame.scope, access), this.config.injected);
+    const memoryPreamble = buildMemoryPreamble(await this.loadMemory(frame.scope, access), frame.limits.injected);
     if (memoryPreamble.cut) {
       frame.guard.noteCut({
         kind: 'injectedContext',
-        detail: `${String(this.config.injected.maxLines)} linhas / ${String(this.config.injected.maxBytes)} bytes`,
+        detail: `${String(frame.limits.injected.maxLines)} linhas / ${String(frame.limits.injected.maxBytes)} bytes`,
       });
     }
     const taskBlock = await this.activeTasks(frame.scope, access, taskPathsOf(frame.claimed));
@@ -664,6 +667,7 @@ export class RunService {
       }>,
   ): RunFrame {
     const meter = this.meterFor(mode.modelAlias ?? agent.version.model);
+    const limits = resolveAgentLimits(agent.version.limits, this.config.limits);
     return {
       scope,
       agent,
@@ -675,10 +679,11 @@ export class RunService {
       meter,
       guard: new RunGuard({
         meter,
-        budget: routineBudgetLimits(this.config.budget, mode.routineCapUsd),
+        budget: routineBudgetLimits(this.budgetOf(limits), mode.routineCapUsd),
         monthSpentBeforeUsd: mode.monthSpentBeforeUsd,
         monthlyWaived: mode.monthlyWaived,
-        runLimits: this.runLimitsFor(mode.routine),
+        runLimits: this.runLimitsFor(mode.routine, limits),
+        loopLimits: limits.loop,
         startedAtMs: now.getTime(),
         clock: Date.now,
       }),
@@ -686,6 +691,7 @@ export class RunService {
       abort: new AbortController(),
       readOnly: mode.readOnly,
       startedAt: now,
+      limits,
       session: new PostgresSession(
         sessionId,
         this.sessions,
@@ -708,6 +714,7 @@ export class RunService {
           replyTo: replyTo ?? this.config.defaultReplyTo,
           memoryAccess: mode.routine?.memoryAccess ?? FULL_MEMORY_ACCESS,
           toolConfig: agent.version.toolConfig,
+          toolOutputBytes: limits.window.toolOutputBytes,
         },
         {
           memory: this.memory,
@@ -727,7 +734,7 @@ export class RunService {
     const eventIds = frame.claimed.map((event) => event.id);
     const hardAbort = setTimeout(() => {
       frame.abort.abort(new RunAbort('duration'));
-    }, hardAbortAfterMs(this.runLimitsFor(frame.routine)));
+    }, hardAbortAfterMs(this.runLimitsFor(frame.routine, frame.limits)));
     const stopWatch = this.watchStops(frame);
     try {
       const outcome = await execute();
@@ -786,7 +793,7 @@ export class RunService {
 
   private async abortRun(frame: RunFrame, reason: RunAbortReason): Promise<void> {
     const eventIds = frame.claimed.map((event) => event.id);
-    const plan = planAbortedRun(reason, frame.meter.costUsd(), this.config.budget, frame.resuming);
+    const plan = planAbortedRun(reason, frame.meter.costUsd(), this.budgetOf(frame.limits), frame.resuming);
     const notices = budgetNoticeDrafts([plan.notice], frame.context.replyTo);
     await this.db.transaction(async (tx) => {
       switch (plan.events) {
@@ -841,7 +848,7 @@ export class RunService {
         monthSpentBeforeUsd: frame.guard.monthSpentBeforeUsd,
         runCostUsd: frame.meter.costUsd(),
       },
-      this.config.budget,
+      this.budgetOf(frame.limits),
     );
     const notices = budgetNoticeDrafts(guarded.notices, frame.context.replyTo);
     switch (plan.kind) {
@@ -1008,8 +1015,12 @@ export class RunService {
     };
   }
 
-  private runLimitsFor(routine: Routine | null): RunLimits {
-    return { maxTurns: this.config.agentMaxTurns, maxDurationMs: routine?.maxDurationMs ?? this.config.runMaxDurationMs };
+  private runLimitsFor(routine: Routine | null, limits: AgentLimits): RunLimits {
+    return { maxTurns: limits.maxTurns, maxDurationMs: routine?.maxDurationMs ?? limits.maxDurationMs };
+  }
+
+  private budgetOf(limits: AgentLimits): BudgetLimits {
+    return { ...this.config.budget, perRunUsd: limits.perRunUsd, autoReleases: limits.autoReleases };
   }
 
   private async routineCap(routine: Routine | null): Promise<number | null> {

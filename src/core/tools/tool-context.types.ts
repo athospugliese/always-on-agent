@@ -20,6 +20,7 @@ export type RunScope = Readonly<{
   replyTo: ReplyTarget | null;
   memoryAccess: MemoryAccess;
   toolConfig: AgentVersion['toolConfig'];
+  toolOutputBytes: number;
 }>;
 
 export interface ToolRunContext {

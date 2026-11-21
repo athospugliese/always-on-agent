@@ -53,6 +53,7 @@ const resolvedWith = (
     model: 'fast',
     toolNames,
     toolConfig,
+    limits: {},
   },
 });
 

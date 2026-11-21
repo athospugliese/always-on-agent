@@ -1,4 +1,5 @@
 import type { EventScope } from '../inbox/inbox.types';
+import type { VersionLimits } from './agent-limits.core';
 import { err, ok, type Result } from '../shared/result';
 import type { AgentId, AgentVersionId, ConversationId, OrgId, PersonId } from '../shared/ids';
 
@@ -49,6 +50,7 @@ export type AgentVersion = Readonly<{
   model: ModelAlias;
   toolNames: ReadonlyArray<string>;
   toolConfig: Readonly<Record<string, unknown>>;
+  limits: VersionLimits;
 }>;
 
 export type ResolvedAgent = Readonly<{ identity: AgentIdentity; version: AgentVersion }>;
@@ -59,6 +61,7 @@ export type NewAgentVersion = Readonly<{
   model: ModelAlias;
   toolNames: ReadonlyArray<string>;
   toolConfig: Readonly<Record<string, unknown>>;
+  limits: VersionLimits;
 }>;
 
 export type NewAgent = Readonly<{
