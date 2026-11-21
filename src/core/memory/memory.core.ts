@@ -1,6 +1,8 @@
 import type { EventScope } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
 import { parseProfile, PROFILE_PATH } from './profile.core';
+import { z } from 'zod';
+import { splitFrontmatter } from '../shared/frontmatter.core';
 import { isTaskPath } from './task.core';
 import { describeProfileError, type MemoryError } from './memory.errors';
 import type { AgentId, OrgId, PersonId } from '../shared/ids';
@@ -216,20 +218,36 @@ export type MemorySource = Readonly<{ sessionId: string; seq: number }> | Readon
 
 const EVIDENCE_ITEMS = /evid[êe]ncia\s*:[^\n]*/gi;
 const ITEM_NUMBERS = /\bitens?\s+((?:\d+\s*(?:[,–-]|e)\s*)*\d+)/gi;
-const SOURCE_PATHS = /^sources:\s*\[([^\]]*)\]/m;
 const SOURCE_PATH = /^(?:notes|wiki|tasks)\/[a-z0-9][a-z0-9._-]*\.md$/;
+const SESSION_SOURCE = /^session:([0-9a-f-]{36})#(\d+)$/;
+const sourcesHeaderSchema = z.object({ sources: z.array(z.string()) });
 
 const numbersIn = (text: string): ReadonlyArray<number> =>
   [...text.matchAll(ITEM_NUMBERS)].flatMap((match) => (match[1] ?? '').split(/[^\d]+/).filter((part) => part !== '').map(Number));
 
+const headerSources = (content: string): ReadonlyArray<MemorySource> => {
+  const split = splitFrontmatter(content);
+  const header = split.ok ? sourcesHeaderSchema.safeParse(split.value.header) : null;
+  if (header === null || !header.success) {
+    return [];
+  }
+  return header.data.sources.flatMap((raw): ReadonlyArray<MemorySource> => {
+    const entry = raw.trim();
+    const session = SESSION_SOURCE.exec(entry);
+    if (session?.[1] !== undefined && session[2] !== undefined) {
+      return [{ sessionId: session[1], seq: Number(session[2]) }];
+    }
+    return SOURCE_PATH.test(entry) ? [{ path: entry }] : [];
+  });
+};
+
 export const sourcesOf = (content: string, sessionId: string): ReadonlyArray<MemorySource> => {
   const seqs = [...new Set([...content.matchAll(EVIDENCE_ITEMS)].flatMap((match) => numbersIn(match[0])))];
-  const paths = (SOURCE_PATHS.exec(content)?.[1] ?? '')
-    .split(',')
-    .map((part) => part.trim().replace(/^["']|["']$/g, ''))
-    .filter((path) => SOURCE_PATH.test(path));
-  return [
-    ...seqs.sort((left, right) => left - right).map((seq) => ({ sessionId, seq })),
-    ...[...new Set(paths)].map((path) => ({ path })),
-  ];
+  const fromHeader = headerSources(content);
+  const unique = new Map(
+    [...seqs.sort((left, right) => left - right).map((seq) => ({ sessionId, seq })), ...fromHeader].map(
+      (source) => [JSON.stringify(source), source] as const,
+    ),
+  );
+  return [...unique.values()];
 };

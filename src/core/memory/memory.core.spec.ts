@@ -158,6 +158,10 @@ describe('sourcesOf', () => {
       { path: 'notes/a.md' },
       { path: 'wiki/b.md' },
     ]);
+    expect(sourcesOf('---\nsources:\n  - notes/a.md\n  - session:2fb9e231-1fbf-4241-a5c1-9ac2a2d52a58#14\n---\ncorpo', 's1')).toEqual([
+      { path: 'notes/a.md' },
+      { sessionId: '2fb9e231-1fbf-4241-a5c1-9ac2a2d52a58', seq: 14 },
+    ]);
     expect(sourcesOf('sem origem', 's1')).toEqual([]);
   });
 });
