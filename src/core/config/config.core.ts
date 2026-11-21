@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { err, ok, type Result } from '../shared/result';
+import { priceOf } from '../usage/model-pricing.core';
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1).default('postgresql://agent:agent@localhost:5432/agent'),
@@ -62,6 +63,16 @@ export const parseConfig = (env: Readonly<Record<string, string | undefined>>): 
     });
   }
   const values = parsed.data;
+  const unpriced = [
+    { variable: 'OPENAI_MODEL_FAST', model: values.OPENAI_MODEL_FAST },
+    { variable: 'OPENAI_MODEL_STRONG', model: values.OPENAI_MODEL_STRONG },
+  ].filter((entry) => !priceOf(entry.model).ok);
+  if (unpriced.length > 0) {
+    return err({
+      kind: 'invalidEnv',
+      issues: unpriced.map((entry) => `${entry.variable}: model ${entry.model} has no price in MODEL_PRICES`),
+    });
+  }
   return ok({
     databaseUrl: values.DATABASE_URL,
     redisUrl: values.REDIS_URL,

@@ -5,6 +5,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -262,5 +263,34 @@ export const approvals = pgTable(
     index('approvals_session_status_idx').on(table.sessionId, table.status),
     index('approvals_status_expires_idx').on(table.status, table.expiresAt),
     check('approvals_status_check', sql`${table.status} in ('pending', 'approved', 'rejected', 'expired')`),
+  ],
+);
+
+export const runUsage = pgTable(
+  'run_usage',
+  {
+    id: uuid('id').primaryKey(),
+    runId: uuid('run_id').notNull(),
+    orgId: uuid('org_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
+    agentVersionId: uuid('agent_version_id').notNull(),
+    conversationId: uuid('conversation_id').notNull(),
+    originEventId: uuid('origin_event_id'),
+    model: text('model').notNull(),
+    modelCalls: integer('model_calls').notNull(),
+    inputTokens: integer('input_tokens').notNull(),
+    cachedInputTokens: integer('cached_input_tokens').notNull(),
+    outputTokens: integer('output_tokens').notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    costUsd: numeric('cost_usd', { precision: 14, scale: 8, mode: 'number' }).notNull(),
+    outcome: text('outcome').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('run_usage_agent_created_idx').on(table.agentId, table.createdAt),
+    check(
+      'run_usage_outcome_check',
+      sql`${table.outcome} in ('completed', 'deferred', 'paused', 'stopped', 'retry', 'failed')`,
+    ),
   ],
 );

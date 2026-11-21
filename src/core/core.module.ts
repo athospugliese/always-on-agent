@@ -1,7 +1,10 @@
 import { BullModule } from '@nestjs/bullmq';
+import { OpenAIProvider } from '@openai/agents';
 import { Global, Inject, Module, type OnApplicationBootstrap } from '@nestjs/common';
 import { AGENT_MODEL, AgentService, type AgentModelResolver } from './agent/agent.service';
 import { AgentRepository } from './agents/agent.repository';
+import { modelNameFor } from './agents/agents.core';
+import { RunUsageRepository } from './usage/run-usage.repository';
 import { OrgRepository } from './org/org.repository';
 import { APP_CONFIG, ConfigModule } from './config/config.module';
 import type { AppConfig } from './config/config.core';
@@ -46,8 +49,10 @@ const DISPATCH_INTERVAL_MS = 2_000;
     {
       provide: AGENT_MODEL,
       inject: [APP_CONFIG],
-      useFactory: (config: AppConfig): AgentModelResolver => (alias) =>
-        alias === 'strong' ? config.modelStrong : config.modelFast,
+      useFactory: (config: AppConfig): AgentModelResolver => {
+        const provider = new OpenAIProvider();
+        return (alias) => provider.getModel(modelNameFor(alias, config));
+      },
     },
     AgentService,
     AgentRepository,
@@ -62,6 +67,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
     OutboxRepository,
     MemoryRepository,
     ApprovalRepository,
+    RunUsageRepository,
     TimerRepository,
     SchedulerService,
     SchedulerProcessor,

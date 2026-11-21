@@ -8,6 +8,7 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 | **inbox** | Conjunto de events `pending` de um par agente e conversa | queue |
 | **trigger** | Job BullMQ `run-<agentId>-<conversationId>` que só acorda o worker | event, task |
 | **run** | Uma execução do agente que consome um lote de events | job, execution, turn |
+| **run usage** | Recibo de tokens, duração e custo de uma run (`run_usage`), calculado pela tabela de preço do modelo | billing, cost log |
 | **turn** | Uma chamada ao modelo dentro de uma run (`maxTurns`) | step, run |
 | **session** | Transcript persistido (`session_items`) de um agente numa conversa | conversation, thread, context |
 | **memory** | Arquivos duráveis por escopo (`memory`) | state, notes (genérico) |

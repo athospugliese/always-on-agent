@@ -224,6 +224,33 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 - A identidade sai do `body`, e não do `agent_id`, para a mensagem já entregue não mudar de nome quando o agente for renomeado.
 - `webhook`: at-least-once (risco aceito). Um crash entre o POST e o `markSent` repete o post.
 
+## run_usage
+
+Um recibo por run, gravado na mesma transação dos efeitos da run (ou sozinho, quando a run volta para retry).
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| run_id | uuid | |
+| org_id | uuid | |
+| agent_id | uuid | |
+| agent_version_id | uuid | versão que rodou |
+| conversation_id | uuid | |
+| origin_event_id | uuid null | primeiro evento do lote, na ordem da run; nulo se a run não consumiu evento |
+| model | text | nome resolvido do modelo (`gpt-6-luna`), não o alias |
+| model_calls | int | chamadas ao modelo na run |
+| input_tokens | int | entrada total, incluindo a lida do cache |
+| cached_input_tokens | int | parte da entrada lida do cache |
+| output_tokens | int | saída, incluindo raciocínio |
+| duration_ms | int | |
+| cost_usd | numeric(14,8) | custo pela tabela de preço do modelo: entrada sem cache, entrada do cache e saída com preços próprios |
+| outcome | text | `completed` / `deferred` / `paused` / `stopped` / `retry` / `failed` |
+| created_at | timestamptz | |
+
+- `INDEX (agent_id, created_at)`: soma do mês corrente (UTC) para o orçamento mensal.
+- A tabela de preço fica no core (`model-pricing.core.ts`), por modelo e em US$ por milhão de tokens. Um modelo sem preço na tabela impede a app de subir.
+- A gravação de cache (`cache write`) e o preço de contexto longo (acima de 272 mil tokens de entrada) não entram no cálculo: o uso do SDK não separa esses tokens.
+
 ## approvals
 
 | coluna | tipo | nota |

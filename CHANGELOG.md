@@ -16,6 +16,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Plano incorpora o guia de CISO, a observabilidade com OpenTelemetry e "Effective harnesses for long-running agents": spans do próprio SDK gravados no Postgres, trace que atravessa aprovação e delegação, conteúdo atrás de flags, ficha de risco, lista de conteúdo não confiável, pausa por agente e modo só leitura, delegação que não amplia capacidade e tarefa de objetivo como checklist.
 - Plano incorpora "Harness design for long-running apps" e "Effective context engineering for AI agents": juiz com limite por critério, exemplos-âncora e concordância medida, troca de modelo com ablação das guardas, padrão de prompt de agente, critério de pronto e verificação separada no modo objetivo, limpeza de resultados antigos de tool na janela, resultado cortado com referência e tools sem sobreposição.
 - Fatia 7 ganha "pare" para interromper a run, pausar tudo, escopo da rotina como âncora de autorização e iniciador no registro de run; fatia 8 ganha checkpoint com versão e origem na memória derivada.
+- Toda run grava um recibo em `run_usage`, na mesma transação dos efeitos: modelo, chamadas ao modelo, tokens de entrada, de cache e de saída, duração, custo, desfecho e evento de origem. Runs que voltam para retry ou falham também deixam recibo.
+- Custo calculado pela tabela de preço de cada modelo (US$ por milhão de tokens, com preço próprio para a entrada lida do cache): gpt-6-luna a 0,10 / 0,01 / 0,50 e gpt-6.1-sol a 2,00 / 0,10 / 10,00, conferidos na página de preços da OpenAI em 2026-11-21.
 
 ### Changed
 - Dreaming sai do fora de escopo da PoC e entra na fatia 8, que passa a se chamar "Sessão e memória em camadas".
@@ -23,6 +25,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Classes de tool (leitura, escrita interna, sensível) antecipadas do digest para a fatia 9.
 - Fatia 9 dividida em 9a (observabilidade e segurança, v0.11.0) e 9b (evals, v0.12.0), cada uma com seu prompt.
 - Referências a fases no modelo de dados e na memória do projeto, vindas da fatia 6b, atualizadas para a numeração nova (Conversas = 10, Multiusuário = 14).
+- O modelo de cada run passa por um medidor que registra o uso de toda chamada. O resolver de modelo devolve uma instância do `OpenAIProvider` em vez do nome.
+- A app não sobe se `OPENAI_MODEL_FAST` ou `OPENAI_MODEL_STRONG` apontar para um modelo sem preço na tabela.
 
 ### Fixed
 - Teste de integração da preferência aprendida espera a resposta da segunda mensagem antes de terminar. Antes, a linha do pedido de aprovação na outbox satisfazia a espera cedo, e a run atrasada disputava o modelo roteirizado com o teste de follow-up, que falhava de forma intermitente desde as runs em paralelo da 6b.

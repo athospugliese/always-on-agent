@@ -5,6 +5,7 @@ import { AgentRunContext } from '../agent/run-context';
 import { AgentRepository } from '../agents/agent.repository';
 import {
   describeAgentLookupError,
+  modelNameFor,
   scopeForAgent,
   type AgentIdentity,
   type ResolvedAgent,
@@ -19,8 +20,8 @@ import {
 import { ApprovalRepository } from '../approval/approval.repository';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
-import { DB, type Database } from '../db/db.module';
-import { buildRunInput, personOfBatch, type BuildRunInputError, type DescribeEvent } from '../inbox/inbox.core';
+import { DB, type Database, type Executor } from '../db/db.module';
+import { buildRunInput, orderBatch, personOfBatch, type BuildRunInputError, type DescribeEvent } from '../inbox/inbox.core';
 import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
@@ -33,6 +34,10 @@ import { SessionRepository } from '../session/session.repository';
 import { assertNever } from '../shared/assert-never';
 import { err } from '../shared/result';
 import { TriggerService } from '../trigger/trigger.service';
+import { priceOf } from '../usage/model-pricing.core';
+import { RunMeter } from '../usage/run-meter';
+import { RunUsageRepository } from '../usage/run-usage.repository';
+import { usageReceipt, type RunUsageOutcome } from '../usage/usage.core';
 import { RunLockService } from './run-lock.service';
 import {
   decodePendingState,
@@ -61,6 +66,8 @@ type RunFrame = Readonly<{
   session: PostgresSession;
   context: AgentRunContext;
   resuming: boolean;
+  meter: RunMeter;
+  startedAt: Date;
 }>;
 
 const describeInputError = (error: BuildRunInputError): string => {
@@ -94,6 +101,7 @@ export class RunService {
     private readonly agent: AgentService,
     private readonly locks: RunLockService,
     private readonly trigger: TriggerService,
+    private readonly usage: RunUsageRepository,
   ) {}
 
   async processInbox(key: InboxKey): Promise<void> {
@@ -170,6 +178,7 @@ export class RunService {
         `${describeNow(now, this.config.defaultTimezone)}\n${input.value.text}`,
         frame.session,
         frame.context,
+        frame.meter,
       );
     });
   }
@@ -225,7 +234,7 @@ export class RunService {
     const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
     const frame = this.frame(scope, resumeAgent.value, runId, sessionId, claimed, replyTo, new Date(), true);
     return this.guard(frame, () =>
-      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context),
+      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter),
     );
   }
 
@@ -309,6 +318,8 @@ export class RunService {
       sessionId,
       claimed,
       resuming,
+      meter: this.meterFor(agent),
+      startedAt: now,
       session: new PostgresSession(sessionId, this.sessions),
       context: new AgentRunContext(
         {
@@ -342,9 +353,11 @@ export class RunService {
             await this.sessions.setPending(tx, frame.sessionId, null);
           }
           await this.inbox.markFailedWith(tx, eventIds);
+          await this.recordUsage(frame, 'failed', tx);
         });
         return 'failed';
       }
+      await this.recordUsage(frame, 'retry');
       await this.inbox.release(eventIds);
       await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
       return 'retry';
@@ -361,7 +374,7 @@ export class RunService {
     );
     switch (plan.kind) {
       case 'commit':
-        await this.commit(frame, plan, null);
+        await this.commit(frame, plan, null, 'completed');
         this.logger.log(
           `run done run=${runId} agent=${scope.agentId} outbox=${String(plan.drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)}${plan.note ? ` note=${plan.note}` : ''}`,
         );
@@ -381,6 +394,7 @@ export class RunService {
           frame,
           { ...plan.effects, drafts: [...plan.effects.drafts, ...deferral.drafts] },
           deferral,
+          'deferred',
         );
         this.logger.log(
           `run deferred run=${runId} agent=${scope.agentId} approvals=${plan.requests.map((request) => request.toolName).join(',')}`,
@@ -388,6 +402,7 @@ export class RunService {
         return 'committed';
       }
       case 'retry':
+        await this.recordUsage(frame, 'retry');
         await this.inbox.release(eventIds);
         await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
         this.logger.warn(`run retry run=${runId} agent=${scope.agentId} reason=${plan.reason}`);
@@ -398,6 +413,7 @@ export class RunService {
             await this.sessions.setPending(tx, sessionId, null);
           }
           await this.inbox.markFailedWith(tx, eventIds);
+          await this.recordUsage(frame, 'failed', tx);
         });
         this.logger.error(`run failed run=${runId} agent=${scope.agentId} reason=${plan.reason}`);
         return 'failed';
@@ -410,6 +426,7 @@ export class RunService {
     frame: RunFrame,
     effects: StagedEffects,
     deferral: Readonly<{ approvals: ReturnType<typeof planDeferral>['approvals']; pendingState: string }> | null,
+    outcome: RunUsageOutcome,
   ): Promise<void> {
     const { scope, runId, sessionId, claimed, session, context } = frame;
     await this.db.transaction(async (tx) => {
@@ -427,6 +444,7 @@ export class RunService {
         await this.sessions.setPending(tx, sessionId, null);
       }
       await this.inbox.markDone(tx, claimed.map((event) => event.id));
+      await this.recordUsage(frame, outcome, tx);
     });
     if (effects.drafts.length > 0) {
       await this.trigger.triggerDispatch();
@@ -436,6 +454,35 @@ export class RunService {
         await this.trigger.triggerTickAt(op.timer.id, op.timer.dueAt, new Date());
       }
     }
+  }
+
+  private meterFor(agent: ResolvedAgent): RunMeter {
+    const model = modelNameFor(agent.version.model, this.config);
+    const price = priceOf(model);
+    if (!price.ok) {
+      throw new Error(`No price for model ${model}; the config should have rejected it`);
+    }
+    return new RunMeter(model, price.value);
+  }
+
+  private async recordUsage(frame: RunFrame, outcome: RunUsageOutcome, executor: Executor = this.db): Promise<void> {
+    const receipt = usageReceipt(
+      {
+        id: randomUUID(),
+        runId: frame.runId,
+        orgId: frame.scope.orgId,
+        agentId: frame.scope.agentId,
+        agentVersionId: frame.agent.version.id,
+        conversationId: frame.scope.conversationId,
+        originEventId: orderBatch(frame.claimed)[0]?.id ?? null,
+        model: frame.meter.model,
+      },
+      frame.meter.totals(),
+      frame.meter.costUsd(),
+      Date.now() - frame.startedAt.getTime(),
+      outcome,
+    );
+    await this.usage.insert(receipt, executor);
   }
 
   private readonly describe: DescribeEvent = (event) => {

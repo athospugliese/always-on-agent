@@ -5,6 +5,11 @@ export type ModelAlias = 'fast' | 'strong';
 
 export const MODEL_ALIASES: ReadonlyArray<ModelAlias> = ['fast', 'strong'];
 
+export type ModelNames = Readonly<{ modelFast: string; modelStrong: string }>;
+
+export const modelNameFor = (alias: ModelAlias, names: ModelNames): string =>
+  alias === 'strong' ? names.modelStrong : names.modelFast;
+
 export type AgentIdentity = Readonly<{
   id: string;
   orgId: string;

@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { ConsoleLogger, type INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { Usage } from '@openai/agents';
 import { assistantMessage, functionCall, modelError, ScriptedModel } from '@openai/agents/testing';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -19,6 +20,7 @@ import {
   orgs,
   outbox,
   people,
+  runUsage,
   sessionItems,
   sessions,
   timers,
@@ -32,6 +34,9 @@ import { WebhooksModule } from './features/webhooks/webhooks.module';
 import { WebhookSender } from './features/webhooks/webhooks.sender';
 import { SchedulerService } from './core/scheduler/scheduler.service';
 import { SweepService } from './core/worker/sweep.service';
+import { APP_CONFIG } from './core/config/config.module';
+import type { AppConfig } from './core/config/config.core';
+import { costOf, priceOf } from './core/usage/model-pricing.core';
 
 const replyTurn = (text: string) => [
   [functionCall('send', { text }, { callId: `call-${randomUUID()}` })],
@@ -161,6 +166,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       await db.delete(sessions).where(inArray(sessions.id, sessionIds));
     }
     await db.delete(outbox).where(eq(outbox.orgId, orgId));
+    await db.delete(runUsage).where(eq(runUsage.orgId, orgId));
     await db.delete(memory).where(eq(memory.orgId, orgId));
     await db.delete(timers).where(eq(timers.orgId, orgId));
     await db.delete(events).where(eq(events.orgId, orgId));
@@ -189,6 +195,46 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? ''));
     expect(items.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('records the run usage priced by the model table', async () => {
+    const conversationId = conversation();
+    const turnUsage = () =>
+      new Usage({
+        requests: 1,
+        inputTokens: 12_000,
+        outputTokens: 300,
+        totalTokens: 12_300,
+        inputTokensDetails: { cached_tokens: 8_000 },
+      });
+    model.enqueue(
+      { usage: turnUsage(), output: [functionCall('send', { text: 'custo medido' }, { callId: `call-${randomUUID()}` })] },
+      { usage: turnUsage(), output: [assistantMessage('ok')] },
+    );
+    await inbox.enqueue(message(conversationId, `usage-${conversationId}`, 'oi'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+
+    const [event] = await eventsOf(conversationId);
+    const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    const modelName = app.get<AppConfig>(APP_CONFIG).modelFast;
+    const price = priceOf(modelName);
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({
+      agentId: mainAgentId,
+      runId: event?.runId,
+      originEventId: event?.id,
+      model: modelName,
+      modelCalls: 2,
+      inputTokens: 24_000,
+      cachedInputTokens: 16_000,
+      outputTokens: 600,
+      outcome: 'completed',
+    });
+    expect(price.ok).toBe(true);
+    const expected = price.ok
+      ? costOf(price.value, { inputTokens: 24_000, cachedInputTokens: 16_000, outputTokens: 600 })
+      : Number.NaN;
+    expect(receipts[0]?.costUsd).toBeCloseTo(expected, 8);
   });
 
   it('ignores a duplicate source id', async () => {
