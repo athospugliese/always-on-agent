@@ -1,8 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, ne, or, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { agents, orgs } from '../db/schema';
 import type { Controls, ControlFlag } from './controls.core';
+
+export type AgentControlState = Readonly<{ paused: boolean; changedAt: Date }>;
 
 @Injectable()
 export class ControlRepository {
@@ -17,13 +19,26 @@ export class ControlRepository {
     return row ?? { orgPaused: false, orgReadOnly: false, agentPaused: false, agentReadOnly: false };
   }
 
-  async pausedAgentIds(): Promise<ReadonlySet<string>> {
+  async agentControls(): Promise<ReadonlyMap<string, AgentControlState>> {
     const rows = await this.db
-      .select({ id: agents.id })
+      .select({
+        id: agents.id,
+        agentPaused: agents.paused,
+        orgPaused: orgs.paused,
+        agentChangedAt: agents.updatedAt,
+        orgChangedAt: orgs.controlsChangedAt,
+      })
       .from(agents)
-      .innerJoin(orgs, eq(orgs.id, agents.orgId))
-      .where(or(eq(agents.paused, true), eq(orgs.paused, true)));
-    return new Set(rows.map((row) => row.id));
+      .innerJoin(orgs, eq(orgs.id, agents.orgId));
+    return new Map(
+      rows.map((row) => [
+        row.id,
+        {
+          paused: row.agentPaused || row.orgPaused,
+          changedAt: new Date(Math.max(row.agentChangedAt.getTime(), row.orgChangedAt?.getTime() ?? 0)),
+        },
+      ]),
+    );
   }
 
   async setOrgFlag(executor: Executor, orgId: string, flag: ControlFlag, value: boolean, personId: string | null): Promise<boolean> {

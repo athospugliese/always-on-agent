@@ -40,6 +40,11 @@ describe('controlNotice', () => {
     expect(controlNotice({ kind: 'stop', agentId: 'a', anyConversation: false }, true, 'Ferrobô')).toBeNull();
     expect(controlNotice({ kind: 'run', intent: 'none' }, false, 'Ferrobô')).toBeNull();
   });
+
+  it('says nothing changed when a pause or a mode was already in place', () => {
+    expect(controlNotice({ kind: 'org', flag: 'paused', value: true }, false, 'Ferrobô')).toContain('Nada mudou');
+    expect(controlNotice({ kind: 'agent', agentId: 'a', flag: 'read_only', value: true }, false, 'Ferrobô')).toContain('Nada mudou');
+  });
 });
 
 describe('controls', () => {

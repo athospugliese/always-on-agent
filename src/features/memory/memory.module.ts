@@ -12,7 +12,7 @@ export class MemoryModule implements OnModuleInit {
       name: 'memory',
       instructions: MEMORY_INSTRUCTIONS,
       tools: [memoryReadTool, memoryListTool, memoryWriteTool],
-      writeTools: [memoryWriteTool.name],
+      readTools: [memoryReadTool.name, memoryListTool.name],
     });
   }
 }

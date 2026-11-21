@@ -8,19 +8,21 @@ export type ToolContribution = Readonly<{
   name: string;
   instructions: string;
   tools: ReadonlyArray<AgentTool>;
-  writeTools?: ReadonlyArray<string>;
+  readTools?: ReadonlyArray<string>;
   replyTools?: ReadonlyArray<string>;
   destinations?: Readonly<Record<string, DestinationOf>>;
 }>;
 
 export type DestinationOf = (args: unknown, context: AgentRunContext) => string | null;
 
+export const isWriteTool = (contribution: ToolContribution, toolName: string): boolean =>
+  !(contribution.readTools ?? []).includes(toolName);
+
 export const withoutWrites = (contributions: ReadonlyArray<ToolContribution>): ReadonlyArray<ToolContribution> =>
   contributions.flatMap((contribution) => {
-    const blocked = new Set(
-      (contribution.writeTools ?? []).filter((name) => !(contribution.replyTools ?? []).includes(name)),
+    const tools = contribution.tools.filter(
+      (tool) => !isWriteTool(contribution, tool.name) || (contribution.replyTools ?? []).includes(tool.name),
     );
-    const tools = contribution.tools.filter((tool) => !blocked.has(tool.name));
     return tools.length === 0 ? [] : [{ ...contribution, tools }];
   });
 

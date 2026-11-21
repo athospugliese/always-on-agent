@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AgentRepository } from '../agents/agent.repository';
 import { DB, type Database, type Transaction } from '../db/db.module';
+import { assertNever } from '../shared/assert-never';
 import { inboxKeyOf, RUN_PRIORITY } from '../inbox/inbox.core';
 import { InboxRepository } from '../inbox/inbox.repository';
 import type { InboxEvent } from '../inbox/inbox.types';
@@ -137,6 +138,8 @@ export class ControlService {
       case 'unknownAgent':
       case 'run':
         return false;
+      default:
+        return assertNever(effect);
     }
   }
 

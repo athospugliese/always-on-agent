@@ -5,6 +5,10 @@ import { err, ok, type Result } from '../shared/result';
 
 export const PROFILE_PATH = 'profile.md';
 
+export const PROFILE_OUTSIDE_PERSON = 'profile.md só existe para uma pessoa, e esta run não tem pessoa. Nada foi gravado.';
+
+export const profileFitsScope = (path: string, scopeKind: string): boolean => path !== PROFILE_PATH || scopeKind === 'person';
+
 const profileSchema = z.object({ timezone: z.string().min(1).optional() });
 
 export type Profile = Readonly<{ timezone: string | null }>;

@@ -6,11 +6,12 @@ import { withoutWrites, type ToolContribution } from './tool.registry';
 const named = (name: string) => tool({ name, description: name, parameters: z.object({}), execute: () => 'ok' });
 
 describe('withoutWrites', () => {
-  it('drops write tools but keeps the ones that only reply in the conversation', () => {
+  it('treats every tool not declared as read as a write, and keeps the reply tools', () => {
     const contributions: ReadonlyArray<ToolContribution> = [
-      { name: 'chat', instructions: '', tools: [named('send')], writeTools: ['send'], replyTools: ['send'] },
-      { name: 'memory', instructions: '', tools: [named('memory_read'), named('memory_write')], writeTools: ['memory_write'] },
-      { name: 'webhooks', instructions: '', tools: [named('webhook_post')], writeTools: ['webhook_post'] },
+      { name: 'chat', instructions: '', tools: [named('send')], replyTools: ['send'] },
+      { name: 'memory', instructions: '', tools: [named('memory_read'), named('memory_write')], readTools: ['memory_read'] },
+      { name: 'webhooks', instructions: '', tools: [named('webhook_post')] },
+      { name: 'nova', instructions: '', tools: [named('esquecida')] },
     ];
     expect(withoutWrites(contributions).map((entry) => entry.tools.map((item) => item.name))).toEqual([['send'], ['memory_read']]);
   });

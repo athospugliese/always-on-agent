@@ -66,6 +66,14 @@ export class InboxRepository {
           matchesKey(key),
           eq(events.status, 'pending'),
           or(ne(events.kind, MESSAGE_RECEIVED), isNotNull(events.classifiedAt)),
+          sql`${events.createdAt} < coalesce((
+            select min(waiting.created_at) from ${events} as waiting
+            where waiting.agent_id = ${key.agentId}
+              and waiting.conversation_id = ${key.conversationId}
+              and waiting.status = 'pending'
+              and waiting.kind = ${MESSAGE_RECEIVED}
+              and waiting.classified_at is null
+          ), 'infinity'::timestamptz)`,
           onlyKinds === null ? undefined : inArray(events.kind, [...onlyKinds]),
         ),
       )
@@ -170,6 +178,16 @@ export class InboxRepository {
     await executor
       .update(events)
       .set({ status: 'pending', runId: null })
+      .where(and(inArray(events.id, [...eventIds]), eq(events.status, 'processing')));
+  }
+
+  async unclaim(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+    if (eventIds.length === 0) {
+      return;
+    }
+    await executor
+      .update(events)
+      .set({ status: 'pending', runId: null, attempts: sql`greatest(${events.attempts} - 1, 0)` })
       .where(and(inArray(events.id, [...eventIds]), eq(events.status, 'processing')));
   }
 

@@ -72,7 +72,7 @@ import { PendingWritesRepository } from '../memory/pending-writes.repository';
 import { priceOf } from '../usage/model-pricing.core';
 import { RunMeter } from '../usage/run-meter';
 import { RunUsageRepository } from '../usage/run-usage.repository';
-import { initiatorOf, routineOccurrenceOf } from '../usage/run-record.core';
+import { initiatorOf, isRoutineEvent, oneRoutineOccurrence, routineOccurrenceOf } from '../usage/run-record.core';
 import { finishedOutcome, usageReceipt, type RunCut, type RunUsageOutcome } from '../usage/usage.core';
 import { RunAbort, type RunAbortReason } from '../agent/run-abort';
 import { planAbortedRun } from '../guards/guard-outcome.core';
@@ -235,7 +235,8 @@ export class RunService {
       return 'idle';
     }
     const staleDecisions = all.filter((event) => event.kind === APPROVAL_DECIDED);
-    const claimed = all.filter((event) => event.kind !== APPROVAL_DECIDED);
+    const { batch: claimed, deferred } = oneRoutineOccurrence(all.filter((event) => event.kind !== APPROVAL_DECIDED));
+    await this.inbox.unclaim(this.db, deferred.map((event) => event.id));
     if (staleDecisions.length > 0) {
       await this.inbox.markDone(this.db, staleDecisions.map((event) => event.id));
       this.logger.warn(
@@ -309,7 +310,8 @@ export class RunService {
     const target = routine.alertTo ?? this.config.defaultReplyTo;
     const notices = budgetNoticeDrafts([requiredMemoryNotice(routine.slug, missing)], target);
     await this.db.transaction(async (tx) => {
-      await this.inbox.markDone(tx, frame.claimed.map((event) => event.id));
+      await this.inbox.markDone(tx, frame.claimed.filter(isRoutineEvent).map((event) => event.id));
+      await this.inbox.unclaim(tx, frame.claimed.filter((event) => !isRoutineEvent(event)).map((event) => event.id));
       await this.outbox.insertDrafts(
         tx,
         frame.scope,

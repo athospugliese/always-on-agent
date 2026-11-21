@@ -32,8 +32,19 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - O parser de frontmatter (agentes e rotinas) virou um helper compartilhado do core.
 - O `continue` da 6c passa a ser reconhecido pelo classificador de controle, e não mais por comparação de texto dentro da run.
 - O `AgentService` recebe as opções da run (medidor, guarda, sinal, modo só leitura e escopo da rotina) num objeto só.
+- Toda tool conta como escrita, salvo as que a slice declara em `readTools`. Uma tool nova sem declaração some no modo só leitura e pede aprovação fora do escopo da rotina, em vez de passar sem controle.
+- O classificador de controle com modelo só decide comandos que apertam o controle (`stop`, `continue`, `pause_all`, `pause_agent`, `read_only_on`). Retomar e sair do modo leitura só valem pelas frases exatas.
+- O heartbeat conta as ocorrências perdidas só a partir da última mudança da rotina, do agente ou dos controles da org, para não alertar sobre o tempo em que tudo estava pausado.
+- Comando de pausa ou de modo que já estava em vigor responde "Nada mudou", em vez de repetir a confirmação.
 
 ### Fixed
+- Uma run executa no máximo uma ocorrência de rotina; as outras voltam para a inbox e rodam nas runs seguintes, cada uma com o próprio recibo.
+- O scheduler filtra os agentes e as orgs pausados no SQL, então timers pausados não ocupam mais o lote de 50 nem atrasam os timers ativos.
+- O classificador com modelo desiste depois de 5 s, e a mensagem segue como comum.
+- A run não pega eventos mais novos que uma mensagem de pessoa ainda sem classificação, preservando a ordem das mensagens.
+- Uma rotina parada por falta de memória obrigatória só fecha o próprio `timer.due`; as mensagens do mesmo lote voltam para a inbox e rodam em seguida.
+- `profile.md` só é gravado no escopo da pessoa; numa run sem pessoa o `memory_write` devolve erro.
+- Uma rotina com erro no heartbeat é registrada no log e não impede a checagem das outras.
 - Um resultado de tool em texto que não passou de 40 KB não conta mais como cortado, e um resultado cortado entra uma vez só nos cortes da run, não uma vez por chamada ao modelo.
 - As escritas `after_delivery` só dependem das mensagens do agente: os avisos do sistema (pausa, orçamento, anti-loop, controle) saem com `carries_effects = false` e não liberam a escrita. Numa run `paused` ou `stopped` elas são descartadas, e numa run `deferred` vão no `pending_state` e voltam para a mensagem da run retomada.
 - Uma escrita `after_delivery` entregue com atraso não sobrescreve o arquivo se ele foi gravado depois; ela fica `discarded`. O `outbox.failed` lista os paths das escritas descartadas.

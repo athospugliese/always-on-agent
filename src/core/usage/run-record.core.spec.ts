@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InboxEvent } from '../inbox/inbox.types';
-import { initiatorOf, routineOccurrenceOf } from './run-record.core';
+import { initiatorOf, oneRoutineOccurrence, routineOccurrenceOf } from './run-record.core';
 
 const routineId = '11111111-1111-4111-8111-111111111111';
 
@@ -39,5 +39,18 @@ describe('routineOccurrenceOf', () => {
     const due = event('timer.due', null, { routineId, dueAt: '2026-11-21T09:00:00.000Z' });
     expect(routineOccurrenceOf([due])).toEqual({ routineId, dueAt: new Date('2026-11-21T09:00:00.000Z') });
     expect(routineOccurrenceOf([event('message.received', 'p1')])).toBeNull();
+  });
+});
+
+describe('oneRoutineOccurrence', () => {
+  it('keeps the first occurrence with the other events and defers the rest', () => {
+    const first = { ...event('timer.due', null, { routineId, dueAt: '2026-11-21T09:00:00.000Z' }), id: 'r1' };
+    const second = { ...event('timer.due', null, { routineId, dueAt: '2026-11-21T10:00:00.000Z' }), id: 'r2' };
+    const message = event('message.received', 'p1');
+    const followup = { ...event('timer.due', null, { kind: 'followup' }), id: 'f1' };
+    expect(oneRoutineOccurrence([first, message, second, followup])).toEqual({
+      batch: [first, message, followup],
+      deferred: [second],
+    });
   });
 });

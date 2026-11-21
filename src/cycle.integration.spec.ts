@@ -1089,7 +1089,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(due.every((event) => event.status === 'done')).toBe(true);
   });
 
-  it('alerts the owner once for a routine occurrence that never ran', async () => {
+  it('alerts the owner once for a routine occurrence that never ran, counting only since the last control change', async () => {
     const hour = (new Date().getUTCHours() + 22) % 24;
     const schedule = `schedule: FREQ=DAILY;BYHOUR=${String(hour)};BYMINUTE=0;BYSECOND=0`;
     const missing = await importRoutine(['timezone: UTC', 'reply_to: discord:chan-hb', 'alert_to: discord:owner-dm']);
@@ -1126,10 +1126,16 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       occurrenceDueAt: occurrence,
     });
 
+    const alertsOf = (routineId: string) => db.select().from(routineAlerts).where(eq(routineAlerts.routineId, routineId));
+    await db.update(agents).set({ updatedAt: new Date() }).where(eq(agents.id, mainAgentId));
+    await app.get(HeartbeatService).check(new Date());
+    expect(await alertsOf(missing.id)).toHaveLength(0);
+
+    await db.update(agents).set({ updatedAt: lastWeek }).where(eq(agents.id, mainAgentId));
+    await db.update(orgs).set({ controlsChangedAt: lastWeek }).where(eq(orgs.id, orgId));
     await app.get(HeartbeatService).check(new Date());
     await app.get(HeartbeatService).check(new Date());
 
-    const alertsOf = (routineId: string) => db.select().from(routineAlerts).where(eq(routineAlerts.routineId, routineId));
     expect(await alertsOf(missing.id)).toEqual([expect.objectContaining({ occurrenceDueAt: occurrence })]);
     expect(await alertsOf(recorded.id)).toHaveLength(0);
     const alerts = (await outboxOf(missing.conversationId)).filter((row) =>

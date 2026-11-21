@@ -28,7 +28,6 @@ export class WebhooksModule implements OnModuleInit {
       name: 'webhooks',
       instructions: WEBHOOKS_INSTRUCTIONS,
       tools: [webhookPost],
-      writeTools: [webhookPost.name],
       destinations: { [webhookPost.name]: webhookDestination },
     });
     this.logger.log(`webhooks configured: ${this.sender.names().join(', ') || 'none'}`);

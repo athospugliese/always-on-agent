@@ -13,6 +13,8 @@ export interface ControlClassifier {
   classify(text: string, agents: ReadonlyArray<AgentName>): Promise<ControlClassification | null>;
 }
 
+const CLASSIFIER_TIMEOUT_MS = 5000;
+
 const classificationSchema = z.object({
   intent: z.enum(CONTROL_INTENTS),
   target: z.string().nullable(),
@@ -31,7 +33,10 @@ export class ModelControlClassifier implements ControlClassifier {
     });
     const roster = agents.map((entry) => `${entry.slug} (${entry.displayName})`).join(', ');
     try {
-      const result = await run(agent, `Agentes: ${roster}\nMensagem: ${JSON.stringify(text)}`, { maxTurns: 1 });
+      const result = await run(agent, `Agentes: ${roster}\nMensagem: ${JSON.stringify(text)}`, {
+        maxTurns: 1,
+        signal: AbortSignal.timeout(CLASSIFIER_TIMEOUT_MS),
+      });
       const parsed = classificationSchema.safeParse(result.finalOutput);
       return parsed.success ? parsed.data : null;
     } catch {

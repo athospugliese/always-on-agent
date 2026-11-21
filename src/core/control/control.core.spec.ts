@@ -46,6 +46,13 @@ describe('decideControl', () => {
     expect(decideControl(null, { intent: 'pause_all', target: null, confidence: 0.79 })).toEqual({ intent: 'none', target: null });
     expect(decideControl(null, null)).toEqual({ intent: 'none', target: null });
   });
+
+  it('never lets the model loosen a control', () => {
+    for (const intent of ['resume_all', 'resume_agent', 'read_only_off'] as const) {
+      expect(decideControl(null, { intent, target: null, confidence: 1 })).toEqual({ intent: 'none', target: null });
+    }
+    expect(decideControl({ intent: 'resume_all', target: null, confidence: 1 }, null)).toEqual({ intent: 'resume_all', target: null });
+  });
 });
 
 describe('needsControlClassification', () => {

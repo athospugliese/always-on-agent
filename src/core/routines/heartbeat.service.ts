@@ -31,9 +31,17 @@ export class HeartbeatService {
 
   async check(now: Date): Promise<number> {
     let alerts = 0;
-    const paused = await this.controls.pausedAgentIds();
-    for (const routine of (await this.routines.listActive()).filter((entry) => !paused.has(entry.agentId))) {
-      alerts += await this.checkRoutine(routine, now);
+    const controls = await this.controls.agentControls();
+    for (const routine of await this.routines.listActive()) {
+      const control = controls.get(routine.agentId);
+      if (control === undefined || control.paused) {
+        continue;
+      }
+      try {
+        alerts += await this.checkRoutine(routine, control.changedAt, now);
+      } catch (error) {
+        this.logger.error(`heartbeat failed slug=${routine.slug}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
     if (alerts > 0) {
       await this.trigger.triggerDispatch();
@@ -41,14 +49,15 @@ export class HeartbeatService {
     return alerts;
   }
 
-  private async checkRoutine(routine: Routine, now: Date): Promise<number> {
+  private async checkRoutine(routine: Routine, controlsChangedAt: Date, now: Date): Promise<number> {
     const anchor = await this.routines.timerAnchorOf(routine.id);
     if (anchor === null) {
       return 0;
     }
     const timezone =
       routine.timezone ?? (await this.timezones.timezoneFor(routine.orgId, routine.agentId, routine.ownerPersonId));
-    const window = heartbeatWindow(routine.updatedAt, now, this.config.routineHeartbeatMs);
+    const since = new Date(Math.max(routine.updatedAt.getTime(), controlsChangedAt.getTime()));
+    const window = heartbeatWindow(since, now, this.config.routineHeartbeatMs);
     const due = dueOccurrences({ rrule: routine.rrule, timezone, anchor }, window);
     if (due.length === 0) {
       return 0;

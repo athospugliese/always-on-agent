@@ -1,4 +1,4 @@
-import type { ToolContribution } from '../registry/tool.registry';
+import { isWriteTool, type ToolContribution } from '../registry/tool.registry';
 import { outsideRoutineScope, type RoutineScope } from '../routines/routine.core';
 import { runtimeOf } from './run-context';
 
@@ -7,11 +7,10 @@ export const withRoutineScope = (
   scope: RoutineScope,
 ): ReadonlyArray<ToolContribution> =>
   contributions.map((contribution) => {
-    const writes = new Set(contribution.writeTools ?? []);
     return {
       ...contribution,
       tools: contribution.tools.map((tool) => {
-        if (tool.type !== 'function' || !writes.has(tool.name)) {
+        if (tool.type !== 'function' || !isWriteTool(contribution, tool.name)) {
           return tool;
         }
         const destinationOf = contribution.destinations?.[tool.name];

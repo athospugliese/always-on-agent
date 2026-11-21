@@ -18,7 +18,6 @@ export class ChatModule implements OnModuleInit {
       name: 'chat',
       instructions: CHAT_INSTRUCTIONS,
       tools: [sendTool],
-      writeTools: [sendTool.name],
       replyTools: [sendTool.name],
       destinations: { [sendTool.name]: sendDestination },
     });

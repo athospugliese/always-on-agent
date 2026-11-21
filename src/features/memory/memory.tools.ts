@@ -8,6 +8,7 @@ import {
   validateReadPath,
 } from '../../core/memory/memory.core';
 import { toolFailure } from '../../core/guards/tool-failure.core';
+import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../core/memory/profile.core';
 import { describeMemoryAccessError } from '../../core/routines/routine.core';
 
 const contextOf = runtimeOf;
@@ -67,6 +68,9 @@ export const memoryWriteTool = tool({
     const access = context.checkWrite();
     if (!access.ok) {
       return toolFailure(describeMemoryAccessError(access.error));
+    }
+    if (!profileFitsScope(path, access.value.kind)) {
+      return toolFailure(PROFILE_OUTSIDE_PERSON);
     }
     const planned = planMemoryWrite(path, content);
     if (!planned.ok) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planMemoryWrite } from './memory.core';
-import { parseProfile, timezoneFromProfile } from './profile.core';
+import { parseProfile, profileFitsScope, timezoneFromProfile } from './profile.core';
 
 describe('parseProfile', () => {
   it('reads the timezone from the frontmatter', () => {
@@ -35,5 +35,13 @@ describe('planMemoryWrite for profile.md', () => {
       ok: false,
       error: { kind: 'invalidProfile' },
     });
+  });
+});
+
+describe('profileFitsScope', () => {
+  it('only lets a person scope hold profile.md', () => {
+    expect(profileFitsScope('profile.md', 'person')).toBe(true);
+    expect(profileFitsScope('profile.md', 'agent')).toBe(false);
+    expect(profileFitsScope('notes/a.md', 'agent')).toBe(true);
   });
 });

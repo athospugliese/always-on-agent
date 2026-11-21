@@ -110,6 +110,14 @@ export const classifyByRules = (text: string, agents: ReadonlyArray<AgentName>):
   return null;
 };
 
+const MODEL_DECIDABLE: ReadonlySet<ControlIntent> = new Set<ControlIntent>([
+  'stop',
+  'continue',
+  'pause_all',
+  'pause_agent',
+  'read_only_on',
+]);
+
 export const decideControl = (
   byRules: ControlClassification | null,
   byModel: ControlClassification | null,
@@ -118,7 +126,7 @@ export const decideControl = (
   if (byRules !== null) {
     return { intent: byRules.intent, target: byRules.target };
   }
-  if (byModel === null || byModel.intent === 'none' || byModel.confidence < threshold) {
+  if (byModel === null || !MODEL_DECIDABLE.has(byModel.intent) || byModel.confidence < threshold) {
     return { intent: 'none', target: null };
   }
   return { intent: byModel.intent, target: byModel.target };

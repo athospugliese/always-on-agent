@@ -1,5 +1,6 @@
 import type { InboxEvent, ReplyTarget } from '../inbox/inbox.types';
 import { z } from 'zod';
+import { assertNever } from '../shared/assert-never';
 import type { ControlIntent } from './control.core';
 
 export type Controls = Readonly<{ orgPaused: boolean; orgReadOnly: boolean; agentPaused: boolean; agentReadOnly: boolean }>;
@@ -46,8 +47,12 @@ export const planControl = (
       return decision.target === null
         ? { kind: 'org', flag: 'read_only', value: decision.intent === 'read_only_on' }
         : { kind: 'agent', agentId, flag: 'read_only', value: decision.intent === 'read_only_on' };
+    default:
+      return assertNever(decision.intent);
   }
 };
+
+const ALREADY_IN_PLACE = 'Entendi, mas isso já estava assim. Nada mudou.';
 
 export const controlNotice = (effect: ControlEffect, changed: boolean, agentName: string): string | null => {
   switch (effect.kind) {
@@ -58,6 +63,9 @@ export const controlNotice = (effect: ControlEffect, changed: boolean, agentName
     case 'unknownAgent':
       return `Não achei nenhum agente chamado ${effect.target}.`;
     case 'org':
+      if (!changed) {
+        return ALREADY_IN_PLACE;
+      }
       if (effect.flag === 'paused') {
         return effect.value
           ? 'Entendi: pausar tudo. Nenhum agente começa uma run até você mandar "retomar tudo".'
@@ -67,6 +75,9 @@ export const controlNotice = (effect: ControlEffect, changed: boolean, agentName
         ? 'Entendi: modo só leitura para todos os agentes. Eles só leem e respondem até você mandar "modo escrita".'
         : 'Entendi: modo escrita de volta para todos os agentes.';
     case 'agent':
+      if (!changed) {
+        return ALREADY_IN_PLACE;
+      }
       if (effect.flag === 'paused') {
         return effect.value
           ? `Entendi: pausar ${agentName}. As mensagens para ele esperam até "${agentName} retomar".`
@@ -75,6 +86,8 @@ export const controlNotice = (effect: ControlEffect, changed: boolean, agentName
       return effect.value
         ? `Entendi: ${agentName} em modo só leitura.`
         : `Entendi: ${agentName} de volta ao modo escrita.`;
+    default:
+      return assertNever(effect);
   }
 };
 
