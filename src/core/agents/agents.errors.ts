@@ -1,4 +1,5 @@
 import type { AgentId, AgentVersionId } from '../shared/ids';
+import { describeAgentToolsError, type AgentToolsError } from '../tools/tools.errors';
 
 export type AgentLookupError =
   | Readonly<{ kind: 'agentNotFound'; agentId: AgentId }>
@@ -44,5 +45,21 @@ export const describeDefinitionError = (error: DefinitionError): string => {
       return `Campos inválidos no frontmatter: ${error.issues.join('; ')}`;
     case 'emptyInstructions':
       return 'O corpo do arquivo (as instruções do agente) está vazio.';
+  }
+};
+
+export type AgentImportError =
+  | Readonly<{ kind: 'definition'; error: DefinitionError }>
+  | Readonly<{ kind: 'tools'; error: AgentToolsError }>
+  | Readonly<{ kind: 'agentArchived'; slug: string }>;
+
+export const describeAgentImportError = (error: AgentImportError): string => {
+  switch (error.kind) {
+    case 'definition':
+      return describeDefinitionError(error.error);
+    case 'tools':
+      return describeAgentToolsError(error.error);
+    case 'agentArchived':
+      return `O agente ${error.slug} está arquivado. Desarquive antes de importar o arquivo dele.`;
   }
 };

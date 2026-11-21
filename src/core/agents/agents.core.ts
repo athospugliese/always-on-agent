@@ -50,6 +50,26 @@ export type AgentVersion = Readonly<{
 
 export type ResolvedAgent = Readonly<{ identity: AgentIdentity; version: AgentVersion }>;
 
+export type NewAgentVersion = Readonly<{
+  description: string;
+  instructions: string;
+  model: ModelAlias;
+  toolNames: ReadonlyArray<string>;
+  toolConfig: Readonly<Record<string, unknown>>;
+}>;
+
+export type NewAgent = Readonly<{
+  id: AgentId;
+  orgId: OrgId;
+  slug: string;
+  displayName: string;
+  avatarUrl: string | null;
+  homeConversationId: ConversationId;
+  version: NewAgentVersion;
+}>;
+
+export type AgentAppearance = Readonly<{ displayName: string; avatarUrl: string | null }>;
+
 export const scopeForAgent = (
   agent: AgentOwner,
   conversationId: ConversationId,

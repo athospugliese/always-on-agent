@@ -6,12 +6,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ## [Unreleased]
 
 ### Added
+- O `npm run seed` avisa quando um agente existe no banco e não tem mais arquivo em `agents/`. Nada é arquivado sozinho.
 - Desenho do refactor de tools e tipos em `.claude/docs/tools.md`: factory `defineTool`, nova API do `ToolRegistry`, classes de tool, branded IDs e separação de contratos e erros por módulo.
 - Factory `defineTool` (ainda sem uso pelas tools atuais): a tool declara schema, classe (`read`, `stage`, `external`), aprovação, destino e config num lugar só e recebe o contexto da run pronto. A factory transforma erro esperado em falha marcada (conta para a trava anti-loop), valida o trecho de `tool_config` da tool e corta a saída acima de 40 KB já na saída da tool, com o aviso dentro do limite, de modo que um segundo corte não repete o aviso e o recibo da run continua com o corte `toolOutput`. Para testes, `runTool` e `fakeToolRunContext` executam uma tool sem o SDK.
 - Desenho do catálogo de agentes em `.claude/docs/agents.md`: fachada de leitura `AgentDirectory`, `AgentImportService`, factory pura `buildAgentSpec`, ficha do agente (`description`, gravada na versão) e ciclo de vida com o status `archived`. O `data-model.md` ganha a coluna e a seção de ciclo de vida.
 - Seleção e validação de tools como funções puras (ainda sem uso pela app): pedir uma tool que não existe devolve erro com os nomes em vez de descartá-la calada, a seleção sai em ordem estável de nome, o modo só leitura mantém as tools de leitura e as marcadas para ficar, cada tool vira uma seção própria do prompt, a definição de um agente é conferida de uma vez (nomes, trecho de `tool_config` de cada tool, config para tool não selecionada, e aviso de agente sem a tool de resposta) e o texto do pedido de aprovação vem da própria tool, com o JSON dos argumentos como fallback.
 
 ### Changed
+- O import de `agents/*.md` sai do `seed.ts` e vira o `AgentImportService`, no núcleo: lê o arquivo, confere as tools no `ToolRegistry`, decide por função pura e aplica tudo numa transação. O `npm run seed` passa a subir os módulos que registram tools, então valida contra o mesmo catálogo da app, sem lista montada à mão.
+- As escritas de agente ficam fechadas no módulo de agentes: o ESLint recusa o import do repositório de agentes em qualquer outro lugar, testes incluídos.
+- Os registries (`ToolRegistry`, `EventRouter`, `ChannelRegistry`) e as tools do núcleo passam a subir num módulo próprio, que o seed e o inject reutilizam.
 - A leitura de agentes passa por uma fachada só, o `AgentDirectory` (`resolve`, `resolveVersion`, `listActive` e `findBySlug`, com erro esperado como valor): inbox, controle, worker, heartbeat, import de rotinas e o `npm run inject` deixam de usar o repositório de agentes. A conferência das tools na subida da app muda para o módulo de agentes.
 - O roteamento e o classificador de controle passam a receber a ficha de cada agente ativo (slug, nome e `description`), lida da versão ativa. A escolha continua por menção ao nome.
 - Migration `0014`: coluna `description` em `agent_versions` (vazia nas versões que já existem) e o status `archived` em `agents`. Um agente arquivado deixa de ser resolvido, como um desabilitado.
@@ -30,6 +34,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Skill `vertical-slice` reescrita para o código atual: estrutura da slice, `defineTool`, registro no module, IDs e tipos, anti-patterns novos e o passo a passo de criar uma tool com teste via `runTool`. Glossário, doc do SDK, `tools.md` e `CLAUDE.md` descrevem definição de tool, classe de tool, tool built-in e branded ID.
 
 ### Fixed
+- Mudar só o `display_name` ou o `avatar_url` no arquivo do agente passa a atualizar o agente, sem criar versão. Antes a mudança era ignorada até outra parte da definição mudar.
+- A ordem das chaves do `tool_config` deixa de criar uma versão nova de agente a cada seed: a comparação ignora a ordem em que o YAML e o banco devolvem as chaves.
+- O número da versão nova de um agente é calculado dentro da transação do import, a partir da maior versão existente.
 - A orientação do `timer.due` ("cumpra a nota; se não houver nada útil a dizer, fique em silêncio") vai no texto do próprio evento, e o papel de `instructions.md` e de `notes/index.md` vai no cabeçalho de cada arquivo no preâmbulo de memória. Presas a uma tool só, essas frases sumiam do prompt no modo só leitura ou num agente sem aquela tool.
 - O `tool_config` do `webhook_post` recusa no load um nome fora do formato de nome de webhook, então uma URL colada no arquivo do agente não chega ao banco.
 - A recusa do `webhook_post` diz "Nenhum webhook liberado para este agente" quando a lista do agente está vazia, em vez de "Nenhum webhook configurado", que era falso com webhook no ambiente.

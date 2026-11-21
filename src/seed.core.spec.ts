@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BASELINE_MEMORY, describeSeeded, resolveOwner } from './seed.core';
+import { BASELINE_MEMORY, describeAgentSeed, describeAgentWithoutFile, describeSeeded, resolveOwner } from './seed.core';
 import { personIdForDiscordUser } from './features/discord/discord.core';
 
 describe('resolveOwner', () => {
@@ -27,5 +27,23 @@ describe('describeSeeded', () => {
 
   it('covers both baseline files', () => {
     expect(BASELINE_MEMORY.map((file) => file.path)).toEqual(['instructions.md', 'notes/index.md']);
+  });
+});
+
+describe('describeAgentSeed', () => {
+  it('says what the import did to the agent', () => {
+    const result = { slug: 'ferro', version: 2, warnings: [] };
+    expect(describeAgentSeed({ ...result, outcome: 'created', version: 1 })).toBe('agent ferro: created with version 1');
+    expect(describeAgentSeed({ ...result, outcome: 'newVersion' })).toBe('agent ferro: definition changed, version 2 activated');
+    expect(describeAgentSeed({ ...result, outcome: 'identityUpdated' })).toBe(
+      'agent ferro: name or avatar updated, still on version 2',
+    );
+    expect(describeAgentSeed({ ...result, outcome: 'unchanged' })).toBe('agent ferro: already up to date');
+  });
+
+  it('warns about a catalog agent that lost its file without archiving it', () => {
+    expect(describeAgentWithoutFile('velho')).toBe(
+      'agent velho: aviso: existe no banco e não tem arquivo em agents/. Nada foi arquivado.',
+    );
   });
 });

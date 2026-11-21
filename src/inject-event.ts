@@ -7,7 +7,8 @@ import { NestFactory } from '@nestjs/core';
 import { APP_CONFIG, ConfigModule } from './core/config/config.module';
 import type { AppConfig } from './core/config/config.core';
 import { AgentDirectory } from './core/agents/agent.directory';
-import { AgentRepository } from './core/agents/agent.repository';
+import { AgentsModule } from './core/agents/agents.module';
+import { RegistriesModule } from './core/registries.module';
 import { describeAgentLookupError } from './core/agents/agents.errors';
 import { ApprovalRepository } from './core/approval/approval.repository';
 import { DbModule } from './core/db/db.module';
@@ -28,6 +29,8 @@ import {
   imports: [
     ConfigModule,
     DbModule,
+    RegistriesModule,
+    AgentsModule,
     BullModule.forRootAsync({
       inject: [APP_CONFIG],
       useFactory: (config: AppConfig) => ({
@@ -37,7 +40,7 @@ import {
     }),
     BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }, { name: CONTROL_QUEUE }),
   ],
-  providers: [InboxRepository, InboxService, TriggerService, AgentRepository, AgentDirectory, OrgRepository, ApprovalRepository],
+  providers: [InboxRepository, InboxService, TriggerService, OrgRepository, ApprovalRepository],
 })
 class InjectEventModule {}
 

@@ -2,8 +2,17 @@ import { stringify } from 'yaml';
 import { z } from 'zod';
 import { splitFrontmatter } from '../shared/frontmatter.core';
 import { err, ok, type Result } from '../shared/result';
-import { MODEL_ALIASES, type ModelAlias } from './agents.core';
-import type { DefinitionError } from './agents.errors';
+import type { AgentId, AgentVersionId, ConversationId, OrgId } from '../shared/ids';
+import {
+  MODEL_ALIASES,
+  type AgentAppearance,
+  type AgentIdentity,
+  type AgentVersion,
+  type ModelAlias,
+  type NewAgent,
+  type NewAgentVersion,
+} from './agents.core';
+import type { AgentImportError, DefinitionError } from './agents.errors';
 
 const frontmatterSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -77,10 +86,108 @@ export type VersionShape = Readonly<{
   toolConfig: Readonly<Record<string, unknown>>;
 }>;
 
+const withSortedKeys = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(withSortedKeys);
+  }
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([key, inner]) => [key, withSortedKeys(inner)]),
+  );
+};
+
+export const stableJson = (value: unknown): string => JSON.stringify(withSortedKeys(value));
+
 export const definitionMatchesVersion = (definition: AgentDefinition, version: VersionShape): boolean =>
   definition.description === version.description &&
   definition.instructions === version.instructions &&
   definition.model === version.model &&
   definition.toolNames.length === version.toolNames.length &&
   definition.toolNames.every((name, index) => name === version.toolNames[index]) &&
-  JSON.stringify(definition.toolConfig) === JSON.stringify(version.toolConfig);
+  stableJson(definition.toolConfig) === stableJson(version.toolConfig);
+
+export type AgentImportSubject = Readonly<{
+  identity: AgentIdentity;
+  activeVersion: AgentVersion | null;
+  latestVersionNumber: number;
+}>;
+
+export type AgentImportIds = Readonly<{
+  agentId: AgentId;
+  versionId: AgentVersionId;
+  homeConversationId: ConversationId;
+}>;
+
+export type AgentImportPlan =
+  | Readonly<{ kind: 'create'; agent: NewAgent; versionId: AgentVersionId; version: number }>
+  | Readonly<{
+      kind: 'newVersion';
+      agentId: AgentId;
+      versionId: AgentVersionId;
+      version: number;
+      definition: NewAgentVersion;
+      appearance: AgentAppearance;
+    }>
+  | Readonly<{ kind: 'updateIdentity'; agentId: AgentId; version: number; appearance: AgentAppearance }>
+  | Readonly<{ kind: 'unchanged'; version: number }>;
+
+const versionOf = (definition: AgentDefinition): NewAgentVersion => ({
+  description: definition.description,
+  instructions: definition.instructions,
+  model: definition.model,
+  toolNames: definition.toolNames,
+  toolConfig: definition.toolConfig,
+});
+
+export const planAgentImport = (
+  definition: AgentDefinition,
+  orgId: OrgId,
+  existing: AgentImportSubject | null,
+  ids: AgentImportIds,
+): Result<AgentImportPlan, AgentImportError> => {
+  const appearance = { displayName: definition.displayName, avatarUrl: definition.avatarUrl };
+  if (existing === null) {
+    return ok({
+      kind: 'create',
+      versionId: ids.versionId,
+      version: 1,
+      agent: {
+        id: ids.agentId,
+        orgId,
+        slug: definition.slug,
+        ...appearance,
+        homeConversationId: ids.homeConversationId,
+        version: versionOf(definition),
+      },
+    });
+  }
+  const { identity, activeVersion, latestVersionNumber } = existing;
+  if (identity.status === 'archived') {
+    return err({ kind: 'agentArchived', slug: identity.slug });
+  }
+  if (activeVersion === null || !definitionMatchesVersion(definition, activeVersion)) {
+    return ok({
+      kind: 'newVersion',
+      agentId: identity.id,
+      versionId: ids.versionId,
+      version: latestVersionNumber + 1,
+      definition: versionOf(definition),
+      appearance,
+    });
+  }
+  const sameAppearance = identity.displayName === appearance.displayName && identity.avatarUrl === appearance.avatarUrl;
+  return ok(
+    sameAppearance
+      ? { kind: 'unchanged', version: activeVersion.version }
+      : { kind: 'updateIdentity', agentId: identity.id, version: activeVersion.version, appearance },
+  );
+};
+
+export const slugsWithoutFile = (
+  catalogSlugs: ReadonlyArray<string>,
+  importedSlugs: ReadonlyArray<string>,
+): ReadonlyArray<string> => catalogSlugs.filter((slug) => !importedSlugs.includes(slug));

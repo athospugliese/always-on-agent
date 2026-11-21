@@ -1,3 +1,4 @@
+export { AgentImportService, type AgentImportOutcome, type AgentImportResult } from './agent-import.service';
 export { AgentDirectory } from './agent.directory';
 export {
   scopeForAgent,
@@ -6,4 +7,9 @@ export {
   type AgentStatus,
   type ResolvedAgent,
 } from './agents.core';
-export { describeAgentLookupError, type AgentLookupError } from './agents.errors';
+export {
+  describeAgentImportError,
+  describeAgentLookupError,
+  type AgentImportError,
+  type AgentLookupError,
+} from './agents.errors';
