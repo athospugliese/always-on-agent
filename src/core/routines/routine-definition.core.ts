@@ -4,7 +4,8 @@ import { splitFrontmatter } from '../shared/frontmatter.core';
 import { err, ok, type Result } from '../shared/result';
 import { nextOccurrence } from '../scheduler/recurrence.core';
 import { describeRecurrenceError } from '../scheduler/scheduler.errors';
-import { MEMORY_ACCESS_LEVELS, type MemoryAccess, type RequiredFile, type Routine } from './routine.core';
+import { MEMORY_ACCESS_LEVELS, type MemoryAccess, type RequiredFile, type Routine, type RoutineEventKind } from './routine.core';
+import { dreamConversationOf } from '../memory/dream.core';
 import type { RoutineDefinitionError, RoutineImportError } from './routines.errors';
 import type { AgentId, ConversationId, OrgId, PersonId, RoutineId } from '../shared/ids';
 
@@ -29,6 +30,7 @@ const frontmatterSchema = z.object({
   allowed_tools: z.array(z.string().min(1)).default([]),
   allowed_destinations: z.array(targetSchema).default([]),
   status: z.enum(['active', 'disabled']).default('active'),
+  event: z.enum(['timer.due', 'memory.dream']).default('timer.due'),
 });
 
 export type RoutineDefinition = Readonly<{
@@ -45,6 +47,7 @@ export type RoutineDefinition = Readonly<{
   allowedTools: ReadonlyArray<string>;
   allowedDestinations: ReadonlyArray<string>;
   status: 'active' | 'disabled';
+  eventKind: RoutineEventKind;
   initialMessage: string;
 }>;
 
@@ -84,6 +87,7 @@ export const parseRoutineDefinition = (raw: string): Result<RoutineDefinition, R
     allowedTools: fields.allowed_tools,
     allowedDestinations: fields.allowed_destinations,
     status: fields.status,
+    eventKind: fields.event,
     initialMessage: split.value.body,
   });
 };
@@ -141,7 +145,7 @@ export const planRoutineImport = (
       orgId: context.orgId,
       agentId: context.agentId,
       slug: definition.slug,
-      conversationId: context.conversationId,
+      conversationId: definition.eventKind === 'memory.dream' ? dreamConversationOf(context.agentId) : context.conversationId,
       ownerPersonId: context.ownerPersonId,
       rrule: definition.rrule,
       timezone: definition.timezone,
@@ -155,6 +159,7 @@ export const planRoutineImport = (
       allowedTools: definition.allowedTools,
       allowedDestinations: definition.allowedDestinations,
       status: definition.status,
+      eventKind: definition.eventKind,
       updatedAt: context.now,
     },
     firstDueAt: next.value,

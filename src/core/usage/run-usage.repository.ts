@@ -40,6 +40,16 @@ export class RunUsageRepository {
     return result.rows.map((row) => ({ slug: row.slug, runs: Number(row.runs), p50Ms: row.p50, p95Ms: row.p95 }));
   }
 
+  async lastRoutineRun(routineId: RoutineId): Promise<Date | null> {
+    const [row] = await this.db
+      .select({ createdAt: runUsage.createdAt })
+      .from(runUsage)
+      .where(and(eq(runUsage.routineId, routineId), inArray(runUsage.outcome, ['sent', 'silent'])))
+      .orderBy(desc(runUsage.createdAt))
+      .limit(1);
+    return row?.createdAt ?? null;
+  }
+
   async recentRoutineCosts(routineId: RoutineId, limit: number): Promise<ReadonlyArray<number>> {
     const rows = await this.db
       .select({ costUsd: runUsage.costUsd })

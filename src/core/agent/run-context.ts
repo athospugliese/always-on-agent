@@ -29,7 +29,7 @@ export interface MemoryStore {
 }
 
 export interface SessionStore {
-  range(fromSeq: number, toSeq: number): Promise<ReadonlyArray<SessionReadItem>>;
+  range(fromSeq: number, toSeq: number, sessionId: string | null): Promise<ReadonlyArray<SessionReadItem>>;
   resultOf(callId: string): Promise<unknown>;
   search(query: string, limit: number): Promise<ReadonlyArray<SessionHit>>;
 }
@@ -126,8 +126,8 @@ export class AgentRunContext implements ToolRunContext {
     return { memory: memoryHits, session: sessionHits };
   }
 
-  sessionRange(fromSeq: number, toSeq: number): Promise<ReadonlyArray<SessionReadItem>> {
-    return this.stores.session.range(fromSeq, toSeq);
+  sessionRange(fromSeq: number, toSeq: number, sessionId: string | null = null): Promise<ReadonlyArray<SessionReadItem>> {
+    return this.stores.session.range(fromSeq, toSeq, sessionId);
   }
 
   async toolOutput(callId: string): Promise<string | null> {

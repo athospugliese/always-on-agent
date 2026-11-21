@@ -14,17 +14,25 @@ export const sessionReadTool = defineTool({
     to_seq: z.number().int().nullable().default(null),
     call_id: z.string().nullable().default(null),
     offset: z.number().int().nullable().default(null),
+    session_id: z
+      .string()
+      .nullable()
+      .default(null)
+      .describe('Só na passada de dreaming: a sessão de outra conversa do agente, como aparece em memory_search.'),
   }),
   toolClass: 'read',
   approval: 'never',
   execute: async (input, { run }) => {
+    if (input.session_id !== null && !run.scope.dreaming) {
+      return err('session_id só vale na passada de dreaming; aqui você relê a própria sessão.');
+    }
     const request = planSessionRead(input);
     if (request === null) {
       return err('Informe from_seq (e to_seq) ou call_id.');
     }
     switch (request.kind) {
       case 'range':
-        return ok(renderSessionRange(await run.sessionRange(request.fromSeq, request.toSeq), request));
+        return ok(renderSessionRange(await run.sessionRange(request.fromSeq, request.toSeq, input.session_id), request));
       case 'output':
         return ok(renderOutputSlice(request.callId, await run.toolOutput(request.callId), request.offset));
     }

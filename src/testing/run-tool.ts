@@ -32,6 +32,7 @@ export const FAKE_RUN_SCOPE: RunScope = {
   memoryAccess: FULL_MEMORY_ACCESS,
   toolConfig: {},
   toolOutputBytes: 40 * 1024,
+  dreaming: false,
 };
 
 const memoryStoreOf = (scope: RunScope, files: FakeRunState['memory']): MemoryStore => {
@@ -69,10 +70,10 @@ const memoryStoreOf = (scope: RunScope, files: FakeRunState['memory']): MemorySt
 const resultSchema = z.object({ type: z.literal('function_call_result'), callId: z.string() });
 
 const sessionStoreOf = (items: FakeRunState['session']): SessionStore => ({
-  range: (fromSeq, toSeq) =>
+  range: (fromSeq, toSeq, sessionId) =>
     Promise.resolve(
       items.flatMap((item, index) =>
-        index + 1 >= fromSeq && index + 1 <= toSeq ? [{ seq: index + 1, kind: 'item' as const, item }] : [],
+        sessionId === null && index + 1 >= fromSeq && index + 1 <= toSeq ? [{ seq: index + 1, kind: 'item' as const, item }] : [],
       ),
     ),
   resultOf: (callId) =>

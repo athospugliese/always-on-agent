@@ -72,6 +72,14 @@ export class MemoryRepository {
     }));
   }
 
+  async filesOf(scope: MemoryScope): Promise<ReadonlyArray<Readonly<{ path: string; content: string; updatedAt: Date }>>> {
+    return this.db
+      .select({ path: memory.path, content: memory.content, updatedAt: memory.updatedAt })
+      .from(memory)
+      .where(matchesScope(scope))
+      .orderBy(asc(memory.path));
+  }
+
   async loadVersioned(scope: MemoryScope, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, VersionedFile>> {
     const rows = await this.db
       .select({ path: memory.path, content: memory.content, version: sql<string>`${memory.updatedAt}::text` })

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { quote } from '../../approval/approval.core';
-import { checkNoteEvidence, INSTRUCTIONS_PATH, planMemoryWrite, validateReadPath } from '../../memory/memory.core';
+import { checkNoteEvidence, INSTRUCTIONS_PATH, planDreamWrite, planMemoryWrite, validateReadPath } from '../../memory/memory.core';
+import { isDreamWritablePath } from '../../memory/dream.core';
 import { describeMemoryError } from '../../memory/memory.errors';
 import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../memory/profile.core';
 import { describeMemoryAccessError } from '../../routines/routines.errors';
@@ -71,7 +72,10 @@ export const memoryWriteTool = defineTool({
     if (!profileFitsScope(path, access.value.kind)) {
       return err(PROFILE_OUTSIDE_PERSON);
     }
-    const planned = planMemoryWrite(path, content);
+    if (run.scope.dreaming && !isDreamWritablePath(path)) {
+      return err(`Na passada de dreaming só wiki/<slug>.md e notes/<tema>.md podem ser gravados, nunca ${path}.`);
+    }
+    const planned = run.scope.dreaming ? planDreamWrite(path, content) : planMemoryWrite(path, content);
     if (!planned.ok) {
       return err(describeMemoryError(planned.error));
     }

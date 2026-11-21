@@ -121,6 +121,78 @@ export class SessionRepository {
     return rows.map((row) => ({ seq: row.seq, kind: row.kind === 'summary' ? 'summary' : 'item', item: row.item }));
   }
 
+  async readAgentRange(
+    agentId: AgentId,
+    sessionId: string,
+    fromSeq: number,
+    toSeq: number,
+  ): Promise<ReadonlyArray<SessionReadItem>> {
+    const [owned] = await this.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.agentId, agentId), sql`${sessions.id}::text = ${sessionId}`));
+    return owned === undefined ? [] : this.readRange(owned.id, fromSeq, toSeq);
+  }
+
+  async searchAgent(agentId: AgentId, exceptConversation: ConversationId, query: string, limit: number): Promise<ReadonlyArray<SessionHit>> {
+    if (query === '') {
+      return [];
+    }
+    const tsQuery = sql`websearch_to_tsquery('simple', ${query})`;
+    const rows = await this.db
+      .select({
+        seq: sessionItems.seq,
+        createdAt: sessionItems.createdAt,
+        sessionId: sessionItems.sessionId,
+        snippet: sql<string>`ts_headline('simple', ${sessionItems.item}::text, ${tsQuery}, 'MaxWords=25, MinWords=8, MaxFragments=1')`,
+      })
+      .from(sessionItems)
+      .innerJoin(sessions, eq(sessions.id, sessionItems.sessionId))
+      .where(
+        and(
+          eq(sessions.agentId, agentId),
+          ne(sessions.conversationId, exceptConversation),
+          sql`${sessionItems.search} @@ ${tsQuery}`,
+        ),
+      )
+      .orderBy(desc(sql`ts_rank(${sessionItems.search}, ${tsQuery})`))
+      .limit(limit);
+    return rows.map((row) => ({ seq: row.seq, createdAt: row.createdAt, snippet: row.snippet, sessionId: row.sessionId }));
+  }
+
+  async activitySince(
+    agentId: AgentId,
+    exceptConversation: ConversationId,
+    since: Date | null,
+  ): Promise<ReadonlyArray<Readonly<{ sessionId: string; items: number; lastAt: Date }>>> {
+    const rows = await this.db
+      .select({
+        sessionId: sessionItems.sessionId,
+        items: sql<number>`count(*)::int`,
+        lastAt: sql<Date>`max(${sessionItems.createdAt})`,
+      })
+      .from(sessionItems)
+      .innerJoin(sessions, eq(sessions.id, sessionItems.sessionId))
+      .where(
+        and(
+          eq(sessions.agentId, agentId),
+          ne(sessions.conversationId, exceptConversation),
+          since === null ? undefined : sql`${sessionItems.createdAt} > ${since.toISOString()}::timestamptz`,
+        ),
+      )
+      .groupBy(sessionItems.sessionId);
+    return rows.map((row) => ({ sessionId: row.sessionId, items: row.items, lastAt: new Date(row.lastAt) }));
+  }
+
+  async summaryBytes(agentId: AgentId): Promise<number> {
+    const [row] = await this.db
+      .select({ bytes: sql<number>`coalesce(sum(octet_length(${sessionItems.item}::text)), 0)::int` })
+      .from(sessionItems)
+      .innerJoin(sessions, eq(sessions.id, sessionItems.sessionId))
+      .where(and(eq(sessions.agentId, agentId), eq(sessionItems.kind, 'summary')));
+    return row?.bytes ?? 0;
+  }
+
   async resultOf(sessionId: SessionId, callId: string): Promise<unknown> {
     const [row] = await this.db
       .select({ item: sessionItems.item })

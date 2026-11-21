@@ -21,6 +21,7 @@ import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
 import { activeTaskBlock, parseActiveTask } from '../memory/task.core';
+import { buildDreamBlock, DREAM_MAX_TURNS, isWikiPath, MEMORY_DREAM } from '../memory/dream.core';
 import {
   COMPACTION_SOURCE,
   compactionSourceId,
@@ -136,6 +137,7 @@ type RunFrame = Readonly<{
   readOnly: boolean;
   startedAt: Date;
   limits: AgentLimits;
+  dreaming: boolean;
 }>;
 
 @Injectable()
@@ -491,7 +493,23 @@ export class RunService {
       });
     }
     const taskBlock = await this.activeTasks(frame.scope, access, taskPathsOf(frame.claimed));
-    return taskBlock === null ? memoryPreamble.text : `${memoryPreamble.text}\n\n${taskBlock}`;
+    const dreamBlock = frame.dreaming ? await this.dreamBlock(frame) : null;
+    return [memoryPreamble.text, taskBlock, dreamBlock].filter((part): part is string => part !== null).join('\n\n');
+  }
+
+  private async dreamBlock(frame: RunFrame): Promise<string> {
+    const files = await this.memory.filesOf({ kind: 'agent', orgId: frame.scope.orgId, agentId: frame.scope.agentId });
+    const since = frame.routine === null ? null : await this.usage.lastRoutineRun(frame.routine.id);
+    return buildDreamBlock({
+      since,
+      wiki: new Map(files.filter((file) => isWikiPath(file.path)).map((file) => [file.path, file.content] as const)),
+      notes: files
+        .filter((file) => file.path.startsWith('notes/'))
+        .map((file) => ({ path: file.path, bytes: Buffer.byteLength(file.content), updatedAt: file.updatedAt })),
+      summaryBytes: await this.sessions.summaryBytes(frame.scope.agentId),
+      sessions: await this.sessions.activitySince(frame.scope.agentId, frame.scope.conversationId, since),
+      maxWikiRatio: this.config.dreamWikiMaxRatio,
+    });
   }
 
   private async activeTasks(scope: EventScope, access: MemoryAccess, paths: ReadonlyArray<string>): Promise<string | null> {
@@ -666,7 +684,8 @@ export class RunService {
         modelAlias?: ModelAlias;
       }>,
   ): RunFrame {
-    const meter = this.meterFor(mode.modelAlias ?? agent.version.model);
+    const dreaming = claimed.some((event) => event.kind === MEMORY_DREAM);
+    const meter = this.meterFor(mode.modelAlias ?? (dreaming ? 'strong' : agent.version.model));
     const limits = resolveAgentLimits(agent.version.limits, this.config.limits);
     return {
       scope,
@@ -682,7 +701,7 @@ export class RunService {
         budget: routineBudgetLimits(this.budgetOf(limits), mode.routineCapUsd),
         monthSpentBeforeUsd: mode.monthSpentBeforeUsd,
         monthlyWaived: mode.monthlyWaived,
-        runLimits: this.runLimitsFor(mode.routine, limits),
+        runLimits: this.runLimitsFor(mode.routine, limits, dreaming),
         loopLimits: limits.loop,
         startedAtMs: now.getTime(),
         clock: Date.now,
@@ -692,6 +711,7 @@ export class RunService {
       readOnly: mode.readOnly,
       startedAt: now,
       limits,
+      dreaming,
       session: new PostgresSession(
         sessionId,
         this.sessions,
@@ -715,14 +735,21 @@ export class RunService {
           memoryAccess: mode.routine?.memoryAccess ?? FULL_MEMORY_ACCESS,
           toolConfig: agent.version.toolConfig,
           toolOutputBytes: limits.window.toolOutputBytes,
+          dreaming,
         },
         {
           memory: this.memory,
           timers: this.timers,
           session: {
-            range: (fromSeq, toSeq) => this.sessions.readRange(sessionId, fromSeq, toSeq),
+            range: (fromSeq, toSeq, otherSession) =>
+              otherSession === null
+                ? this.sessions.readRange(sessionId, fromSeq, toSeq)
+                : this.sessions.readAgentRange(scope.agentId, otherSession, fromSeq, toSeq),
             resultOf: (callId) => this.sessions.resultOf(sessionId, callId),
-            search: (query, limit) => this.sessions.search(sessionId, query, limit),
+            search: (query, limit) =>
+              dreaming
+                ? this.sessions.searchAgent(scope.agentId, scope.conversationId, query, limit)
+                : this.sessions.search(sessionId, query, limit),
           },
           newId: randomUUID,
         },
@@ -734,7 +761,7 @@ export class RunService {
     const eventIds = frame.claimed.map((event) => event.id);
     const hardAbort = setTimeout(() => {
       frame.abort.abort(new RunAbort('duration'));
-    }, hardAbortAfterMs(this.runLimitsFor(frame.routine, frame.limits)));
+    }, hardAbortAfterMs(this.runLimitsFor(frame.routine, frame.limits, frame.dreaming)));
     const stopWatch = this.watchStops(frame);
     try {
       const outcome = await execute();
@@ -1012,11 +1039,15 @@ export class RunService {
       signal: frame.abort.signal,
       readOnly: frame.readOnly,
       routineScope: frame.routine === null ? null : routineScopeOf(frame.routine, this.config.defaultReplyTo),
+      dreaming: frame.dreaming,
     };
   }
 
-  private runLimitsFor(routine: Routine | null, limits: AgentLimits): RunLimits {
-    return { maxTurns: limits.maxTurns, maxDurationMs: routine?.maxDurationMs ?? limits.maxDurationMs };
+  private runLimitsFor(routine: Routine | null, limits: AgentLimits, dreaming: boolean): RunLimits {
+    return {
+      maxTurns: dreaming ? DREAM_MAX_TURNS : limits.maxTurns,
+      maxDurationMs: routine?.maxDurationMs ?? limits.maxDurationMs,
+    };
   }
 
   private budgetOf(limits: AgentLimits): BudgetLimits {

@@ -47,6 +47,7 @@ export type RoutineFire = Readonly<{
   replyTo: ReplyTarget;
   timezone: string;
   active: boolean;
+  eventKind?: string;
 }>;
 
 export const timerDuePayloadSchema = z.object({
@@ -81,7 +82,7 @@ export const planTimerFire = (timer: Timer, now: Date, routine: RoutineFire | nu
     scope: timer.scope,
     source: TIMER_SOURCE,
     sourceId: timerSourceId(timer),
-    kind: TIMER_DUE,
+    kind: routine?.eventKind ?? TIMER_DUE,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     payload,
   };

@@ -12,12 +12,14 @@ import {
 import type { AgentToolsError } from '../tools/tools.errors';
 import { buildInstructions } from './agent.core';
 import { resolveAgentLimits, type AgentLimits } from '../agents/agent-limits.core';
+import { isDreamTool } from '../memory/dream.core';
 
 export type AgentSpecConfig = Readonly<{
   modelNames: ModelNames;
   readOnly: boolean;
   routineScope: RoutineScope | null;
   defaultLimits: AgentLimits;
+  dreaming: boolean;
 }>;
 
 export type AgentSpec = Readonly<{
@@ -41,7 +43,8 @@ export const buildAgentSpec = (
     return checked;
   }
   const described = withConfigDescriptions(checked.value.tools, version.toolConfig);
-  const tools = config.readOnly ? withoutWrites(described) : described;
+  const scoped = config.dreaming ? described.filter((definition) => isDreamTool(definition.name, definition.toolClass)) : described;
+  const tools = config.readOnly ? withoutWrites(scoped) : scoped;
   return ok({
     name: identity.slug,
     instructions: buildInstructions(version.instructions, toolInstructionSections(tools)),

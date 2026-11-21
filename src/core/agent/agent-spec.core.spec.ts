@@ -71,6 +71,7 @@ const config: AgentSpecConfig = {
   modelNames: { modelFast: 'gpt-fast', modelStrong: 'gpt-strong' },
   readOnly: false,
   routineScope: null,
+  dreaming: false,
   defaultLimits: {
     maxTurns: 10,
     maxDurationMs: 120_000,

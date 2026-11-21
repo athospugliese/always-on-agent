@@ -43,8 +43,11 @@ export type Routine = Readonly<{
   allowedTools: ReadonlyArray<string>;
   allowedDestinations: ReadonlyArray<string>;
   status: 'active' | 'disabled';
+  eventKind: RoutineEventKind;
   updatedAt: Date;
 }>;
+
+export type RoutineEventKind = 'timer.due' | 'memory.dream';
 
 export const readableScopes = (scopes: ReadonlyArray<MemoryScope>, access: MemoryAccess): ReadonlyArray<MemoryScope> =>
   scopes.filter((scope) => access[scope.kind] !== 'none');

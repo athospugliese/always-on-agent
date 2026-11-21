@@ -352,7 +352,7 @@ Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + m
 - **Wiki (fatia 8):** `wiki/*.md` no escopo `agent`, sem tabela nova. Escrita só pela run de dreaming.
   - Página: frontmatter `title`, `updated` (data) e `sources` (`[{ sessionId, seq }]` ou caminhos de nota), corpo em Markdown com links `[[<slug>]]` para `wiki/<slug>.md`.
   - `wiki/index.md`: uma linha por página, `- [[<slug>]]: <resumo curto>`.
-  - Lint por função pura (`lintWiki`): link para página inexistente e página sem link de entrada (fora o índice) viram tarefas da passada seguinte, gravadas em `wiki/_lint.md`.
+  - Lint por função pura (`lintWiki`): link para página inexistente e página sem link de entrada (fora o índice) viram tarefas da passada seguinte. O lint roda no início de cada passada sobre a wiki que a anterior deixou, e as tarefas entram no bloco da passada (sem arquivo próprio).
   - Teto de tamanho: se os bytes da wiki passarem de `DREAM_WIKI_MAX_RATIO` (0,5) × bytes das notas e dos resumos do agente, a passada recebe a ordem de fundir e resumir em vez de criar.
 - `tasks/<nome>.md`: estado de uma tarefa, com frontmatter `status` e a seção `## Progresso` (uma linha `- ` por entrada). Um follow-up pode apontar para a tarefa (`timer_followup` com `task`); a run do retorno recebe o bloco "tarefa ativa" com o status e a última entrada.
 - `profile.md` no escopo `person`: frontmatter com dados da pessoa que o shell lê sem passar pelo modelo. Hoje só `timezone` (IANA, ex.: `America/Sao_Paulo`), com fallback no `DEFAULT_TIMEZONE`. Usado no cabeçalho dos eventos e na expansão da RRULE.
@@ -481,6 +481,7 @@ Registro de cada run: uso, custo, desfecho, cortes e iniciador. Um por run, grav
 | `session.compact` | a run que passou do limite | a mesma | iniciador `system`; sem `send`; grava o `summary` e fatos na memória |
 | `memory.dream` | rotina de dreaming do agente (`event_kind = 'memory.dream'`) | conversa própria `uuidv5('dream:<agentId>')` | iniciador `routine`; tools restritas (abaixo); teto de gasto da rotina |
 
+- A rotina declara `event: memory.dream` no frontmatter; o import usa a conversa `uuidv5('dream:<agentId>')` e cria o timer sem pessoa, então a run escreve no escopo `agent`. A run usa o modelo `strong`, até 30 turnos (`DREAM_MAX_TURNS`), e recebe o bloco "Passada de dreaming" (regras, notas mudadas e sessões com itens novos desde a última run da rotina, tamanho da wiki, ordem de fundir quando passa do teto, tarefas do lint). `memory_search` busca nas sessões das outras conversas do agente e `session_read` aceita `session_id`, só nessa run.
 - A run de `memory.dream` monta o agente com a interseção entre a lista `tools` da versão e o conjunto do dreaming (as tools `read`, `memory_search`, `session_read`, `memory_write`). `memory_write` nessa run só aceita `wiki/*` e `notes/*` do escopo `agent` (função pura). Nunca `instructions.md`, `notes/index.md` do contexto injetado de outros escopos nem `profile.md`.
 - Só agente `active` dispara a rotina (regra da fatia 7).
 - Decisões de 2026-11-21: resumo com o modelo `fast`, dreaming com o `strong`; rotina de dreaming diária às 3h no fuso do dono, teto fixo de US$ 0,20; `session_read` e `memory_search` nos agentes `ferro` e `arquivista`.

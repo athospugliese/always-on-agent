@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { APPROVAL_DECIDED } from '../approval/approval.core';
 import { MESSAGE_RECEIVED, type InboxEvent } from '../inbox/inbox.types';
 import { TIMER_DUE } from '../scheduler/scheduler.core';
+import { MEMORY_DREAM as MEMORY_DREAM_KIND } from '../memory/dream.core';
 import type { RunInitiator } from './usage.core';
 import { routineIdOf } from '../shared/ids';
 
@@ -13,7 +14,7 @@ const routineOccurrenceSchema = z.object({
 export type RoutineOccurrence = Readonly<z.infer<typeof routineOccurrenceSchema>>;
 
 const occurrenceOfEvent = (event: InboxEvent): RoutineOccurrence | null => {
-  if (event.kind !== TIMER_DUE) {
+  if (event.kind !== TIMER_DUE && event.kind !== MEMORY_DREAM_KIND) {
     return null;
   }
   const parsed = routineOccurrenceSchema.safeParse(event.payload);

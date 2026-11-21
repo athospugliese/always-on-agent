@@ -5,7 +5,7 @@ export const SESSION_READ_MAX_BYTES = 16 * 1024;
 
 export type SessionReadItem = Readonly<{ seq: number; kind: 'item' | 'summary'; item: unknown }>;
 
-export type SessionHit = Readonly<{ seq: number; createdAt: Date; snippet: string }>;
+export type SessionHit = Readonly<{ seq: number; createdAt: Date; snippet: string; sessionId?: string }>;
 
 export type SessionReadRequest =
   | Readonly<{ kind: 'range'; fromSeq: number; toSeq: number }>
@@ -112,5 +112,5 @@ export const renderOutputSlice = (
 
 export const renderSessionHits = (hits: ReadonlyArray<SessionHit>): ReadonlyArray<string> =>
   hits.map(
-    (hit) => `sessão · item ${String(hit.seq)} · ${hit.createdAt.toISOString().slice(0, 10)} · ${hit.snippet.replace(/\s+/g, ' ').trim()}`,
+    (hit) => `sessão${hit.sessionId === undefined ? '' : ` ${hit.sessionId}`} · item ${String(hit.seq)} · ${hit.createdAt.toISOString().slice(0, 10)} · ${hit.snippet.replace(/\s+/g, ' ').trim()}`,
   );

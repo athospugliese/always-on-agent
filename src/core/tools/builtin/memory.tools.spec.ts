@@ -80,6 +80,15 @@ describe('session_read', () => {
 const NOTE = 'Prefere respostas curtas.\nEvidência: itens 3, 4.\nStatus: confirmado';
 
 describe('memory_write', () => {
+  it('writes only wiki pages and notes during a dreaming pass', async () => {
+    const dreaming = fakeToolRunContext({ scope: { dreaming: true, event: { ...FAKE_RUN_SCOPE.event, personId: null } } });
+    expect(await runTool(memoryWriteTool, { path: 'wiki/deploy.md', content: '# Deploy' }, dreaming)).toBe('wiki/deploy.md gravado.');
+    expect(await runTool(memoryWriteTool, { path: 'notes/index.md', content: 'x' }, dreaming)).toContain('nunca notes/index.md');
+    expect(await runTool(memoryWriteTool, { path: 'wiki/deploy.md', content: 'x' }, fakeToolRunContext())).toContain(
+      'Sem permissão de escrita em wiki/deploy.md',
+    );
+  });
+
   it('refuses a note about the person without evidence and status, but not a note of the agent about its own work', async () => {
     const person = fakeToolRunContext();
     expect(await runTool(memoryWriteTool, { path: 'notes/p.md', content: 'Prefere curto.' }, person)).toContain(

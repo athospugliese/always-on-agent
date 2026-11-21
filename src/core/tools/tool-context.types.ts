@@ -21,6 +21,7 @@ export type RunScope = Readonly<{
   memoryAccess: MemoryAccess;
   toolConfig: AgentVersion['toolConfig'];
   toolOutputBytes: number;
+  dreaming: boolean;
 }>;
 
 export interface ToolRunContext {
@@ -29,7 +30,7 @@ export interface ToolRunContext {
   queue(draft: OutboxDraft): void;
   readMemory(path: string): Promise<string | null>;
   searchMemory(query: string): Promise<MemorySearchResult>;
-  sessionRange(fromSeq: number, toSeq: number): Promise<ReadonlyArray<SessionReadItem>>;
+  sessionRange(fromSeq: number, toSeq: number, sessionId?: string | null): Promise<ReadonlyArray<SessionReadItem>>;
   toolOutput(callId: string): Promise<string | null>;
   checkWrite(): Result<MemoryScope, MemoryAccessError>;
   stageMemory(write: MemoryWrite): void;

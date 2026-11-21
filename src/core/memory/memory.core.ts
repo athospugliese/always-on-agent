@@ -119,6 +119,17 @@ export const planMemoryWrite = (path: string, content: string): Result<MemoryWri
   return ok({ path, content });
 };
 
+export const planDreamWrite = (path: string, content: string): Result<MemoryWrite, MemoryError> => {
+  const readable = validateReadPath(path);
+  if (!readable.ok) {
+    return readable;
+  }
+  if (content.length > MAX_MEMORY_CONTENT) {
+    return err({ kind: 'tooLarge', length: content.length, maxLength: MAX_MEMORY_CONTENT });
+  }
+  return containsSecret(content) ? err({ kind: 'secretDetected' }) : ok({ path, content });
+};
+
 export const mergeStaged = (
   persisted: ReadonlyMap<string, string>,
   staged: ReadonlyArray<MemoryWrite>,

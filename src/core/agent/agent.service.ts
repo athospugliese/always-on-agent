@@ -11,6 +11,7 @@ import {
 } from '@openai/agents';
 import { shapeWindow } from '../session/window.core';
 import { resolveAgentLimits, type AgentLimits } from '../agents/agent-limits.core';
+import { DREAM_MAX_TURNS } from '../memory/dream.core';
 import { COMPACTION_INSTRUCTIONS, compactionOutputSchema, type CompactionOutput } from '../session/compaction.core';
 import type { ModelAlias, ResolvedAgent } from '../agents/agents.core';
 import {
@@ -47,6 +48,7 @@ export type RunOptions = Readonly<{
   signal: AbortSignal;
   readOnly: boolean;
   routineScope: RoutineScope | null;
+  dreaming: boolean;
 }>;
 
 export const REJECTION_MESSAGE = 'O usuário rejeitou esta ação (ou o pedido expirou). Não tente de novo sem um novo pedido dele.';
@@ -93,7 +95,7 @@ export class AgentService {
       const result = await run(agent, items, {
         context: toRunContext(context),
         session,
-        maxTurns: this.limitsOf(resolved).maxTurns + 1,
+        maxTurns: (options.dreaming ? DREAM_MAX_TURNS : this.limitsOf(resolved).maxTurns) + 1,
         signal,
         callModelInputFilter: this.windowFilter(this.limitsOf(resolved), historyLength, session),
       });
@@ -199,12 +201,13 @@ export class AgentService {
       readOnly: options.readOnly,
       routineScope: options.routineScope,
       defaultLimits: this.config.limits,
+      dreaming: options.dreaming,
     });
     if (!built.ok) {
       return err(describeAgentToolsError(built.error));
     }
     const spec = built.value;
-    const model = await this.resolveModel(spec.model.alias);
+    const model = await this.resolveModel(options.dreaming ? 'strong' : spec.model.alias);
     return ok(
       new Agent<SerializableRunContext>({
         name: spec.name,

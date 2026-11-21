@@ -57,6 +57,7 @@ import { SweepService } from './core/worker/sweep.service';
 import { APP_CONFIG } from './core/config/config.module';
 import type { AppConfig } from './core/config/config.core';
 import { costOf, priceOf } from './core/usage/model-pricing.core';
+import { dreamConversationOf } from './core/memory/dream.core';
 import { RunUsageRepository } from './core/usage/run-usage.repository';
 import {
   agentVersionIdOf,
@@ -1028,6 +1029,70 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await db.update(timers).set({ dueAt: new Date(Date.now() - 1_000) }).where(eq(timers.routineId, routineId));
     await app.get(SchedulerService).tick(new Date());
   };
+
+  it('runs a dreaming pass in its own conversation that fixes a note from the transcript and links a wiki page', async () => {
+    const routine = await importRoutine(
+      ['event: memory.dream', 'reply_to: discord:chan-dream', 'budget_usd: 0.2', 'memory:', '  org: read_only', '  agent: read_write', '  person: none', 'allowed_tools:', '  - memory_write'],
+      'Faça a passada de dreaming.',
+    );
+    expect(routine.eventKind).toBe('memory.dream');
+    expect(routine.conversationId).toBe(dreamConversationOf(mainAgentId));
+    const talk = conversation();
+    const sessionId = sessionIdOf(randomUUID());
+    await db.insert(sessions).values({ id: sessionId, orgId, agentId: mainAgentId, conversationId: talk, status: 'active' });
+    await db.insert(sessionItems).values([
+      { sessionId, seq: 1, item: { role: 'user', content: 'o deploy de sexta foi movido para quinta às 16h' } },
+    ]);
+    const agentScope = { kind: 'agent', orgId, agentId: mainAgentId } as const;
+    await app.get(MemoryRepository).writeGuarded(
+      db,
+      agentScope,
+      { path: 'notes/deploy.md', content: 'Deploy toda sexta às 18h.', expected: { kind: 'absent' } },
+      randomUUID,
+    );
+    await app.get(MemoryRepository).writeGuarded(
+      db,
+      agentScope,
+      { path: 'notes/plantao.md', content: 'Plantão de quinta é da Ana.', expected: { kind: 'absent' } },
+      randomUUID,
+    );
+    const corrected = 'Deploy às quintas, 16h.\nEvidência: sessão de outra conversa, item 1.\nStatus: confirmado.';
+    const page = '---\ntitle: Quinta de deploy\nsources: [notes/deploy.md, notes/plantao.md]\n---\nO deploy é na quinta às 16h e o plantão de quinta é da Ana. Ver [[index]].';
+    const callsBefore = model.calls.length;
+    model.enqueue(
+      [functionCall('memory_search', { query: 'deploy' }, { callId: `call-${randomUUID()}` })],
+      [functionCall('session_read', { from_seq: 1, to_seq: 1, session_id: sessionId }, { callId: `call-${randomUUID()}` })],
+      [
+        functionCall('memory_write', { path: 'notes/deploy.md', content: corrected }, { callId: `call-${randomUUID()}` }),
+        functionCall('memory_write', { path: 'wiki/quinta.md', content: page }, { callId: `call-${randomUUID()}` }),
+        functionCall('memory_write', { path: 'wiki/index.md', content: '- [[quinta]]: deploy e plantão de quinta' }, { callId: `call-${randomUUID()}` }),
+      ],
+      [assistantMessage('passada feita')],
+    );
+    try {
+      await fireRoutine(routine.id);
+      await waitFor(async () => (await eventsOf(routine.conversationId)).some((event) => event.kind === 'memory.dream' && event.status === 'done'), 30_000);
+      const firstCall = model.calls[callsBefore];
+      const offered = (firstCall?.request.tools ?? []).map((tool) => ('name' in tool ? tool.name : ''));
+      expect(offered).toContain('memory_write');
+      expect(offered).not.toContain('send');
+      expect(offered).not.toContain('timer_followup');
+      expect(JSON.stringify(firstCall?.request.input)).toContain('### Passada de dreaming');
+      expect(JSON.stringify(model.calls[callsBefore + 1]?.request.input)).toContain(`sessão ${sessionId} · item 1`);
+      expect(JSON.stringify(model.calls[callsBefore + 2]?.request.input)).toContain('movido para quinta às 16h');
+      const files = await db.select().from(memory).where(and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'agent')));
+      expect(files.find((file) => file.path === 'notes/deploy.md')?.content).toBe(corrected);
+      expect(files.find((file) => file.path === 'wiki/quinta.md')?.content).toBe(page);
+      const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, routine.conversationId));
+      expect(receipt?.initiatorKind).toBe('routine');
+      expect(receipt?.model).toBe(app.get<AppConfig>(APP_CONFIG).modelStrong);
+      expect(await outboxOf(routine.conversationId)).toHaveLength(0);
+    } finally {
+      await db
+        .delete(memory)
+        .where(and(eq(memory.agentId, mainAgentId), inArray(memory.path, ['notes/deploy.md', 'notes/plantao.md', 'wiki/quinta.md', 'wiki/index.md'])));
+    }
+  });
 
   it('pauses a routine run that hits its duration cap and says so in the channel', async () => {
     const routine = await importRoutine(['reply_to: discord:chan-duration', 'max_duration_ms: 1']);
