@@ -21,6 +21,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Dreaming sai do fora de escopo da PoC e entra na fatia 8, que passa a se chamar "Sessão e memória em camadas".
 - Fases do plano a partir de Conversas renumeradas de 7–15 para 10–18.
 - Classes de tool (leitura, escrita interna, sensível) antecipadas do digest para a fatia 9.
+- Fatia 9 dividida em 9a (observabilidade e segurança, v0.11.0) e 9b (evals, v0.12.0), cada uma com seu prompt.
 
 ## [0.6.0] - 2026-11-20
 

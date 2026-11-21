@@ -1,21 +1,21 @@
-Vamos implementar a fatia 9 do plano de AI coworkers: observabilidade, evals e segurança (branch feat/slice-9-observability-evals, versão 0.11.0).
+Vamos implementar a fatia 9a do plano de AI coworkers: observabilidade e segurança (branch feat/slice-9a-observability-security, versão 0.11.0).
 
 Pré-requisito: a fatia 8 mergeada na main. Se não estiver, pare e me avise.
 
 Antes de qualquer código, leia: .claude/CLAUDE.md, .claude/memory.md, .claude/docs/coworkers-plan.md (seções 5, 6, 8.2 e 8.13), .claude/docs/references-review.md (seção 8), .claude/docs/data-model.md, .claude/docs/openai-agents-sdk.md, .claude/docs/glossary.md e as skills vertical-slice, git-workflow e verify-cycle. Siga tudo o que está lá: Nest + Fastify, Drizzle, BullMQ só como trigger, functional core / imperative shell, Result, nenhum comentário no código.
 
 Objetivo:
-- Ver o que cada run fez sem ler o conteúdo das conversas.
+- Ver o que cada run fez sem ler o conteúdo das conversas, sem mandar traces para a OpenAI.
 - Medir operação e supervisão, com alertas ao dono.
-- Ter um eval que bloqueia a promoção de uma versão de agente ou a troca de modelo quando a regressão piora.
 - Decidir aprovação por classe de tool, olhando só o pedido da pessoa e os argumentos.
+- Limitar em código para onde cada agente pode escrever.
 
 Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no CHANGELOG.md no mesmo commit.
 
 ## Etapas
 
 1. Criar a branch a partir da main atualizada.
-2. Desenho primeiro: atualizar o data-model.md com o evento `feedback.given`, o desfecho `asked` no registro de run, a classe de cada tool, os casos e resultados de eval (no repositório ou no banco, proponha), os rótulos da revisão semanal e a lista de destinos permitidos por agente. Me mostre o diff do data-model.md e espere meu ok antes da migration.
+2. Desenho primeiro: atualizar o data-model.md com o evento `feedback.given`, o desfecho `asked` no registro de run, a classe de cada tool, a tabela de spans e a lista de destinos permitidos por agente. Me mostre o diff do data-model.md e espere meu ok antes da migration.
 3. Spans do próprio SDK: desligar o exportador padrão da OpenAI e registrar com `setTraceProcessors` um processador nosso que grava no Postgres os spans que o SDK já gera (agente, turno, geração, função, handoff, guardrail), com `person_id`, `org_id` e `agent_id`. Guardar o `traceparent` junto do RunState pendente, para a run retomada continuar o mesmo trace. Chamada que falha grava tokens nulos.
 4. Linha do tempo da run: comando que mostra, para uma run, eventos, turnos, tools e ordem, contagens, desfecho, durações, custo e delegações. Por padrão só a estrutura; o conteúdo fica atrás de flags separadas (pedido da pessoa, argumentos, resultados, corpo bruto, este implicando os outros), com corte em 60 KB. O mesmo comando aceita um `correlationId` e mostra a delegação inteira numa visão só.
 5. Replay de run: reexecutar uma run a partir da sessão com as respostas do modelo gravadas, sem chamar o modelo. Serve para depurar e como teste de regressão.
@@ -39,36 +39,21 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
 18. Tool de escrita devolve o estado gravado (timer com a próxima data, aprovação com o ID), para o agente conferir o efeito.
 19. Padrão de prompt de agente: o corpo de `agents/<slug>.md` ganha seções claras e 2 ou 3 exemplos canônicos (enviar, ficar em silêncio, pedir aprovação, perguntar), que não são casos do eval. Aplicar aos agentes de exemplo.
 20. Perguntar ou resolver: o prompt base manda resolver sozinho lacunas de fato (memória, busca) e perguntar sobre preferência ou intenção.
-21. Runner de eval: `npm run eval` reaproveita a infra dos testes de integração (inject, worker real, leitura do banco), com o modelo real e fora do CI.
-    - Casos versionados no repositório: eventos de entrada, desfecho esperado (`sent`, `silent`, `deferred`, `asked`) e checagens de estado no banco (timers, aprovações, outbox, memória).
-    - Juiz com modelo só onde código não alcança: uma chamada com rubrica, nota de 0 a 1, aprovado ou reprovado e "Unknown". Critérios explícitos com limite por critério (um abaixo reprova o todo) e exemplos-âncora com a nota detalhada. Os critérios do juiz não entram no prompt do agente.
-    - Cada tentativa começa num schema limpo, com envio para um canal falso.
-    - Duas suítes: capacidade e regressão. A regressão usa pass^3.
-    - O `npm run eval:memory` da fatia 8 passa a ser uma suíte deste runner.
-    - Concordância juiz × rótulos do dono medida a cada versão do prompt do juiz.
-    - Ao trocar de modelo, rodar o eval desligando uma guarda por vez antes de remover qualquer uma.
-22. Primeiro conjunto: 20 a 50 casos tirados de falhas reais (o log em .claude/memory.md e o histórico do Discord), equilibrados entre agir, ficar em silêncio, pedir aprovação e perguntar. Aprovações rejeitadas viram casos. Me mostre a lista antes de gravar.
-23. Portão de promoção: trocar a versão ativa de um agente ou o `OPENAI_MODEL_*` exige rodar a regressão; se ela piorar, a troca é recusada com o relatório.
-24. Revisão semanal: comando que sorteia N runs para o dono ler pela linha do tempo e rotular. Os rótulos ficam guardados e servem para calibrar o juiz.
-25. Atualizar a skill vertical-slice: toda fatia nova acrescenta casos de eval para o comportamento que cria.
-26. Atualizar o CLAUDE.md: tirar "evals de volume" do fora de escopo.
-27. Acrescentar ao verify-cycle:
+21. Acrescentar ao verify-cycle:
     - check 28: a linha do tempo de uma run não mostra conteúdo sem a flag;
     - check 29: o replay de uma run gravada reproduz o mesmo desfecho sem chamar o modelo;
     - check 30: uma queda forçada no acerto de cache gera alerta;
     - check 31: uma 👎 grava `feedback.given`;
     - check 32: uma tool `sensitive` pede aprovação, e a decisão não recebe o texto do agente;
     - check 33: três negações seguidas escalam para a pessoa;
-    - check 34: uma versão de agente que piora a regressão não é promovida;
-    - check 35: um destino fora da lista do agente é recusado;
-    - check 36: um `@everyone` gerado pelo agente não notifica ninguém;
-    - check 37: o canário na saída é bloqueado e gera alerta;
-    - check 38: duas chamadas sensíveis na mesma run geram uma mensagem só, com o plano;
-    - check 39: nenhum trace sai para a OpenAI, e a run retomada depois de uma aprovação aparece no mesmo trace;
-    - check 40: uma rotina que lê conteúdo não confiável e tem tool `sensitive` sem aprovação é recusada no import;
-    - check 41: a concordância do juiz com os rótulos do dono aparece no relatório do eval.
-    Rodar o verify-cycle (todos os checks), o `npm run eval` e o architecture-reviewer, e corrigir o que apontarem.
-28. Fechar: mover as entradas para [0.11.0] com a data, atualizar o roadmap e o log em .claude/memory.md, commit final e push da branch. Pare e me peça para abrir o PR.
+    - check 34: um destino fora da lista do agente é recusado;
+    - check 35: um `@everyone` gerado pelo agente não notifica ninguém;
+    - check 36: o canário na saída é bloqueado e gera alerta;
+    - check 37: duas chamadas sensíveis na mesma run geram uma mensagem só, com o plano;
+    - check 38: nenhum trace sai para a OpenAI, e a run retomada depois de uma aprovação aparece no mesmo trace;
+    - check 39: uma rotina que lê conteúdo não confiável e tem tool `sensitive` sem aprovação é recusada no import.
+    Rodar o verify-cycle (todos os checks) e o architecture-reviewer, e corrigir o que apontarem.
+22. Fechar: mover as entradas para [0.11.0] com a data, atualizar o roadmap e o log em .claude/memory.md, commit final e push da branch. Pare e me peça para abrir o PR.
 
 ## Regras
 
@@ -77,12 +62,9 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
 - Nada de Co-Authored-By nos commits.
 - Ao fim de cada etapa, me mande 1 a 3 linhas com o que foi feito, o commit e o que vem a seguir.
 - Se uma decisão não estiver nos docs, pergunte antes de inventar. Em especial:
-  - os limites dos alertas e o N da revisão semanal;
-  - o modelo do juiz;
-  - quantas tentativas por caso na suíte de capacidade;
-  - onde ficam os resultados de eval;
+  - os limites dos alertas;
   - a classe de cada tool atual;
   - os destinos permitidos de cada agente de exemplo;
   - onde plantar o canário.
 - Não abra PR nem faça merge sem eu pedir.
-- Fora do escopo: OpenTelemetry e painel web (fases 13 e 15), detector de injeção nas fontes externas (fase 12), checagem na delegação (fase 11), juiz automático de aprovação, sugestão de "sempre permitir" (fase 14).
+- Fora do escopo: o runner de eval e tudo que depende dele (fatia 9b), OpenTelemetry e painel web (fases 13 e 15), detector de injeção nas fontes externas (fase 12), checagem na delegação (fase 11), juiz automático de aprovação, sugestão de "sempre permitir" (fase 14).

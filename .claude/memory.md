@@ -70,7 +70,8 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 6c. [ ] Guardas de run: uso, orçamento, anti-loop, corte de resultado de tool, prioridade para pessoas (v0.8.0).
 7. [ ] Automações confiáveis: rotina em arquivo, fuso da pessoa, tetos visíveis, efeito só após a entrega, heartbeat (v0.9.0). Prompt: `.claude/prompts/fatia-7.md`.
 8. [ ] Sessão e memória em camadas: compactação reversível, releitura e busca, checkpoint por turno, tempo até a primeira resposta, contexto injetado com teto, wiki por agente mantida por dreaming (v0.10.0). Prompt: `.claude/prompts/fatia-8.md`.
-9. [ ] Observabilidade, evals e segurança: linha do tempo e replay de run, métricas e alertas, feedback, runner de eval com portão de promoção, classes de tool e decisão de aprovação (v0.11.0). Prompt: `.claude/prompts/fatia-9.md`.
+9a. [ ] Observabilidade e segurança: spans do SDK no Postgres, linha do tempo e replay de run, métricas e alertas, feedback, classes de tool, decisão de aprovação, limites de ambiente (v0.11.0). Prompt: `.claude/prompts/fatia-9a.md`.
+9b. [ ] Evals: runner com casos versionados, juiz calibrado, portão de promoção, revisão semanal (v0.12.0). Prompt: `.claude/prompts/fatia-9b.md`.
 10 a 12. [ ] Conversas, agente ↔ agente, digest multiagente (ver `coworkers-plan.md` §6).
 
 Prompt de implementação da fase 6: `.claude/prompts/fase-6.md`.

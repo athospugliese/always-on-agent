@@ -16,7 +16,7 @@ Referências e skills do projeto:
 - `.claude/prompts/fase-6.md`: prompt de implementação da fase 6 (6a, 6b e 6c).
 - `.claude/prompts/fatia-7.md`: prompt de implementação da fatia 7 (automações confiáveis).
 - `.claude/prompts/fatia-8.md`: prompt de implementação da fatia 8 (sessão e memória em camadas).
-- `.claude/prompts/fatia-9.md`: prompt de implementação da fatia 9 (observabilidade, evals e segurança).
+- `.claude/prompts/fatia-9a.md` e `.claude/prompts/fatia-9b.md`: prompts de implementação da fatia 9 (9a: observabilidade e segurança; 9b: evals).
 - `.claude/docs/references-review.md`: revisão de projetos de referência (Tucano, OpenBot e outros) e o que não adotar.
 - Subagent `architecture-reviewer`: revisão do diff contra a arquitetura. Rodar antes de abrir PR.
 
@@ -34,7 +34,7 @@ Commits e PRs **sem coautoria do Claude** (`Co-Authored-By` ou "Generated with C
 - **Todo commit atualiza o `CHANGELOG.md`** no mesmo commit.
   - Formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), com entradas em `## [Unreleased]` nas seções `Added`, `Changed`, `Fixed`, `Removed` e `Security`.
   - Uma linha por mudança, em português, descrevendo o efeito, não o arquivo.
-- Ao fechar uma fatia, mover as entradas para `## [0.<n>.0] - AAAA-MM-DD`. A partir da fase 6, a versão sobe um minor por fatia fechada (6a = 0.6.0, 6b = 0.7.0, 6c = 0.8.0, 7 = 0.9.0, 8 = 0.10.0, 9 = 0.11.0).
+- Ao fechar uma fatia, mover as entradas para `## [0.<n>.0] - AAAA-MM-DD`. A partir da fase 6, a versão sobe um minor por fatia fechada (6a = 0.6.0, 6b = 0.7.0, 6c = 0.8.0, 7 = 0.9.0, 8 = 0.10.0, 9a = 0.11.0, 9b = 0.12.0).
 - Nunca commitar `.env`. Conferir `git diff --cached --name-only` antes.
 
 ## Conceito (resumo do artigo)
