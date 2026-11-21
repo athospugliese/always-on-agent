@@ -112,6 +112,7 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | model | text | alias `fast` / `strong`, resolvido por run a partir de `OPENAI_MODEL_FAST` e `OPENAI_MODEL_STRONG` |
 | tool_names | text[] | subconjunto do `ToolRegistry` global |
 | tool_config | jsonb | configuração por tool: um objeto por nome de tool, no formato do schema `config` da própria tool (ex.: `{ "webhook_post": { "webhooks": ["releases"] } }`). Lida a cada run e validada no seed, na subida da app e na montagem do agente; trecho inválido ou para tool não selecionada falha a run como erro de configuração. Detalhes em `tools.md` |
+| limits | jsonb default '{}' | limites da run por versão (fatia 8). Chave ausente = padrão do env. Formato abaixo |
 | created_at | timestamptz | |
 
 - `UNIQUE (agent_id, version)`. Linhas **imutáveis**: mudar a ficha, as instruções, o modelo ou as tools cria uma versão nova e move o ponteiro.
@@ -119,6 +120,27 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 - Migration: `description text not null default ''`, e o default é removido na mesma migration. As versões que já existem ficam com a ficha vazia (linhas imutáveis, sem backfill de texto); o primeiro `npm run seed` com `description` no arquivo cria a versão seguinte. Ficha vazia só existe em versão legada: o frontmatter exige de 1 a 400 caracteres.
 - Import e export em Markdown com frontmatter (`agents/<slug>.md`): o frontmatter traz `slug`, `display_name`, `description`, `model`, `tools` e `tool_config`, e o corpo do arquivo é o `instructions`. O arquivo é a fonte de autoria; o banco continua sendo a única fonte da verdade em runtime. Detalhes em `agents.md`.
 - O agente do SDK é montado por run a partir da versão ativa (`buildAgentSpec`).
+
+### Limites da versão (`limits`)
+
+Campo opcional `limits` no frontmatter de `agents/<slug>.md`, validado pelo `AgentImportService` com schema zod (`strict`: chave desconhecida falha o seed). `buildAgentSpec` entrega os limites já resolvidos (valor da versão ou padrão do env). Mudar um limite cria versão nova.
+
+| chave | padrão (env) | guarda |
+|---|---|---|
+| `max_turns` | `AGENT_MAX_TURNS` | teto de turnos (6c) |
+| `max_duration_ms` | `RUN_MAX_DURATION_MS` | teto de duração (7); a rotina ainda pode declarar o dela, que vence |
+| `run_budget_usd` | `RUN_BUDGET_USD` | teto por resposta (6c) |
+| `run_budget_auto_releases` | `RUN_BUDGET_AUTO_RELEASES` | liberações automáticas (6c) |
+| `repeated_call_limit` | constante atual do anti-loop | chamadas idênticas seguidas (6c) |
+| `tool_error_limit` | constante atual do anti-loop | erros de tool seguidos (6c) |
+| `tool_output_bytes` | `TOOL_OUTPUT_MAX_BYTES` (40 KB) | corte do resultado de tool na janela |
+| `compaction_tokens` | `COMPACTION_TOKENS` (24000) | tamanho estimado da janela que dispara a compactação |
+| `window_recent_items` | `WINDOW_RECENT_ITEMS` (20) | itens mantidos depois do resumo ao compactar |
+| `stale_tool_result_turns` | `STALE_TOOL_RESULT_TURNS` (3) | idade, em turnos, a partir da qual um resultado de tool vira marcador |
+| `injected_max_lines` | `INJECTED_MAX_LINES` (200) | teto de linhas do contexto injetado (soma dos escopos) |
+| `injected_max_bytes` | `INJECTED_MAX_BYTES` (16 KB) | teto de bytes do contexto injetado |
+
+O orçamento mensal (`MONTHLY_BUDGET_USD`) continua por env: é teto de gasto do agente, não suposição sobre o modelo.
 
 ## agent_active_versions
 
@@ -212,6 +234,7 @@ Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + m
 | allowed_tools | text[] | tools de escrita liberadas sem nova aprovação na run da rotina |
 | allowed_destinations | text[] | destinos liberados (`discord:<id>`, `webhook:<nome>`) |
 | status | text | `active` / `disabled` |
+| event_kind | text default 'timer.due' | tipo do evento que a ocorrência grava na inbox: `timer.due` ou `memory.dream` (fatia 8) |
 | source_hash | text | hash do arquivo; o import só atualiza se mudou |
 | created_at / updated_at | timestamptz | |
 
@@ -272,10 +295,37 @@ Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + m
 |---|---|---|
 | session_id | uuid FK | |
 | seq | bigint | ordem |
-| item | jsonb | `AgentInputItem` |
+| kind | text default 'item' | `item` (item do SDK) / `summary` (resumo da compactação) |
+| item | jsonb | `AgentInputItem`; no `summary`, uma mensagem `user` com o texto do resumo |
+| covers_through_seq | bigint null | só no `summary`: o resumo cobre os itens com `seq` até este valor |
+| checkpoint | jsonb null | marca de checkpoint (abaixo); nulo = gravado no commit da run |
+| search | tsvector | gerada: `jsonb_to_tsvector('simple', item, '["string"]')`, `stored` |
 | created_at | timestamptz | |
 
 - `PK (session_id, seq)`. Implementação da `Session` do Agents SDK.
+- `CHECK ((kind = 'summary') = (covers_through_seq is not null))`.
+- `INDEX USING gin (search)`, para `memory_search` no escopo da sessão.
+
+### A sessão é um log; a janela é uma visão (fatia 8)
+
+- Nenhum item é apagado nem reescrito. O `popItem` e o `clearSession` do SDK só afetam o que a run ainda não gravou; o que já está no banco fica.
+- A janela de cada run é montada por função pura (`buildWindow`) a partir dos itens da sessão:
+  1. último `summary` (se houver) + itens com `seq > covers_through_seq`;
+  2. resultado de tool com mais de `stale_tool_result_turns` turnos vira o marcador `[Resultado antigo omitido: item <seq>. Releia com session_read.]`;
+  3. resultado acima de `tool_output_bytes` é cortado na janela, com `item <seq>, deslocamento <bytes>` para buscar o resto com `session_read`.
+- A sessão guarda o resultado inteiro da tool. O corte de 40 KB sai da factory e vai para a janela. A factory mantém um teto duro (`TOOL_OUTPUT_HARD_MAX_BYTES`, 1 MB) contra saída patológica, com o mesmo aviso de hoje.
+- Ordem da janela, estável primeiro: instruções do agente e tools (prefixo do SDK) → resumo → itens da sessão → contexto injetado (memória) → bloco "tarefa ativa" → eventos da run. O contexto injetado entra como itens transitórios, nunca gravados na sessão, como o preâmbulo de hoje.
+- Compactação: quando a estimativa de tokens da janela (função pura, caracteres ÷ 4) passa de `compaction_tokens`, a run, depois do commit, grava um evento `session.compact` na inbox da própria conversa (`source='system'`, `source_id = compact:<sessionId>:<último seq>`, dedupe). A run desse evento (iniciador `system`, sem `send`) lê os itens desde o último resumo, salva fatos importantes na memória e grava um item `summary` que cobre tudo menos os últimos `window_recent_items` itens. O resumo traz, ao fim, `Origem: itens <primeiro>–<último>`.
+
+### Checkpoint por turno (fatia 8)
+
+- O SDK chama `Session.addItems` ao fim de cada turno. Se o turno só chamou tools `read` (ou nenhuma) e nenhum turno anterior da run encenou efeito, os itens dele são gravados na hora, numa transação curta, com `checkpoint` preenchido. Do primeiro turno com tool `stage` ou `external` em diante, tudo fica em buffer até o commit final, como hoje.
+- Formato: `{ "format": 1, "runId": "<uuid>", "eventIds": ["<uuid>", ...], "turn": <n> }`. Um `format` desconhecido faz a retomada ignorar o checkpoint e refazer a run do zero (seguro; só mais caro).
+- Os itens de entrada da run (o texto dos eventos) entram no primeiro checkpoint, junto do primeiro turno.
+- Retry depois de crash: o claim devolve os mesmos eventos. Se a sessão termina em itens com `checkpoint.eventIds` igual ao lote, a run chama o SDK com entrada vazia: a janela já traz os eventos e as leituras gravadas. Se o lote mudou (evento novo entrou), os eventos que já estão no checkpoint não são reenviados; só os novos entram como entrada.
+- O commit final da run grava os itens restantes sem `checkpoint`. Os itens com checkpoint continuam marcados (histórico de que a run passou por ali).
+- Run que falha de vez ou é parada por "pare" deixa os itens de checkpoint na sessão: são leituras, sem efeito. A run seguinte os vê como histórico.
+- A aprovação diferida não muda: o `RunState` serializado continua sendo a fonte da retomada; turnos antes da interrupção podem ter checkpoint.
 
 ## memory
 
@@ -288,12 +338,22 @@ Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + m
 | person_id | uuid null | preenchido só no escopo `person` |
 | path | text | ex.: `instructions.md`, `notes/index.md`, `notes/<topic>.md`, `tasks/<id>.md`, `sent/recent.md` |
 | content | text | |
+| sources | jsonb default '[]' | origem: `[{ sessionId, seq }]` dos itens da sessão de onde veio (nota, página da wiki, resumo) |
+| search | tsvector | gerada: `to_tsvector('simple', path \|\| ' ' \|\| content)`, `stored` |
 | updated_at | timestamptz | versão otimista; conflito vira retry da run |
 
 - `UNIQUE NULLS NOT DISTINCT (org_id, scope, agent_id, person_id, path)` (Postgres 15+; o projeto usa o 17).
+- `INDEX USING gin (search)`.
+- **Versão otimista (fatia 8):** a run registra o `updated_at` de todo arquivo que leu ou listou (ausente = "não existia"). No commit, cada escrita é `UPDATE ... WHERE updated_at = <lido>` (ou `INSERT ... ON CONFLICT DO NOTHING` se não existia). Zero linhas = conflito: a transação inteira faz rollback e a run volta para retry, com o motivo `memoryConflict` em `cuts`. Escrita num arquivo que a run não leu usa o `updated_at` do início da run.
 - O escopo `person` é o par **(pessoa, agente)**: são as preferências daquela pessoa com aquele agente, por isso as duas colunas estão preenchidas.
 - `CHECK` por escopo: `org` exige `agent_id` e `person_id` nulos; `agent` exige `agent_id` e `person_id` nulo; `person` exige as duas.
-- Carregados no início de toda run: `instructions.md` + `notes/index.md` de cada escopo que existir.
+- Carregados no início de toda run: `instructions.md` + `notes/index.md` de cada escopo que existir (o **contexto injetado**). A soma tem teto de linhas e de bytes (`injected_max_lines`, `injected_max_bytes`); acima do teto, o conteúdo é cortado do fim para o começo (pessoa por último, por ser a mais específica, é preservada primeiro) e o agente recebe o aviso para descer o detalhe para uma nota ou página com link. Se `wiki/index.md` do agente existir, o contexto injetado traz só o link `wiki/index.md`, não o conteúdo.
+- Formato de nota (`notes/<tema>.md`), pedido no prompt base: regra, evidência (`Evidência: itens <seq>, <seq>`) e `Status: confirmado` ou `Status: não confirmado`. No escopo `person`, `memory_write` recusa por função pura uma nota sem linha de evidência; `instructions.md`, `profile.md` e `notes/index.md` ficam de fora. Notas no escopo `agent` (o trabalho do próprio agente) não têm a exigência.
+- **Wiki (fatia 8):** `wiki/*.md` no escopo `agent`, sem tabela nova. Escrita só pela run de dreaming.
+  - Página: frontmatter `title`, `updated` (data) e `sources` (`[{ sessionId, seq }]` ou caminhos de nota), corpo em Markdown com links `[[<slug>]]` para `wiki/<slug>.md`.
+  - `wiki/index.md`: uma linha por página, `- [[<slug>]]: <resumo curto>`.
+  - Lint por função pura (`lintWiki`): link para página inexistente e página sem link de entrada (fora o índice) viram tarefas da passada seguinte, gravadas em `wiki/_lint.md`.
+  - Teto de tamanho: se os bytes da wiki passarem de `DREAM_WIKI_MAX_RATIO` (0,5) × bytes das notas e dos resumos do agente, a passada recebe a ordem de fundir e resumir em vez de criar.
 - `profile.md` no escopo `person`: frontmatter com dados da pessoa que o shell lê sem passar pelo modelo. Hoje só `timezone` (IANA, ex.: `America/Sao_Paulo`), com fallback no `DEFAULT_TIMEZONE`. Usado no cabeçalho dos eventos e na expansão da RRULE.
 - Ordem no prompt: **org → agente → pessoa**, a mais específica por último. Conflito explícito: pessoa vence agente, que vence org.
 - A escrita em escopo `org` exige aprovação (hoje vale a regra de `instructions.md`; papel de admin entra na fase 14).
@@ -347,6 +407,7 @@ Escritas de memória que só valem se a entrega da run der certo (`memory_write`
 - Gravadas na transação da run, junto das linhas da outbox dela.
 - O dispatcher aplica as escritas da run na mesma transação do `markSent` da última linha da run ainda não enviada (só contam as linhas com `carries_effects`), respeitando o fencing do lease. Uma falha definitiva de qualquer linha da run descarta todas, e os paths descartados vão no payload do `outbox.failed`.
 - Uma escrita não sobrescreve o arquivo se ele foi gravado depois que ela ficou pendente: nesse caso ela fica `discarded`.
+- Fatia 8: a linha guarda também `expected_updated_at timestamptz null` (versão lida pela run). A aplicação no `markSent` usa a mesma regra otimista: versão diferente vira `discarded`, sem retry (a entrega já aconteceu), com log e o path no recibo.
 - Se a run não enfileira nenhuma mensagem do agente, as escritas marcadas são aplicadas direto no commit da run. Numa run `paused` ou `stopped`, elas são descartadas; numa run `deferred`, elas vão no `pending_state` e voltam para a run retomada.
 
 ## run_usage
@@ -370,13 +431,15 @@ Registro de cada run: uso, custo, desfecho, cortes e iniciador. Um por run, grav
 | duration_ms | int | |
 | cost_usd | numeric(14,8) | custo pela tabela de preço do modelo: entrada sem cache, entrada do cache e saída com preços próprios |
 | outcome | text | `sent` (enfileirou mensagem) / `silent` (terminou sem mensagem) / `deferred` / `paused` / `stopped` (trava anti-loop ou "pare") / `retry` / `failed` |
-| cuts | jsonb default '[]' | o que foi cortado ou bateu teto: `[{ kind, detail }]`, `kind` em `responseBudget`, `monthlyBudget`, `routineBudget`, `turns`, `duration`, `repeatedCall`, `toolErrors`, `toolOutput`, `requiredMemory`, `stop` |
+| cuts | jsonb default '[]' | o que foi cortado ou bateu teto: `[{ kind, detail }]`, `kind` em `responseBudget`, `monthlyBudget`, `routineBudget`, `turns`, `duration`, `repeatedCall`, `toolErrors`, `toolOutput`, `requiredMemory`, `stop`, `memoryConflict`, `injectedContext` |
 | initiator_kind | text | `person` / `routine` / `handoff` / `system` |
 | initiator_id | uuid null | pessoa ou rotina que iniciou |
 | routine_id | uuid null | rotina da run, se houver |
 | occurrence_due_at | timestamptz null | ocorrência da rotina que gerou a run; o heartbeat procura por ela |
+| first_reply_ms | int null | tempo até a primeira resposta: do `created_at` do evento mais antigo do lote até o `sent_at` da primeira linha da outbox da run com `carries_effects`. Gravado pelo dispatcher no `markSent`, uma vez (`where first_reply_ms is null`) |
 | created_at | timestamptz | |
 
+- `npm run stats:latency -- [--agent=<slug>] [--days=7]` imprime p50 e p95 de `first_reply_ms` por agente (`percentile_cont`).
 - `UNIQUE (run_id)`: um recibo por run; a gravação usa `on conflict do nothing`, para um retry depois do commit não contar o custo duas vezes.
 - `INDEX (agent_id, created_at)`: soma do mês corrente (UTC) para o orçamento mensal.
 - `INDEX (routine_id, created_at)`: mediana das últimas runs da rotina e heartbeat.
@@ -409,3 +472,20 @@ Registro de cada run: uso, custo, desfecho, cortes e iniciador. Um por run, grav
 - Enquanto a sessão de **uma conversa** está `awaiting_approval`, a run daquela conversa só consome eventos `approval.decided`. Os outros eventos dela esperam a retomada; as outras conversas do mesmo agente seguem normalmente.
 - O pedido sai pela outbox com `kind='approval_request'` e `body = { address, text, approvalId }`. O clique gera `approval.decided` com `source_id = interaction:<id>`.
 - `required_role` e `decided_by_person_id` entram na fase 14.
+
+## Eventos de sistema da fatia 8
+
+| kind | origem | conversa | run |
+|---|---|---|---|
+| `session.compact` | a run que passou do limite | a mesma | iniciador `system`; sem `send`; grava o `summary` e fatos na memória |
+| `memory.dream` | rotina de dreaming do agente (`event_kind = 'memory.dream'`) | conversa própria `uuidv5('dream:<agentId>')` | iniciador `routine`; tools restritas (abaixo); teto de gasto da rotina |
+
+- A run de `memory.dream` monta o agente com a interseção entre a lista `tools` da versão e o conjunto do dreaming (as tools `read`, `memory_search`, `session_read`, `memory_write`). `memory_write` nessa run só aceita `wiki/*` e `notes/*` do escopo `agent` (função pura). Nunca `instructions.md`, `notes/index.md` do contexto injetado de outros escopos nem `profile.md`.
+- Só agente `active` dispara a rotina (regra da fatia 7).
+- Decisões de 2026-11-21: resumo com o modelo `fast`, dreaming com o `strong`; rotina de dreaming diária às 3h no fuso do dono, teto fixo de US$ 0,20; `session_read` e `memory_search` nos agentes `ferro` e `arquivista`.
+
+## Origem e retenção
+
+- Nota, página da wiki e resumo guardam em `sources` (ou em `covers_through_seq`, no resumo) os itens da sessão de onde vieram.
+- "Nunca apagar" vale dentro do prazo de retenção da tabela (política na fase 14).
+- Excluir uma pessoa (fase 14) expurga as sessões das conversas dela e todo arquivo de memória cujo `sources` aponta para itens dessas sessões, junto do escopo `person` dela.
