@@ -59,6 +59,7 @@ describe('deferral', () => {
       new Date('2026-11-15T20:00:00Z'),
       60_000,
       (request) => `aprovar ${request.toolName}?`,
+      'version-1',
     );
     expect(plan.approvals).toEqual([
       {
@@ -80,6 +81,7 @@ describe('deferral', () => {
       state: 'STATE',
       callIds: ['c1'],
       replyTo: { channel: 'discord', address: 'chan' },
+      agentVersionId: 'version-1',
     });
   });
 
@@ -87,6 +89,10 @@ describe('deferral', () => {
     expect(decodePendingState('nope')).toBeNull();
     expect(decodePendingState('{"state":1}')).toBeNull();
     expect(decodePendingState('{"state":"s","callIds":[],"replyTo":{"channel":1}}')).toBeNull();
+  });
+
+  it('rejects pending state saved without the agent version', () => {
+    expect(decodePendingState('{"state":"s","callIds":["c1"],"replyTo":null}')).toBeNull();
   });
 });
 

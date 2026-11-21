@@ -5,12 +5,19 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 | Termo | Significado | Não chamar de |
 |---|---|---|
 | **event** | Algo que aconteceu e precisa de atenção; linha em `events` | message, job, task |
-| **inbox** | Conjunto de events `pending` de um usuário | queue |
-| **trigger** | Job BullMQ `run-<userId>` que só acorda o worker | event, task |
+| **inbox** | Conjunto de events `pending` de um par agente e conversa | queue |
+| **trigger** | Job BullMQ `run-<agentId>-<conversationId>` que só acorda o worker | event, task |
 | **run** | Uma execução do agente que consome um lote de events | job, execution, turn |
 | **turn** | Uma chamada ao modelo dentro de uma run (`maxTurns`) | step, run |
-| **session** | Transcript persistido (`session_items`) entre runs | conversation, thread, context |
-| **memory** | Arquivos duráveis por usuário (`memory`) | state, notes (genérico) |
+| **session** | Transcript persistido (`session_items`) de um agente numa conversa | conversation, thread, context |
+| **memory** | Arquivos duráveis por escopo (`memory`) | state, notes (genérico) |
+| **org** | Tenant; dona dos agentes, das pessoas e de toda consulta (`orgs`) | tenant, workspace (no código) |
+| **person** | Ser humano da org (`people`); identidades externas em `person_identities` | user, owner |
+| **agent** | Agente que executa runs (`agents`); identidade de entrada e de saída | bot, assistant |
+| **agent version** | Instruções, modelo e tools de um agente num instante (`agent_versions`, imutável) | config, profile |
+| **conversation** | Onde o trabalho acontece: canal, thread ou DM; `conversation_id` nos events | channel (que é o meio), room |
+| **scope** | Alcance de um arquivo de memória: `org`, `agent` ou `person` | level, tier |
+| **routing** | Escolha do agente que recebe uma mensagem, por função pura | dispatch (que é a outbox) |
 | **timer** | Disparo futuro: `followup` (uma vez) ou `schedule` (recorrente) | cron, reminder |
 | **scheduler** | Processo que transforma timers vencidos em events | cron |
 | **approval** | Pedido diferido de autorização para uma tool | confirmation |

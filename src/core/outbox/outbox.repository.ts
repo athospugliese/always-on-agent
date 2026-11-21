@@ -3,6 +3,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { outbox } from '../db/schema';
+import type { EventScope } from '../inbox/inbox.types';
+import type { DeliveryIdentity } from '../registry/channel.registry';
 import type { OutboxDraft } from './outbox.core';
 
 export type OutboxMessage = Readonly<{
@@ -12,6 +14,7 @@ export type OutboxMessage = Readonly<{
   address: string;
   text: string;
   approvalId: string | null;
+  identity: DeliveryIdentity | null;
   attempts: number;
 }>;
 
@@ -25,7 +28,12 @@ type ClaimedRow = Readonly<{
 }>;
 
 const toMessage = (row: ClaimedRow): OutboxMessage => {
-  const body = row.body as { address: string; text: string; approvalId?: string };
+  const body = row.body as {
+    address: string;
+    text: string;
+    approvalId?: string;
+    identity?: DeliveryIdentity;
+  };
   return {
     id: row.id,
     channel: row.channel,
@@ -33,6 +41,7 @@ const toMessage = (row: ClaimedRow): OutboxMessage => {
     address: body.address,
     text: body.text,
     approvalId: body.approvalId ?? null,
+    identity: body.identity ?? null,
     attempts: row.attempts,
   };
 };
@@ -43,9 +52,10 @@ export class OutboxRepository {
 
   async insertDrafts(
     executor: Executor,
-    userId: string,
+    scope: EventScope,
     runId: string,
     drafts: ReadonlyArray<OutboxDraft>,
+    identity: DeliveryIdentity,
   ): Promise<void> {
     if (drafts.length === 0) {
       return;
@@ -53,11 +63,13 @@ export class OutboxRepository {
     await executor.insert(outbox).values(
       drafts.map((draft) => ({
         id: randomUUID(),
-        userId,
+        orgId: scope.orgId,
+        agentId: scope.agentId,
+        conversationId: scope.conversationId,
         runId,
         channel: draft.channel,
         kind: draft.kind,
-        body: draft.body,
+        body: { ...draft.body, identity },
       })),
     );
   }

@@ -2,13 +2,19 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, lte } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { timers } from '../db/schema';
+import type { EventScope, InboxKey } from '../inbox/inbox.types';
 import type { Timer, TimerKind, TimerOp, TimerPayload, TimerUpdate } from './scheduler.core';
 
 type TimerRow = typeof timers.$inferSelect;
 
 const toTimer = (row: TimerRow): Timer => ({
   id: row.id,
-  userId: row.userId,
+  scope: {
+    orgId: row.orgId,
+    agentId: row.agentId,
+    conversationId: row.conversationId,
+    personId: row.personId,
+  },
   kind: row.kind as TimerKind,
   dueAt: row.dueAt,
   rrule: row.rrule,
@@ -21,22 +27,31 @@ const toTimer = (row: TimerRow): Timer => ({
 export class TimerRepository {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async listActive(userId: string): Promise<ReadonlyArray<Timer>> {
+  async listActive(key: InboxKey): Promise<ReadonlyArray<Timer>> {
     const rows = await this.db
       .select()
       .from(timers)
-      .where(and(eq(timers.userId, userId), eq(timers.status, 'active')))
+      .where(
+        and(
+          eq(timers.agentId, key.agentId),
+          eq(timers.conversationId, key.conversationId),
+          eq(timers.status, 'active'),
+        ),
+      )
       .orderBy(asc(timers.dueAt));
     return rows.map(toTimer);
   }
 
-  async applyOps(executor: Executor, userId: string, ops: ReadonlyArray<TimerOp>): Promise<void> {
+  async applyOps(executor: Executor, scope: EventScope, ops: ReadonlyArray<TimerOp>): Promise<void> {
     for (const op of ops) {
       switch (op.kind) {
         case 'create':
           await executor.insert(timers).values({
             id: op.timer.id,
-            userId: op.timer.userId,
+            orgId: op.timer.scope.orgId,
+            agentId: op.timer.scope.agentId,
+            conversationId: op.timer.scope.conversationId,
+            personId: op.timer.scope.personId,
             kind: op.timer.kind,
             dueAt: op.timer.dueAt,
             rrule: op.timer.rrule,
@@ -50,7 +65,14 @@ export class TimerRepository {
           await executor
             .update(timers)
             .set({ status: 'cancelled' })
-            .where(and(eq(timers.id, op.timerId), eq(timers.userId, userId), eq(timers.status, 'active')));
+            .where(
+              and(
+                eq(timers.id, op.timerId),
+                eq(timers.agentId, scope.agentId),
+                eq(timers.conversationId, scope.conversationId),
+                eq(timers.status, 'active'),
+              ),
+            );
           break;
       }
     }

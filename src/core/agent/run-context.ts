@@ -1,19 +1,26 @@
-import type { ReplyTarget } from '../inbox/inbox.types';
-import { mergeStaged, type MemoryWrite } from '../memory/memory.core';
+import { inboxKeyOf } from '../inbox/inbox.core';
+import type { EventScope, InboxKey, ReplyTarget } from '../inbox/inbox.types';
+import {
+  mergeStaged,
+  readScopesFor,
+  writeScopeFor,
+  type MemoryScope,
+  type MemoryWrite,
+} from '../memory/memory.core';
 import type { OutboxDraft } from '../outbox/outbox.core';
 import { applyTimerOps, type Timer, type TimerOp } from '../scheduler/scheduler.core';
 
 export interface MemoryStore {
-  load(userId: string, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, string>>;
-  listPaths(userId: string): Promise<ReadonlyArray<string>>;
+  load(scope: MemoryScope, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, string>>;
+  listPaths(scope: MemoryScope): Promise<ReadonlyArray<string>>;
 }
 
 export interface TimerStore {
-  listActive(userId: string): Promise<ReadonlyArray<Timer>>;
+  listActive(key: InboxKey): Promise<ReadonlyArray<Timer>>;
 }
 
 export type RunScope = Readonly<{
-  userId: string;
+  event: EventScope;
   runId: string;
   now: Date;
   timezone: string;
@@ -32,12 +39,20 @@ export class AgentRunContext {
     private readonly stores: RunStores,
   ) {}
 
-  toJSON(): Readonly<{ userId: string; runId: string }> {
-    return { userId: this.scope.userId, runId: this.scope.runId };
+  toJSON(): Readonly<{ agentId: string; conversationId: string; runId: string }> {
+    return {
+      agentId: this.scope.event.agentId,
+      conversationId: this.scope.event.conversationId,
+      runId: this.scope.runId,
+    };
   }
 
-  get userId(): string {
-    return this.scope.userId;
+  get eventScope(): EventScope {
+    return this.scope.event;
+  }
+
+  get inboxKey(): InboxKey {
+    return inboxKeyOf(this.scope.event);
   }
 
   get replyTo(): ReplyTarget | null {
@@ -65,13 +80,25 @@ export class AgentRunContext {
   }
 
   async readMemory(path: string): Promise<string | null> {
-    const files = mergeStaged(await this.stores.memory.load(this.userId, [path]), this.memoryWrites);
-    return files.get(path) ?? null;
+    const persisted = new Map<string, string>();
+    for (const scope of readScopesFor(this.scope.event)) {
+      for (const [key, value] of await this.stores.memory.load(scope, [path])) {
+        persisted.set(key, value);
+      }
+    }
+    return mergeStaged(persisted, this.memoryWrites).get(path) ?? null;
   }
 
   async listMemory(): Promise<ReadonlyArray<string>> {
-    const persisted = await this.stores.memory.listPaths(this.userId);
+    const persisted: string[] = [];
+    for (const scope of readScopesFor(this.scope.event)) {
+      persisted.push(...(await this.stores.memory.listPaths(scope)));
+    }
     return [...new Set([...persisted, ...this.memoryWrites.map((write) => write.path)])].sort();
+  }
+
+  writeScope(): MemoryScope {
+    return writeScopeFor(this.scope.event);
   }
 
   stageTimer(op: TimerOp): void {
@@ -83,18 +110,20 @@ export class AgentRunContext {
   }
 
   async activeTimers(): Promise<ReadonlyArray<Timer>> {
-    return applyTimerOps(await this.stores.timers.listActive(this.userId), this.timerOps);
+    return applyTimerOps(await this.stores.timers.listActive(this.inboxKey), this.timerOps);
   }
 }
 
 export type SerializableRunContext = {
-  userId: string;
+  agentId: string;
+  conversationId: string;
   runId: string;
   runtime: AgentRunContext;
 };
 
 export const toRunContext = (runtime: AgentRunContext): SerializableRunContext => ({
-  userId: runtime.scope.userId,
+  agentId: runtime.scope.event.agentId,
+  conversationId: runtime.scope.event.conversationId,
   runId: runtime.scope.runId,
   runtime,
 });

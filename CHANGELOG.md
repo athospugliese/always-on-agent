@@ -5,6 +5,48 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-20
+
+### Added
+- Inbox, lock, sessão e dedupe por agente e conversa: duas conversas do mesmo agente rodam em paralelo, e uma aprovação pendente numa conversa não trava as outras.
+- Agentes definidos no banco, com versões imutáveis e ponteiro para a versão ativa. O agente do SDK é montado por run a partir da versão ativa, com o subconjunto de tools dela.
+- Definição de agente em Markdown com frontmatter (`agents/<slug>.md`), importada pelo `npm run seed`, que cria uma versão nova quando o arquivo muda.
+- `schema_version` nos eventos: os handlers aceitam a versão atual e a anterior.
+- A versão do agente vai no estado pendente da aprovação. Se a versão não existir mais na retomada, a aprovação é rejeitada com mensagem no canal, em vez de a run falhar.
+- Memória por escopo (`org`, `agente` e `pessoa`), carregada do mais geral para o mais específico, com a precedência dita ao modelo.
+- Roteamento de entrada do Discord por função pura: nome do agente no texto, depois agente padrão do canal, senão ignora.
+- Canal de saída `discord-agent`: webhook por canal, criado e reaproveitado pelo bot, com nome e avatar do agente. Em DM, a resposta sai com a identidade do bot e o nome do agente no início do texto.
+- `npm run inject` aceita `--agent=<slug>`.
+- Dois agentes de exemplo no seed: `ferro` (todas as tools) e `arquivista` (só `send` e memória, sem timers).
+- Backfill do schema antigo: uma org padrão, o dono virando pessoa com o mesmo id do antigo `user_id`, o agente atual virando o agente `ferro` com a versão 1, e as linhas existentes apontando para a conversa própria do agente. A memória do dono passa ao escopo `person`.
+- Tabelas `orgs`, `people`, `person_identities`, `agents`, `agent_versions` e `agent_active_versions`, e as colunas de escopo (`org_id`, `agent_id`, `conversation_id`, `person_id`) e `schema_version` nas tabelas existentes, todas nulas neste passo para o código da fatia anterior continuar funcionando.
+- Desenho do schema da fatia 6b no modelo de dados: `orgs`, `people`, `person_identities`, `agents` e `agent_versions`, e as colunas `org_id`, `agent_id`, `person_id` e `conversation_id` nas tabelas existentes.
+- Escopo de memória (`org`, `agent` e `person`), com o escopo `person` representando o par pessoa e agente, e a ordem de precedência no prompt.
+- Definição de agente em Markdown com frontmatter, modelo por alias (`fast` e `strong`) resolvido por run, e identidade de saída pelo canal `discord-agent`.
+
+### Changed
+- Runs de conversas diferentes rodam em paralelo de verdade: a concorrência do worker vem de `RUN_CONCURRENCY` (5) e o pool do Postgres de `DB_POOL_MAX` (20), porque cada run segura uma conexão pelo advisory lock.
+- Resposta de agente em canal que não aceita webhook (DM, thread) cai para o canal `discord` com o nome do agente no início do texto, em vez de falhar de vez e perder a mensagem.
+- O clique de aprovação responde (`deferUpdate`) antes de consultar o banco, para não gastar a janela de 3 s da interaction.
+- A retomada de uma aprovação pendente só aceita uma versão do próprio agente da conversa, e recusa agente desabilitado.
+- A identidade da pessoa é resolvida dentro da org, e uma mensagem de quem não tem identidade vinculada fica registrada no log.
+- Glossário atualizado para agente e conversa, com org, pessoa, conversa, versão de agente, escopo e roteamento.
+- README descreve os agentes, o roteamento de entrada, a identidade de saída por webhook e o `--agent` do `npm run inject`.
+- `CLAUDE.md`: a regra de uma inbox por usuário, o exemplo de jobId e a chave do advisory lock passam a ser por agente e conversa.
+- A skill `verify-cycle` ganhou os checks 10 (dois agentes no mesmo canal, com sessão e memória separadas) e 11 (aprovação pendente num canal não trava o outro).
+- A chave do advisory lock passa a ser um `bigint` derivado do par agente e conversa (`hashtextextended`), e o jobId do trigger passa a ser `run-<agentId>-<conversationId>`.
+- O modelo do agente é escolhido por alias (`fast` ou `strong`) na versão do agente e resolvido por run a partir do `.env`.
+- O `ChannelSender` recebe um objeto de entrega com a identidade do agente, em vez de endereço e texto soltos.
+
+### Fixed
+- Sessões antigas que o backfill deixou na conversa própria do agente foram fechadas, para as rotinas futuras não herdarem aquele transcript.
+
+### Security
+- Risco aceito e documentado: o canal `discord-agent` é at-least-once, porque a rota de webhook do Discord não aceita `nonce`. Um crash entre o POST e o `markSent` repete a mensagem. Só o canal `discord` entrega exatamente uma vez.
+
+### Removed
+- Coluna `user_id` das tabelas antigas, depois que todo o código passou a usar `org_id`, `agent_id`, `conversation_id` e `person_id`.
+
 ## [0.6.0] - 2026-11-20
 
 ### Added

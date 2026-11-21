@@ -24,10 +24,11 @@ describe('describeTimerDue', () => {
   it('reminds the agent of its note and replies where the timer was created', () => {
     const result = describeTimerDue({
       id: 'e1',
-      userId: 'u1',
+      scope: { orgId: 'org-1', agentId: 'agent-1', conversationId: 'conv-1', personId: 'person-1' },
       source: 'timer',
       sourceId: 't1:2026',
       kind: 'timer.due',
+      schemaVersion: 2,
       payload: {
         timerId: 't1',
         timerKind: 'followup',

@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
-import { ChannelRegistry, type DeliveryError } from '../registry/channel.registry';
+import { ChannelRegistry, type Delivery, type DeliveryError } from '../registry/channel.registry';
 import { assertNever } from '../shared/assert-never';
 import { err, type Result } from '../shared/result';
 import { idempotencyKeyFor, planDelivery } from './outbox.core';
@@ -33,14 +33,19 @@ export class DispatcherService {
     if (!sender) {
       return err({ kind: 'transient', reason: `no sender for ${message.channel}` });
     }
-    const key = idempotencyKeyFor(message.id);
+    const delivery: Delivery = {
+      address: message.address,
+      text: message.text,
+      idempotencyKey: idempotencyKeyFor(message.id),
+      identity: message.identity,
+    };
     if (message.kind === 'message') {
-      return sender.send(message.address, message.text, key);
+      return sender.send(delivery);
     }
     if (message.approvalId === null || sender.sendApprovalRequest === undefined) {
       return err({ kind: 'permanent', reason: `${message.channel} cannot deliver approval requests` });
     }
-    return sender.sendApprovalRequest(message.address, message.text, message.approvalId, key);
+    return sender.sendApprovalRequest(delivery, message.approvalId);
   }
 
   private async deliver(message: OutboxMessage): Promise<void> {

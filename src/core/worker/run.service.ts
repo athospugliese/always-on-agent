@@ -2,6 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AgentService } from '../agent/agent.service';
 import { AgentRunContext } from '../agent/run-context';
+import { AgentRepository } from '../agents/agent.repository';
+import {
+  describeAgentLookupError,
+  scopeForAgent,
+  type AgentIdentity,
+  type ResolvedAgent,
+} from '../agents/agents.core';
 import {
   APPROVAL_DECIDED,
   APPROVAL_TTL_MS,
@@ -13,10 +20,10 @@ import { ApprovalRepository } from '../approval/approval.repository';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { DB, type Database } from '../db/db.module';
-import { buildRunInput, type BuildRunInputError, type DescribeEvent } from '../inbox/inbox.core';
+import { buildRunInput, personOfBatch, type BuildRunInputError, type DescribeEvent } from '../inbox/inbox.core';
 import { InboxRepository } from '../inbox/inbox.repository';
-import type { InboxEvent, ReplyTarget } from '../inbox/inbox.types';
-import { buildMemoryPreamble, STARTUP_PATHS } from '../memory/memory.core';
+import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
+import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
 import { MemoryRepository } from '../memory/memory.repository';
 import { OutboxRepository } from '../outbox/outbox.repository';
 import { EventRouter } from '../registry/event.router';
@@ -26,7 +33,7 @@ import { SessionRepository } from '../session/session.repository';
 import { assertNever } from '../shared/assert-never';
 import { err } from '../shared/result';
 import { TriggerService } from '../trigger/trigger.service';
-import { UserLockService } from './user-lock.service';
+import { RunLockService } from './run-lock.service';
 import {
   decodePendingState,
   maxAttemptsOf,
@@ -46,7 +53,8 @@ const describeNow = (now: Date, timezone: string): string =>
 export type RunResult = 'idle' | 'committed' | 'retry' | 'failed';
 
 type RunFrame = Readonly<{
-  userId: string;
+  scope: EventScope;
+  agent: ResolvedAgent;
   runId: string;
   sessionId: string;
   claimed: ReadonlyArray<InboxEvent>;
@@ -63,6 +71,8 @@ const describeInputError = (error: BuildRunInputError): string => {
       return `unknown event kind ${error.eventKind} (event ${error.eventId})`;
     case 'invalidPayload':
       return `invalid payload for event ${error.eventId}: ${error.reason}`;
+    case 'unsupportedSchemaVersion':
+      return `unsupported schema version ${String(error.schemaVersion)} (event ${error.eventId})`;
   }
 };
 
@@ -79,39 +89,52 @@ export class RunService {
     private readonly memory: MemoryRepository,
     private readonly timers: TimerRepository,
     private readonly approvals: ApprovalRepository,
+    private readonly agents: AgentRepository,
     private readonly router: EventRouter,
     private readonly agent: AgentService,
-    private readonly locks: UserLockService,
+    private readonly locks: RunLockService,
     private readonly trigger: TriggerService,
   ) {}
 
-  async processUser(userId: string): Promise<void> {
-    const locked = await this.locks.withUserLock(userId, () => this.drainInbox(userId));
+  async processInbox(key: InboxKey): Promise<void> {
+    const resolved = await this.agents.resolve(key.agentId);
+    if (!resolved.ok) {
+      this.logger.error(`run skipped agent=${key.agentId}: ${describeAgentLookupError(resolved.error)}`);
+      return;
+    }
+    const locked = await this.locks.withRunLock(key, () => this.drainInbox(key, resolved.value));
     if (!locked.ok) {
-      this.logger.log(`run skipped user=${userId}: another worker holds the lock`);
+      this.logger.log(`run skipped agent=${key.agentId} conversation=${key.conversationId}: lock held`);
     }
   }
 
-  private async drainInbox(userId: string): Promise<void> {
+  private async drainInbox(key: InboxKey, active: ResolvedAgent): Promise<void> {
     for (;;) {
-      const result = await this.runOnce(userId);
+      const result = await this.runOnce(key, active);
       if (result !== 'committed' && result !== 'failed') {
         return;
       }
     }
   }
 
-  private async runOnce(userId: string): Promise<RunResult> {
+  private async runOnce(key: InboxKey, active: ResolvedAgent): Promise<RunResult> {
     const runId = randomUUID();
-    const open = await this.sessions.openStateFor(userId);
+    const base = scopeForAgent(active.identity, key.conversationId, null);
+    const open = await this.sessions.openStateFor(base);
     if (open.pendingState !== null) {
-      return this.runAwaitingApproval(userId, runId, open.id, open.pendingState);
+      return this.runAwaitingApproval(base, active, runId, open.id, open.pendingState);
     }
-    return this.runFresh(userId, runId, open.id);
+    return this.runFresh(base, active, runId, open.id);
   }
 
-  private async runFresh(userId: string, runId: string, sessionId: string): Promise<RunResult> {
-    const all = await this.inbox.claimPending(userId, runId);
+  private async runFresh(
+    base: EventScope,
+    active: ResolvedAgent,
+    runId: string,
+    sessionId: string,
+  ): Promise<RunResult> {
+    const key: InboxKey = { agentId: base.agentId, conversationId: base.conversationId };
+    const all = await this.inbox.claimPending(key, runId);
     if (all.length === 0) {
       return 'idle';
     }
@@ -119,13 +142,17 @@ export class RunService {
     const claimed = all.filter((event) => event.kind !== APPROVAL_DECIDED);
     if (staleDecisions.length > 0) {
       await this.inbox.markDone(this.db, staleDecisions.map((event) => event.id));
-      this.logger.warn(`approval decisions ignored (nothing pending) user=${userId} count=${String(staleDecisions.length)}`);
+      this.logger.warn(
+        `approval decisions ignored (nothing pending) agent=${base.agentId} count=${String(staleDecisions.length)}`,
+      );
     }
     if (claimed.length === 0) {
       return 'committed';
     }
     const eventIds = claimed.map((event) => event.id);
-    this.logger.log(`run start run=${runId} user=${userId} events=${String(claimed.length)}`);
+    this.logger.log(
+      `run start run=${runId} agent=${active.identity.slug} conversation=${base.conversationId} events=${String(claimed.length)}`,
+    );
     const input = buildRunInput(claimed, this.describe);
     if (!input.ok) {
       await this.inbox.markFailed(eventIds);
@@ -133,10 +160,12 @@ export class RunService {
       return 'failed';
     }
     const now = new Date();
-    const frame = this.frame(userId, runId, sessionId, claimed, input.value.replyTo, now, false);
+    const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
+    const frame = this.frame(scope, active, runId, sessionId, claimed, input.value.replyTo, now, false);
     return this.guard(frame, async () => {
-      const preamble = buildMemoryPreamble(await this.memory.load(userId, STARTUP_PATHS));
+      const preamble = buildMemoryPreamble(await this.loadMemory(scope));
       return this.agent.execute(
+        active,
         preamble,
         `${describeNow(now, this.config.defaultTimezone)}\n${input.value.text}`,
         frame.session,
@@ -145,19 +174,29 @@ export class RunService {
     });
   }
 
+  private async loadMemory(scope: EventScope): Promise<ReadonlyArray<ScopedMemory>> {
+    const scoped: ScopedMemory[] = [];
+    for (const memoryScope of readScopesFor(scope)) {
+      scoped.push({ kind: memoryScope.kind, files: await this.memory.load(memoryScope, STARTUP_PATHS) });
+    }
+    return scoped;
+  }
+
   private async runAwaitingApproval(
-    userId: string,
+    base: EventScope,
+    active: ResolvedAgent,
     runId: string,
     sessionId: string,
     rawPending: string,
   ): Promise<RunResult> {
+    const key: InboxKey = { agentId: base.agentId, conversationId: base.conversationId };
     const pending = decodePendingState(rawPending);
     if (pending === null) {
       await this.sessions.setPending(this.db, sessionId, null);
       this.logger.error(`pending state unreadable, cleared session=${sessionId}`);
       return 'committed';
     }
-    const claimed = await this.inbox.claimPending(userId, runId, [APPROVAL_DECIDED]);
+    const claimed = await this.inbox.claimPending(key, runId, [APPROVAL_DECIDED]);
     const replyTo = await this.consumeDecisions(claimed, sessionId, pending);
     const plan = planResume(await this.approvals.forCalls(sessionId, pending.callIds));
     if (plan.kind === 'wait') {
@@ -165,12 +204,65 @@ export class RunService {
         return 'idle';
       }
       await this.inbox.markDone(this.db, claimed.map((event) => event.id));
-      this.logger.log(`approval recorded user=${userId} pending=${String(plan.pending)}`);
+      this.logger.log(`approval recorded agent=${base.agentId} pending=${String(plan.pending)}`);
       return 'committed';
     }
-    this.logger.log(`run resume run=${runId} user=${userId} decisions=${String(plan.verdicts.size)}`);
-    const frame = this.frame(userId, runId, sessionId, claimed, replyTo, new Date(), true);
-    return this.guard(frame, () => this.agent.resume(pending.state, plan.verdicts, frame.session, frame.context));
+    const resumeAgent = await this.agents.resolveVersion(base.agentId, pending.agentVersionId);
+    if (!resumeAgent.ok) {
+      return this.abandonPending(
+        base,
+        active.identity,
+        pending,
+        sessionId,
+        claimed,
+        replyTo,
+        describeAgentLookupError(resumeAgent.error),
+      );
+    }
+    this.logger.log(
+      `run resume run=${runId} agent=${active.identity.slug} version=${String(resumeAgent.value.version.version)} decisions=${String(plan.verdicts.size)}`,
+    );
+    const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
+    const frame = this.frame(scope, resumeAgent.value, runId, sessionId, claimed, replyTo, new Date(), true);
+    return this.guard(frame, () =>
+      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context),
+    );
+  }
+
+  private async abandonPending(
+    base: EventScope,
+    identity: AgentIdentity,
+    pending: PendingState,
+    sessionId: string,
+    claimed: ReadonlyArray<InboxEvent>,
+    replyTo: ReplyTarget | null,
+    reason: string,
+  ): Promise<RunResult> {
+    const runId = randomUUID();
+    const target = replyTo ?? this.config.defaultReplyTo;
+    await this.db.transaction(async (tx) => {
+      await this.approvals.rejectForCalls(tx, sessionId, pending.callIds);
+      await this.sessions.setPending(tx, sessionId, null);
+      if (target !== null) {
+        await this.outbox.insertDrafts(
+          tx,
+          base,
+          runId,
+          [
+            {
+              channel: target.channel,
+              kind: 'message',
+              body: { address: target.address, text: `A ação aprovada não pôde ser retomada. ${reason}` },
+            },
+          ],
+          { name: identity.displayName, avatarUrl: identity.avatarUrl },
+        );
+      }
+      await this.inbox.markDone(tx, claimed.map((event) => event.id));
+    });
+    await this.trigger.triggerDispatch();
+    this.logger.error(`pending approval abandoned session=${sessionId} reason=${reason}`);
+    return 'committed';
   }
 
   private async consumeDecisions(
@@ -201,7 +293,8 @@ export class RunService {
   }
 
   private frame(
-    userId: string,
+    scope: EventScope,
+    agent: ResolvedAgent,
     runId: string,
     sessionId: string,
     claimed: ReadonlyArray<InboxEvent>,
@@ -210,14 +303,21 @@ export class RunService {
     resuming: boolean,
   ): RunFrame {
     return {
-      userId,
+      scope,
+      agent,
       runId,
       sessionId,
       claimed,
       resuming,
       session: new PostgresSession(sessionId, this.sessions),
       context: new AgentRunContext(
-        { userId, runId, now, timezone: this.config.defaultTimezone, replyTo: replyTo ?? this.config.defaultReplyTo },
+        {
+          event: scope,
+          runId,
+          now,
+          timezone: this.config.defaultTimezone,
+          replyTo: replyTo ?? this.config.defaultReplyTo,
+        },
         { memory: this.memory, timers: this.timers, newId: randomUUID },
       ),
     };
@@ -233,7 +333,7 @@ export class RunService {
         this.config.runMaxAttempts,
       );
       this.logger.error(
-        `run aborted run=${frame.runId} user=${frame.userId} next=${abort.kind}`,
+        `run aborted run=${frame.runId} agent=${frame.scope.agentId} next=${abort.kind}`,
         error instanceof Error ? error.stack : error,
       );
       if (abort.kind === 'fail') {
@@ -246,13 +346,13 @@ export class RunService {
         return 'failed';
       }
       await this.inbox.release(eventIds);
-      await this.trigger.triggerRetry(frame.userId, RETRY_DELAY_MS);
+      await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
       return 'retry';
     }
   }
 
   private async apply(frame: RunFrame, outcome: RunOutcome): Promise<RunResult> {
-    const { userId, runId, sessionId, claimed } = frame;
+    const { scope, runId, sessionId, claimed } = frame;
     const eventIds = claimed.map((event) => event.id);
     const plan = planRunOutcome(
       outcome,
@@ -263,7 +363,7 @@ export class RunService {
       case 'commit':
         await this.commit(frame, plan, null);
         this.logger.log(
-          `run done run=${runId} user=${userId} outbox=${String(plan.drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)}${plan.note ? ` note=${plan.note}` : ''}`,
+          `run done run=${runId} agent=${scope.agentId} outbox=${String(plan.drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)}${plan.note ? ` note=${plan.note}` : ''}`,
         );
         return 'committed';
       case 'defer': {
@@ -275,6 +375,7 @@ export class RunService {
           new Date(),
           APPROVAL_TTL_MS,
           approvalMessage,
+          frame.agent.version.id,
         );
         await this.commit(
           frame,
@@ -282,14 +383,14 @@ export class RunService {
           deferral,
         );
         this.logger.log(
-          `run deferred run=${runId} user=${userId} approvals=${plan.requests.map((request) => request.toolName).join(',')}`,
+          `run deferred run=${runId} agent=${scope.agentId} approvals=${plan.requests.map((request) => request.toolName).join(',')}`,
         );
         return 'committed';
       }
       case 'retry':
         await this.inbox.release(eventIds);
-        await this.trigger.triggerRetry(userId, RETRY_DELAY_MS);
-        this.logger.warn(`run retry run=${runId} user=${userId} reason=${plan.reason}`);
+        await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
+        this.logger.warn(`run retry run=${runId} agent=${scope.agentId} reason=${plan.reason}`);
         return 'retry';
       case 'fail':
         await this.db.transaction(async (tx) => {
@@ -298,7 +399,7 @@ export class RunService {
           }
           await this.inbox.markFailedWith(tx, eventIds);
         });
-        this.logger.error(`run failed run=${runId} user=${userId} reason=${plan.reason}`);
+        this.logger.error(`run failed run=${runId} agent=${scope.agentId} reason=${plan.reason}`);
         return 'failed';
       default:
         return assertNever(plan);
@@ -310,14 +411,17 @@ export class RunService {
     effects: StagedEffects,
     deferral: Readonly<{ approvals: ReturnType<typeof planDeferral>['approvals']; pendingState: string }> | null,
   ): Promise<void> {
-    const { userId, runId, sessionId, claimed, session } = frame;
+    const { scope, runId, sessionId, claimed, session, context } = frame;
     await this.db.transaction(async (tx) => {
       await session.commit(tx);
-      await this.outbox.insertDrafts(tx, userId, runId, effects.drafts);
-      await this.memory.upsert(tx, userId, effects.memoryWrites);
-      await this.timers.applyOps(tx, userId, effects.timerOps);
+      await this.outbox.insertDrafts(tx, scope, runId, effects.drafts, {
+        name: frame.agent.identity.displayName,
+        avatarUrl: frame.agent.identity.avatarUrl,
+      });
+      await this.memory.upsert(tx, context.writeScope(), effects.memoryWrites, randomUUID);
+      await this.timers.applyOps(tx, scope, effects.timerOps);
       if (deferral !== null) {
-        await this.approvals.insert(tx, userId, sessionId, deferral.approvals);
+        await this.approvals.insert(tx, scope, sessionId, deferral.approvals);
         await this.sessions.setPending(tx, sessionId, deferral.pendingState);
       } else if (frame.resuming) {
         await this.sessions.setPending(tx, sessionId, null);

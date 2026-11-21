@@ -9,15 +9,109 @@ Convenções:
 - `jsonb` para payloads;
 - `status` como `text` + `CHECK`.
 
+## Escopo: org, agente, pessoa e conversa
+
+A partir da fatia 6b, todo trabalho pertence a uma organização, a um agente e a uma conversa.
+
+- `org_id`: tenant. Toda consulta filtra por ele.
+- `agent_id`: quem executa a run. A inbox, a sessão e a memória de agente são por agente.
+- `conversation_id`: onde o trabalho acontece. Derivado do canal por função pura, com `uuidv5` sobre `discord:channel:<channelId>` (DM e thread usam o próprio ID de canal do Discord). A tabela `conversations` só nasce na fase 7; até lá a coluna é um `uuid` sem FK.
+  - O backfill da 6b não tinha o canal nas linhas antigas (`sessions` nunca guardou canal), então ele apontou tudo para a `home_conversation_id` do agente padrão e a sessão legada foi fechada. O canal real do Discord começa com sessão nova; a memória, que é o que carrega a preferência aprendida, foi preservada.
+  - O **agente padrão** usado quando ninguém é citado é global (`DISCORD_DEFAULT_AGENT`), não por canal. O padrão por canal depende de `conversations` e entra na fase 7.
+- `person_id`: a pessoa envolvida, quando houver. Substitui o `user_id` das fatias 1 a 5. É nulo em eventos que nenhuma pessoa originou (timer, rotina).
+
+A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas do mesmo agente rodam em paralelo, e uma aprovação pendente numa conversa não trava as outras.
+
+## orgs
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| name | text | |
+| created_at | timestamptz | |
+
+- Uma linha na 6b (org padrão, criada pelo backfill e garantida pelo seed). Membros e papéis entram na fase 11.
+
+## people
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| org_id | uuid FK orgs | |
+| display_name | text | |
+| created_at | timestamptz | |
+
+- Uma linha na 6b: o dono. `memberships` entra na fase 11.
+
+## person_identities
+
+| coluna | tipo | nota |
+|---|---|---|
+| person_id | uuid FK people | |
+| provider | text | `discord` (depois `slack`, `email`) |
+| external_id | text | ID do usuário no provedor |
+| created_at | timestamptz | |
+
+- `PK (provider, external_id)`; `INDEX (person_id)`.
+- Resolve a identidade de entrada: o listener do Discord troca o ID do autor pelo `person_id`. O vínculo verificado (código de confirmação) entra na fase 11.
+
+## agents
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| org_id | uuid FK orgs | |
+| slug | text | nome curto usado no roteamento e no `npm run inject --agent` |
+| display_name | text | nome exibido no Discord (webhook `username`) |
+| avatar_url | text null | webhook `avatar_url` |
+| home_conversation_id | uuid | conversa própria do agente; rotinas e backfill usam ela |
+| status | text | `active` / `disabled` |
+| created_at / updated_at | timestamptz | |
+
+- `UNIQUE (org_id, slug)`.
+- Um agente `disabled` não recebe evento: o roteamento o ignora.
+- O ponteiro para a versão ativa fica em `agent_active_versions`, e não como coluna aqui, para não criar FK circular entre `agents` e `agent_versions`.
+
+## agent_versions
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| agent_id | uuid FK agents | |
+| version | int | sequencial por agente, a partir de 1 |
+| instructions | text | prompt base |
+| model | text | alias `fast` / `strong`, resolvido por run a partir de `OPENAI_MODEL_FAST` e `OPENAI_MODEL_STRONG` |
+| tool_names | text[] | subconjunto do `ToolRegistry` global |
+| tool_config | jsonb | configuração por tool (ex.: quais webhooks). Gravada na 6b e ainda não lida na montagem das tools: a lista de webhooks continua global. Passa a valer junto com as classes de tool (fase 9) |
+| created_at | timestamptz | |
+
+- `UNIQUE (agent_id, version)`. Linhas **imutáveis**: mudar instruções ou tools cria uma versão nova e move o ponteiro.
+- Import e export em Markdown com frontmatter (`agents/<slug>.md`): o frontmatter traz `slug`, `display_name`, `model`, `tools` e `tool_config`, e o corpo do arquivo é o `instructions`. O banco continua sendo a fonte da verdade.
+- O agente do SDK é montado por run a partir da versão ativa.
+
+## agent_active_versions
+
+| coluna | tipo | nota |
+|---|---|---|
+| agent_id | uuid PK FK agents | |
+| agent_version_id | uuid FK agent_versions | versão em uso |
+| updated_at | timestamptz | |
+
+- Trocar a versão ativa é um `UPDATE` de uma linha. As versões em si nunca mudam.
+
 ## events (inbox)
 
 | coluna | tipo | nota |
 |---|---|---|
 | id | uuid PK | |
-| user_id | uuid | dono da inbox |
+| org_id | uuid | |
+| agent_id | uuid | dono da inbox, junto com a conversa |
+| conversation_id | uuid | onde o evento aconteceu |
+| person_id | uuid null | quem originou, quando foi uma pessoa |
 | source | text | `discord`, `timer`, `approval`, ... |
 | source_id | text | ID da origem; dedupe |
 | kind | text | tipo do evento (`message.received`, `timer.due`, `approval.decided`) |
+| schema_version | int default 1 | versão do contrato do `payload` |
 | payload | jsonb | |
 | status | text | `pending` → `processing` → `done` / `failed` |
 | attempts | int default 0 | |
@@ -25,18 +119,22 @@ Convenções:
 | created_at | timestamptz | |
 | processed_at | timestamptz null | |
 
-- `UNIQUE (source, source_id)`.
-- `INDEX (user_id, status, created_at)`.
-- Ao claim, `pending` vira `processing` em lote. O worker segura `pg_try_advisory_lock(hashtext(user_id))` (nível de sessão) durante toda a run.
-- `processing` órfão (crash) volta para `pending` via sweep, que só age se conseguir o lock do usuário (nenhuma run ativa).
+- `UNIQUE (agent_id, source, source_id)`. A mesma mensagem do Discord pode virar um evento para cada agente escolhido pelo roteamento, na mesma transação.
+- `INDEX (agent_id, conversation_id, status, created_at)`.
+- Ao claim, `pending` vira `processing` em lote, por `(agent_id, conversation_id)`. O worker segura `pg_try_advisory_lock(<bigint>)` (nível de sessão) durante toda a run, com a chave derivada do par por `hashtextextended`.
+- `processing` órfão (crash) volta para `pending` via sweep, que só age se conseguir o lock daquele par (nenhuma run ativa).
 - A run é atômica: itens da sessão, linhas da outbox e `done` dos eventos são gravados numa única transação no fim da run.
+- `schema_version`: os handlers aceitam a versão atual e a anterior, com fixture por versão nos testes.
 
 ## timers
 
 | coluna | tipo | nota |
 |---|---|---|
 | id | uuid PK | |
-| user_id | uuid | |
+| org_id | uuid | |
+| agent_id | uuid | |
+| conversation_id | uuid | herdada da conversa em que o timer foi criado |
+| person_id | uuid null | quem pediu |
 | kind | text | `followup` / `schedule` |
 | due_at | timestamptz | próximo disparo |
 | rrule | text null | recorrência (só `schedule`) |
@@ -46,7 +144,7 @@ Convenções:
 | created_at | timestamptz | |
 
 - `INDEX (status, due_at)`.
-- No disparo, insere em `events` com `source='timer'` e `source_id = timer.id || ':' || due_at`, o que torna o disparo idempotente.
+- No disparo, insere em `events` com `source='timer'` e `source_id = timer.id || ':' || due_at`, o que torna o disparo idempotente, agora dentro do `agent_id` e da `conversation_id` do timer.
 - Depois: follow-up vira `done`; schedule tem o `due_at` avançado (ocorrências perdidas durante downtime são puladas).
 - `rrule`: RFC 5545 sem `DTSTART`/`TZID` (FREQ=DAILY, WEEKLY ou MONTHLY). A âncora é `created_at`, e o horário é local em `timezone`.
 - `payload`: `{ note, replyTo }`. O evento `timer.due` leva `{ timerId, timerKind, dueAt, note, replyTo }`.
@@ -57,13 +155,17 @@ Convenções:
 | coluna | tipo | nota |
 |---|---|---|
 | id | uuid PK | |
-| user_id | uuid | |
+| org_id | uuid | |
+| agent_id | uuid | |
+| conversation_id | uuid | |
 | status | text | `active` / `awaiting_approval` / `closed` |
-| pending_state | text null | JSON `{ state, callIds, replyTo }`; `state` = `RunState.toString()` quando aguarda aprovação |
+| pending_state | text null | JSON `{ state, callIds, replyTo, agentVersionId }`; `state` = `RunState.toString()` quando aguarda aprovação |
 | pending_version | int default 0 | consumo atômico da aprovação |
 | created_at / updated_at | timestamptz | |
 
-- Uma sessão `active` ou `awaiting_approval` por usuário: `UNIQUE (user_id) WHERE status <> 'closed'`.
+- Uma sessão `active` ou `awaiting_approval` por par: `UNIQUE (agent_id, conversation_id) WHERE status <> 'closed'`.
+- Um agente tem um transcript por conversa, não um global. O transcript canônico da conversa (`conversation_messages`) entra na fase 7.
+- `agentVersionId` no `pending_state`: a retomada usa a versão gravada. Se ela não existir mais, a aprovação é rejeitada com mensagem clara, em vez de falhar.
 
 ## session_items
 
@@ -80,23 +182,33 @@ Convenções:
 
 | coluna | tipo | nota |
 |---|---|---|
-| user_id | uuid | |
+| id | uuid PK | |
+| org_id | uuid | |
+| scope | text | `org` / `agent` / `person` |
+| agent_id | uuid null | nulo só no escopo `org` |
+| person_id | uuid null | preenchido só no escopo `person` |
 | path | text | ex.: `instructions.md`, `notes/index.md`, `notes/<topic>.md`, `tasks/<id>.md`, `sent/recent.md` |
 | content | text | |
-| updated_at | timestamptz | |
+| updated_at | timestamptz | versão otimista; conflito vira retry da run |
 
-- `PK (user_id, path)`.
-- Carregados no início de toda run: `instructions.md` + `notes/index.md`.
+- `UNIQUE NULLS NOT DISTINCT (org_id, scope, agent_id, person_id, path)` (Postgres 15+; o projeto usa o 17).
+- O escopo `person` é o par **(pessoa, agente)**: são as preferências daquela pessoa com aquele agente, por isso as duas colunas estão preenchidas.
+- `CHECK` por escopo: `org` exige `agent_id` e `person_id` nulos; `agent` exige `agent_id` e `person_id` nulo; `person` exige as duas.
+- Carregados no início de toda run: `instructions.md` + `notes/index.md` de cada escopo que existir.
+- Ordem no prompt: **org → agente → pessoa**, a mais específica por último. Conflito explícito: pessoa vence agente, que vence org.
+- A escrita em escopo `org` exige aprovação (hoje vale a regra de `instructions.md`; papel de admin entra na fase 11).
 
 ## outbox
 
 | coluna | tipo | nota |
 |---|---|---|
 | id | uuid PK | |
-| user_id | uuid | |
-| channel | text | |
+| org_id | uuid | |
+| agent_id | uuid | identidade de saída (nome e avatar do webhook) |
+| conversation_id | uuid | |
+| channel | text | `discord`, `discord-agent`, `webhook` |
 | kind | text | `message` / `approval_request` |
-| body | jsonb | |
+| body | jsonb | `{ address, text, approvalId? }` mais `identity` (`{ name, avatarUrl }`), o retrato da identidade do agente no momento da run |
 | status | text | `pending` → `sent` / `failed` |
 | attempts | int default 0 | |
 | run_id | uuid | |
@@ -106,8 +218,11 @@ Convenções:
 - `INDEX (status, created_at)`.
 - O dispatcher envia e marca. Uma linha por envio; nunca reenviar `sent`.
 - `markSent`/`markFailed` só valem para quem tem o lease atual (`attempts` igual ao do claim).
-- Discord: `nonce` = 25 primeiros caracteres do id, com `enforce_nonce`. O Discord só dedupe por alguns minutos, por isso o lease fica em 45 s.
-- Webhook: at-least-once (risco aceito). Um crash entre o POST e o `markSent` repete o post.
+- `discord`: `nonce` = 25 primeiros caracteres do id, com `enforce_nonce`. O Discord só dedupe por alguns minutos, por isso o lease fica em 45 s.
+- `discord-agent`: webhook por canal, criado e reaproveitado pelo bot (exige `Manage Webhooks`), com `username` e `avatar_url` do agente. Em DM, thread e qualquer canal que não aceite webhook, cai para o canal `discord`, com a identidade do bot e o nome do agente no início do texto.
+- `discord-agent` é **at-least-once**: a rota de webhook do Discord não aceita `nonce`/`enforce_nonce`, então um crash entre o POST e o `markSent` repete a mensagem. Só o canal `discord` tem entrega exatamente-uma-vez.
+- A identidade sai do `body`, e não do `agent_id`, para a mensagem já entregue não mudar de nome quando o agente for renomeado.
+- `webhook`: at-least-once (risco aceito). Um crash entre o POST e o `markSent` repete o post.
 
 ## approvals
 
@@ -115,7 +230,10 @@ Convenções:
 |---|---|---|
 | id | uuid PK | |
 | session_id | uuid FK | |
-| user_id | uuid | |
+| org_id | uuid | |
+| agent_id | uuid | |
+| conversation_id | uuid | |
+| person_id | uuid null | quem pediu a ação |
 | call_id | text | `callId` da tool call interrompida; liga a decisão ao RunState |
 | tool_name | text | |
 | arguments | jsonb | |
@@ -127,5 +245,6 @@ Convenções:
 
 - A decisão é consumida via `UPDATE ... WHERE id=$1 AND status='pending' RETURNING`.
 - Se 0 linhas forem afetadas, a decisão é ignorada (replay).
-- Enquanto a sessão está `awaiting_approval`, a run só consome eventos `approval.decided`. Os outros eventos esperam a retomada.
+- Enquanto a sessão de **uma conversa** está `awaiting_approval`, a run daquela conversa só consome eventos `approval.decided`. Os outros eventos dela esperam a retomada; as outras conversas do mesmo agente seguem normalmente.
 - O pedido sai pela outbox com `kind='approval_request'` e `body = { address, text, approvalId }`. O clique gera `approval.decided` com `source_id = interaction:<id>`.
+- `required_role` e `decided_by_person_id` entram na fase 11.

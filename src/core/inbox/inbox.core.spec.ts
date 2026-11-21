@@ -5,10 +5,11 @@ import type { InboxEvent } from './inbox.types';
 
 const event = (id: string, at: string, payload: unknown, kind = 'message.received'): InboxEvent => ({
   id,
-  userId: 'user-1',
+  scope: { orgId: 'org-1', agentId: 'agent-1', conversationId: 'conv-1', personId: 'person-1' },
   source: 'discord',
   sourceId: `src-${id}`,
   kind,
+  schemaVersion: 2,
   payload,
   attempts: 1,
   createdAt: new Date(at),

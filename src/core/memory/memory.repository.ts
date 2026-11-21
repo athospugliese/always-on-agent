@@ -1,39 +1,68 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { memory } from '../db/schema';
-import type { MemoryWrite } from './memory.core';
+import type { MemoryScope, MemoryWrite } from './memory.core';
+
+const agentOf = (scope: MemoryScope): string | null => (scope.kind === 'org' ? null : scope.agentId);
+const personOf = (scope: MemoryScope): string | null => (scope.kind === 'person' ? scope.personId : null);
+
+const matchesScope = (scope: MemoryScope) => {
+  const agentId = agentOf(scope);
+  const personId = personOf(scope);
+  return and(
+    eq(memory.orgId, scope.orgId),
+    eq(memory.scope, scope.kind),
+    agentId === null ? isNull(memory.agentId) : eq(memory.agentId, agentId),
+    personId === null ? isNull(memory.personId) : eq(memory.personId, personId),
+  );
+};
 
 @Injectable()
 export class MemoryRepository {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async load(userId: string, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, string>> {
+  async load(scope: MemoryScope, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, string>> {
     const rows = await this.db
       .select({ path: memory.path, content: memory.content })
       .from(memory)
-      .where(and(eq(memory.userId, userId), inArray(memory.path, [...paths])));
+      .where(and(matchesScope(scope), inArray(memory.path, [...paths])));
     return new Map(rows.map((row) => [row.path, row.content]));
   }
 
-  async listPaths(userId: string): Promise<ReadonlyArray<string>> {
+  async listPaths(scope: MemoryScope): Promise<ReadonlyArray<string>> {
     const rows = await this.db
       .select({ path: memory.path })
       .from(memory)
-      .where(eq(memory.userId, userId))
+      .where(matchesScope(scope))
       .orderBy(asc(memory.path));
     return rows.map((row) => row.path);
   }
 
-  async upsert(executor: Executor, userId: string, writes: ReadonlyArray<MemoryWrite>): Promise<void> {
+  async upsert(
+    executor: Executor,
+    scope: MemoryScope,
+    writes: ReadonlyArray<MemoryWrite>,
+    newId: () => string,
+  ): Promise<void> {
     if (writes.length === 0) {
       return;
     }
     await executor
       .insert(memory)
-      .values(writes.map((write) => ({ userId, path: write.path, content: write.content })))
+      .values(
+        writes.map((write) => ({
+          id: newId(),
+          orgId: scope.orgId,
+          scope: scope.kind,
+          agentId: agentOf(scope),
+          personId: personOf(scope),
+          path: write.path,
+          content: write.content,
+        })),
+      )
       .onConflictDoUpdate({
-        target: [memory.userId, memory.path],
+        target: [memory.orgId, memory.scope, memory.agentId, memory.personId, memory.path],
         set: { content: sql`excluded.content`, updatedAt: sql`now()` },
       });
   }
