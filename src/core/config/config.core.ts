@@ -3,6 +3,7 @@ import { err, ok, type Result } from '../shared/result';
 import type { BudgetLimits } from '../guards/budget.core';
 import { priceOf } from '../usage/model-pricing.core';
 import type { WindowLimits } from '../session/window.core';
+import type { CompactionLimits } from '../session/compaction.core';
 import type { InjectedLimits } from '../memory/memory.core';
 
 const envSchema = z.object({
@@ -36,6 +37,8 @@ const envSchema = z.object({
   TOOL_OUTPUT_MAX_BYTES: z.coerce.number().int().positive().default(40 * 1024),
   INJECTED_MAX_LINES: z.coerce.number().int().positive().default(200),
   INJECTED_MAX_BYTES: z.coerce.number().int().positive().default(16 * 1024),
+  COMPACTION_TOKENS: z.coerce.number().int().positive().default(24_000),
+  WINDOW_RECENT_ITEMS: z.coerce.number().int().positive().default(20),
 });
 
 const parseReplyTarget = (raw: string | undefined): Readonly<{ channel: string; address: string }> | null => {
@@ -69,6 +72,7 @@ export type AppConfig = Readonly<{
   routineHeartbeatMs: number;
   window: WindowLimits;
   injected: InjectedLimits;
+  compaction: CompactionLimits;
 }>;
 
 export type ConfigError = Readonly<{ kind: 'invalidEnv'; issues: ReadonlyArray<string> }>;
@@ -120,5 +124,6 @@ export const parseConfig = (env: Readonly<Record<string, string | undefined>>): 
     routineHeartbeatMs: values.ROUTINE_HEARTBEAT_MS,
     window: { staleToolResultTurns: values.STALE_TOOL_RESULT_TURNS, toolOutputBytes: values.TOOL_OUTPUT_MAX_BYTES },
     injected: { maxLines: values.INJECTED_MAX_LINES, maxBytes: values.INJECTED_MAX_BYTES },
+    compaction: { tokens: values.COMPACTION_TOKENS, recentItems: values.WINDOW_RECENT_ITEMS },
   });
 };

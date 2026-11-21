@@ -10,6 +10,7 @@ import {
   type RunToolApprovalItem,
 } from '@openai/agents';
 import { shapeWindow } from '../session/window.core';
+import { COMPACTION_INSTRUCTIONS, compactionOutputSchema, type CompactionOutput } from '../session/compaction.core';
 import type { ModelAlias, ResolvedAgent } from '../agents/agents.core';
 import {
   approvalMessage,
@@ -140,6 +141,27 @@ export class AgentService {
       return this.failureOf(error, signal);
     } finally {
       options.guard.recordTruncations(context.cutOutputs());
+    }
+  }
+
+  async summarize(
+    transcript: string,
+    meter: RunMeter,
+    guard: RunGuard,
+    signal: AbortSignal,
+  ): Promise<Result<CompactionOutput, string>> {
+    try {
+      const agent = new Agent({
+        name: 'compactador',
+        instructions: COMPACTION_INSTRUCTIONS,
+        model: new MeteredModel(await this.resolveModel('fast'), meter, guard),
+        outputType: compactionOutputSchema,
+      });
+      const result = await run(agent, transcript, { maxTurns: 2, signal });
+      const parsed = compactionOutputSchema.safeParse(result.finalOutput);
+      return parsed.success ? ok(parsed.data) : err(`resumo fora do formato: ${parsed.error.message}`);
+    } catch (error: unknown) {
+      return err(errorReason(error));
     }
   }
 

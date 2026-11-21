@@ -6,6 +6,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ## [Unreleased]
 
 ### Added
+- Compactação reversível da sessão: quando a janela estimada passa de 24 mil tokens, uma run de sistema com o modelo rápido grava um item de resumo que cobre tudo menos os 20 itens mais recentes, sem apagar nada, e acrescenta os fatos duradouros a `notes/fatos.md` com evidência e status. O resumo guarda decisões, pendências, tarefas abertas e preferências, cita os itens de origem e descarta saídas repetidas; o custo entra em `run_usage` com iniciador `system`.
 - A janela de cada run é montada por função pura a partir da sessão: último resumo mais os itens depois dele. Resultados de tool com mais de 3 turnos entram como marcador com o `call_id`, e um resultado acima de 40 KB é cortado só na janela, com o `call_id` e o deslocamento para ler o resto.
 - Teto do contexto injetado (`instructions.md` e `notes/index.md` de cada escopo): acima de 200 linhas ou 16 KB, o começo é cortado, o agente recebe um aviso para descer o detalhe para uma nota e o recibo ganha o corte `injectedContext`. Se a wiki do agente existir, entra só o link para `wiki/index.md`.
 - Bloco "tarefa ativa": um follow-up pode apontar para `tasks/<nome>.md`, e a run do retorno recebe o status e a última entrada de progresso da tarefa. `memory_write` passa a aceitar `tasks/<nome>.md`.

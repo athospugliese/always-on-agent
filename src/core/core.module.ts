@@ -5,6 +5,7 @@ import { AGENT_MODEL, AgentService, type AgentModelResolver } from './agent/agen
 import { modelNameFor } from './agents/agents.core';
 import { RunUsageRepository } from './usage/run-usage.repository';
 import { describeDeliveryFailure, OUTBOX_FAILED } from './outbox/delivery-failure.core';
+import { describeCompaction, SESSION_COMPACT } from './session/compaction.core';
 import { CONTROL_CLASSIFIER, ModelControlClassifier, type ControlClassifier } from './control/control-classifier';
 import { ControlProcessor } from './control/control.processor';
 import { ControlRepository } from './control/control.repository';
@@ -123,6 +124,7 @@ export class CoreModule implements OnModuleInit, OnApplicationBootstrap {
 
   onModuleInit(): void {
     this.router.register({ kind: OUTBOX_FAILED, describe: describeDeliveryFailure });
+    this.router.register({ kind: SESSION_COMPACT, describe: describeCompaction });
   }
 
   async onApplicationBootstrap(): Promise<void> {

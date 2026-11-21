@@ -627,6 +627,60 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(JSON.stringify(items.map((row) => row.item))).toContain('Run parada pela trava anti-loop');
   });
 
+  it('compacts a session above the limit into a summary item without deleting anything, and saves the facts', async () => {
+    const conversationId = conversation();
+    const sessionId = sessionIdOf(randomUUID());
+    await db.insert(sessions).values({ id: sessionId, orgId, agentId: mainAgentId, conversationId, status: 'active' });
+    const filler = 'histórico antigo '.repeat(250);
+    await db.insert(sessionItems).values(
+      Array.from({ length: 30 }, (_, index) => ({
+        sessionId,
+        seq: index + 1,
+        item: { role: 'user', content: index === 2 ? 'prefiro menos crypto no digest' : `${filler}${String(index)}` },
+      })),
+    );
+    model.enqueue(...replyTurn('anotado'));
+    model.enqueue([
+      assistantMessage(
+        JSON.stringify({
+          summary: '- Preferências e fatos: menos crypto no digest [3]',
+          facts: [{ rule: 'A pessoa prefere menos crypto no digest.', evidence: [3], confirmed: true }],
+        }),
+      ),
+    ]);
+    await inbox.enqueue(message(conversationId, `cp-${conversationId}`, 'oi de novo'));
+    await waitFor(async () => {
+      const rows = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, sessionId));
+      return rows.some((row) => row.kind === 'summary');
+    });
+    const rows = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, sessionId));
+    const summary = rows.find((row) => row.kind === 'summary');
+    expect(rows.filter((row) => row.kind === 'item').length).toBeGreaterThanOrEqual(32);
+    expect(rows.some((row) => row.seq === 1)).toBe(true);
+    expect(summary?.coversThroughSeq).toBeGreaterThan(3);
+    expect(JSON.stringify(summary?.item)).toContain('Origem: itens 1–');
+    const [facts] = await db
+      .select()
+      .from(memory)
+      .where(and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'agent'), eq(memory.path, 'notes/fatos.md')));
+    expect(facts?.content).toContain('A pessoa prefere menos crypto no digest. Evidência: itens 3. Status: confirmado.');
+    const compactions = (await eventsOf(conversationId)).filter((event) => event.kind === 'session.compact');
+    expect(compactions.map((event) => event.status)).toEqual(['done']);
+    const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(receipts.map((receipt) => receipt.initiatorKind).sort()).toEqual(['person', 'system']);
+
+    const callsBefore = model.calls.length;
+    model.enqueue(...replyTurn('continuo'));
+    await inbox.enqueue(message(conversationId, `cp2-${conversationId}`, 'e agora?'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done') && model.calls.length > callsBefore);
+    const nextInput = JSON.stringify(model.calls[callsBefore]?.request.input);
+    expect(nextInput).toContain('Resumo da sessão até aqui');
+    expect(nextInput).not.toContain(`${filler}0`);
+    await db
+      .delete(memory)
+      .where(and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'agent'), inArray(memory.path, ['notes/fatos.md', 'notes/index.md'])));
+  });
+
   it('cuts a tool result above 40 KB in the window, keeps it whole in the session and says where to read the rest', async () => {
     const conversationId = conversation();
     const noteId = randomUUID();

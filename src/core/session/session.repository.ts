@@ -110,6 +110,28 @@ export class SessionRepository {
     }));
   }
 
+  async appendSummary(
+    executor: Executor,
+    sessionId: SessionId,
+    item: AgentInputItem,
+    coversThroughSeq: number,
+  ): Promise<void> {
+    const start = await this.nextSeq(executor, sessionId);
+    await executor.insert(sessionItems).values({ sessionId, seq: start, kind: 'summary', item, coversThroughSeq });
+    await executor.update(sessions).set({ updatedAt: sql`now()` }).where(eq(sessions.id, sessionId));
+  }
+
+  private async nextSeq(executor: Executor, sessionId: SessionId): Promise<number> {
+    await executor.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).for('update');
+    const [last] = await executor
+      .select({ seq: sessionItems.seq })
+      .from(sessionItems)
+      .where(eq(sessionItems.sessionId, sessionId))
+      .orderBy(desc(sessionItems.seq))
+      .limit(1);
+    return (last?.seq ?? 0) + 1;
+  }
+
   async append(executor: Executor, sessionId: SessionId, items: ReadonlyArray<AgentInputItem>): Promise<void> {
     if (items.length === 0) {
       return;

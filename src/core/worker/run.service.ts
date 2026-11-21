@@ -3,7 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AgentService, type RunOptions } from '../agent/agent.service';
 import { AgentRunContext } from '../agent/run-context';
 import { AgentDirectory } from '../agents/agent.directory';
-import { modelNameFor, scopeForAgent, type AgentIdentity, type ResolvedAgent } from '../agents/agents.core';
+import { modelNameFor, scopeForAgent, type AgentIdentity, type ModelAlias, type ResolvedAgent } from '../agents/agents.core';
 import { agentBehind, describeAgentLookupError, isAgentInactive } from '../agents/agents.errors';
 import {
   APPROVAL_DECIDED,
@@ -21,6 +21,22 @@ import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
 import { activeTaskBlock, parseActiveTask } from '../memory/task.core';
+import {
+  COMPACTION_SOURCE,
+  compactionSourceId,
+  FACTS_INDEX_LINE,
+  FACTS_PATH,
+  mergeFacts,
+  needsCompaction,
+  planCompaction,
+  renderTranscript,
+  SESSION_COMPACT,
+  summaryText,
+  withIndexLine,
+} from '../session/compaction.core';
+import { NOTES_INDEX_PATH, versionedWrites, type MemoryWrite } from '../memory/memory.core';
+import { CURRENT_SCHEMA_VERSION } from '../inbox/inbox.types';
+import { RUN_PRIORITY } from '../inbox/inbox.core';
 import { MemoryRepository } from '../memory/memory.repository';
 import { MemoryConflictError } from '../memory/memory.errors';
 import { notifiesOnFailure } from '../outbox/delivery-failure.core';
@@ -86,7 +102,7 @@ import {
   type RunOutcome,
   type StagedEffects,
 } from './worker.core';
-import { approvalIdOf, runIdOf, type EventId, type RunId, type SessionId } from '../shared/ids';
+import { approvalIdOf, eventIdOf, runIdOf, type EventId, type RunId, type SessionId } from '../shared/ids';
 
 const RETRY_DELAY_MS = 5_000;
 const STOP_POLL_MS = 1_000;
@@ -245,6 +261,14 @@ export class RunService {
     if (claimed.length === 0) {
       return 'committed';
     }
+    const compactions = claimed.filter((event) => event.kind === SESSION_COMPACT);
+    if (compactions.length > 0) {
+      await this.inbox.unclaim(
+        this.db,
+        claimed.filter((event) => event.kind !== SESSION_COMPACT).map((event) => event.id),
+      );
+      return this.runCompaction(base, active, runId, sessionId, compactions);
+    }
     const eventIds = claimed.map((event) => event.id);
     this.logger.log(
       `run start run=${runId} agent=${active.identity.slug} conversation=${base.conversationId} events=${String(claimed.length)}`,
@@ -289,6 +313,117 @@ export class RunService {
         this.runOptions(frame),
       );
     });
+  }
+
+  private async runCompaction(
+    base: EventScope,
+    active: ResolvedAgent,
+    runId: RunId,
+    sessionId: SessionId,
+    claimed: ReadonlyArray<InboxEvent>,
+  ): Promise<RunResult> {
+    const now = new Date();
+    const frame = this.frame(base, active, runId, sessionId, claimed, null, now, {
+      resuming: false,
+      ...SAME_PAUSE,
+      monthSpentBeforeUsd: await this.usage.spentSince(base.agentId, startOfUtcMonth(now)),
+      routine: null,
+      routineCapUsd: null,
+      timezone: this.config.defaultTimezone,
+      readOnly: false,
+      modelAlias: 'fast',
+    });
+    const eventIds = claimed.map((event) => event.id);
+    const plan = planCompaction(await this.sessions.loadItems(sessionId), this.config.compaction);
+    if (plan === null) {
+      await this.db.transaction(async (tx) => {
+        await this.inbox.markDone(tx, eventIds);
+        await this.recordUsage(frame, 'silent', tx);
+      });
+      return 'committed';
+    }
+    this.logger.log(
+      `compaction start run=${runId} agent=${active.identity.slug} session=${sessionId} items=${String(plan.items.length)} through=${String(plan.coversThroughSeq)}`,
+    );
+    const summary = await this.agent.summarize(renderTranscript(plan), frame.meter, frame.guard, frame.abort.signal);
+    if (!summary.ok) {
+      return this.retryOrFail(frame, eventIds, `compaction: ${summary.error}`);
+    }
+    const scope = frame.context.writeScope();
+    const known = await this.memory.loadVersioned(scope, [FACTS_PATH, NOTES_INDEX_PATH]);
+    const facts = mergeFacts(known.get(FACTS_PATH)?.content ?? null, summary.value.facts);
+    const index = facts === null ? null : withIndexLine(known.get(NOTES_INDEX_PATH)?.content ?? null, FACTS_INDEX_LINE);
+    const writes: ReadonlyArray<MemoryWrite> = [
+      ...(facts === null ? [] : [{ path: FACTS_PATH, content: facts }]),
+      ...(index === null ? [] : [{ path: NOTES_INDEX_PATH, content: index }]),
+    ];
+    const reads: ReadonlyMap<string, string | null> = new Map(
+      [FACTS_PATH, NOTES_INDEX_PATH].map((path) => [path, known.get(path)?.version ?? null] as const),
+    );
+    try {
+      await this.db.transaction(async (tx) => {
+        await this.sessions.appendSummary(
+          tx,
+          sessionId,
+          { role: 'user', content: summaryText(summary.value.summary, plan.firstSeq, plan.coversThroughSeq) },
+          plan.coversThroughSeq,
+        );
+        await this.writeMemory(tx, scope, versionedWrites(writes, reads, now));
+        await this.inbox.markDone(tx, eventIds);
+        await this.recordUsage(frame, 'silent', tx);
+      });
+    } catch (error: unknown) {
+      if (error instanceof MemoryConflictError) {
+        return this.retryOrFail(frame, eventIds, error.message, [{ kind: 'memoryConflict', detail: error.paths.join(', ') }]);
+      }
+      throw error;
+    }
+    this.logger.log(
+      `compaction done run=${runId} agent=${active.identity.slug} through=${String(plan.coversThroughSeq)} facts=${String(summary.value.facts.length)} cost=${frame.meter.costUsd().toFixed(6)}`,
+    );
+    return 'committed';
+  }
+
+  private async retryOrFail(
+    frame: RunFrame,
+    eventIds: ReadonlyArray<EventId>,
+    reason: string,
+    cuts: ReadonlyArray<RunCut> = [],
+  ): Promise<RunResult> {
+    const abort = planAbort(maxAttemptsOf(frame.claimed.map((event) => event.attempts)), this.config.runMaxAttempts);
+    if (abort.kind === 'fail') {
+      await this.failRun(frame, eventIds);
+      this.logger.error(`run failed run=${frame.runId} reason=${reason}`);
+      return 'failed';
+    }
+    await this.recordUsage(frame, 'retry', this.db, cuts);
+    await this.inbox.release(eventIds);
+    await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
+    this.logger.warn(`run retry run=${frame.runId} reason=${reason}`);
+    return 'retry';
+  }
+
+  private async maybeCompact(frame: RunFrame): Promise<void> {
+    const rows = await this.sessions.loadItems(frame.sessionId);
+    if (!needsCompaction(rows, this.config.compaction) || planCompaction(rows, this.config.compaction) === null) {
+      return;
+    }
+    const lastSeq = rows.at(-1)?.seq ?? 0;
+    const inserted = await this.inbox.insert(
+      {
+        scope: { ...frame.scope, personId: null },
+        source: COMPACTION_SOURCE,
+        sourceId: compactionSourceId(frame.sessionId, lastSeq),
+        kind: SESSION_COMPACT,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        payload: { sessionId: frame.sessionId, lastSeq },
+      },
+      eventIdOf(randomUUID()),
+    );
+    if (inserted) {
+      this.logger.log(`compaction requested agent=${frame.scope.agentId} session=${frame.sessionId} lastSeq=${String(lastSeq)}`);
+      await this.trigger.triggerRun(frame.context.inboxKey, RUN_PRIORITY.routine);
+    }
   }
 
   private async loadRequired(scope: EventScope, routine: Routine): Promise<ReadonlyMap<string, string | null>> {
@@ -512,9 +647,10 @@ export class RunService {
         routineCapUsd: number | null;
         timezone: string;
         readOnly: boolean;
+        modelAlias?: ModelAlias;
       }>,
   ): RunFrame {
-    const meter = this.meterFor(agent);
+    const meter = this.meterFor(mode.modelAlias ?? agent.version.model);
     return {
       scope,
       agent,
@@ -809,6 +945,7 @@ export class RunService {
     if (effects.drafts.length + systemDrafts.length > 0) {
       await this.trigger.triggerDispatch();
     }
+    await this.maybeCompact(frame);
     for (const op of effects.timerOps) {
       if (op.kind === 'create') {
         await this.trigger.triggerTickAt(op.timer.id, op.timer.dueAt, new Date());
@@ -849,8 +986,8 @@ export class RunService {
     return routineSpendCap(routine, recent, this.config.routineBudgetFloorUsd);
   }
 
-  private meterFor(agent: ResolvedAgent): RunMeter {
-    const model = modelNameFor(agent.version.model, this.config);
+  private meterFor(alias: ModelAlias): RunMeter {
+    const model = modelNameFor(alias, this.config);
     const price = priceOf(model);
     if (!price.ok) {
       throw new Error(`No price for model ${model}; the config should have rejected it`);
