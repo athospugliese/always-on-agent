@@ -57,6 +57,7 @@ import { SweepService } from './core/worker/sweep.service';
 import { APP_CONFIG } from './core/config/config.module';
 import type { AppConfig } from './core/config/config.core';
 import { costOf, priceOf } from './core/usage/model-pricing.core';
+import { RunUsageRepository } from './core/usage/run-usage.repository';
 import {
   agentVersionIdOf,
   approvalIdOf,
@@ -316,6 +317,26 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       ? costOf(price.value, { inputTokens: 24_000, cachedInputTokens: 16_000, outputTokens: 600 })
       : Number.NaN;
     expect(receipts[0]?.costUsd).toBeCloseTo(expected, 8);
+  });
+
+  it('records the time from the event to the first reply sent and reports p50 and p95', async () => {
+    probe.register();
+    const conversationId = conversation();
+    model.enqueue(...replyTurn('rápido'));
+    await inbox.enqueue(probeMessage(conversationId, `lat-${conversationId}`, 'oi'));
+    await waitFor(async () => (await outboxOf(conversationId)).length === 1);
+    probe.release('ok');
+    await waitFor(async () => {
+      const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+      return receipt?.firstReplyMs !== null && receipt?.firstReplyMs !== undefined;
+    });
+    const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(receipt?.firstReplyMs).toBeGreaterThan(0);
+    expect(receipt?.firstReplyMs).toBeLessThan(20_000);
+    const rows = await app.get(RunUsageRepository).latencyByAgent(orgId, new Date(Date.now() - 60_000), 'tester');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.p50Ms).not.toBeNull();
+    expect(rows[0]?.p95Ms).not.toBeNull();
   });
 
   it('ignores a duplicate source id', async () => {
