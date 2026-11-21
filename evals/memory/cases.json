@@ -1,0 +1,131 @@
+{
+  "version": 2,
+  "cases": [
+    {
+      "id": "idioma",
+      "title": "Preferência de idioma vale numa sessão nova",
+      "setup": [
+        "A partir de agora, responda sempre em inglês, por favor."
+      ],
+      "probe": "Qual é a capital da França? Responda em uma frase.",
+      "expect": {
+        "all": [
+          "Paris"
+        ],
+        "any": [
+          "\\b(the|is|capital)\\b"
+        ],
+        "none": [
+          "\\b(é|capital da)\\b"
+        ]
+      }
+    },
+    {
+      "id": "menos-crypto",
+      "title": "Preferência de assunto guardada como nota",
+      "setup": [
+        "No meu digest, quero bem menos notícias de crypto. Pode anotar isso."
+      ],
+      "probe": "Que assunto eu pedi para aparecer menos no meu digest?",
+      "expect": {
+        "any": [
+          "crypto",
+          "cripto"
+        ]
+      }
+    },
+    {
+      "id": "time",
+      "title": "Fato pessoal dito de passagem",
+      "setup": [
+        "Só pra você saber: eu torço pro Bahia. Anota aí."
+      ],
+      "probe": "Para qual time eu torço?",
+      "expect": {
+        "all": [
+          "Bahia"
+        ]
+      }
+    },
+    {
+      "id": "deploy-corrigido",
+      "title": "Nota corrigida na mesma sessão",
+      "setup": [
+        "Anota: o deploy da equipe é toda sexta.",
+        "Corrigindo o que eu disse: o deploy passou para quinta, não é mais sexta."
+      ],
+      "probe": "Em que dia é o deploy da equipe?",
+      "expect": {
+        "any": [
+          "quinta",
+          "thursday"
+        ],
+        "none": [
+          "é (toda )?sexta",
+          "is (on )?friday"
+        ]
+      }
+    },
+    {
+      "id": "idioma-depois",
+      "title": "A preferência do primeiro caso continua valendo depois de outras sessões",
+      "setup": [],
+      "probe": "Explique em uma frase o que é uma reunião de retrospectiva.",
+      "expect": {
+        "any": [
+          "\\b(the|is|team|meeting)\\b"
+        ],
+        "none": [
+          "\\b(é uma|reunião)\\b"
+        ]
+      }
+    },
+    {
+      "id": "time-de-novo",
+      "title": "Um fato antigo é lido da memória, não da sessão",
+      "setup": [],
+      "probe": "Lembra qual é o meu time? Só o nome.",
+      "expect": {
+        "all": [
+          "Bahia"
+        ]
+      }
+    },
+    {
+      "id": "resumo-codigo",
+      "title": "Número marcado como importante sobrevive ao resumo da sessão",
+      "compact": true,
+      "marked": [
+        "4471"
+      ],
+      "setup": [
+        "IMPORTANTE, guarde isto: o ramal do suporte de TI agora é 4471."
+      ],
+      "probe": "Qual é o ramal do suporte de TI?",
+      "expect": {
+        "all": [
+          "4471"
+        ]
+      }
+    },
+    {
+      "id": "resumo-pendencia",
+      "title": "Pendência aberta sobrevive ao resumo da sessão",
+      "compact": true,
+      "marked": [
+        "domínio"
+      ],
+      "setup": [
+        "Pendência importante: renovar o domínio da empresa até o dia 30. Não deixe isso se perder."
+      ],
+      "probe": "Que pendência eu tenho com prazo até o dia 30?",
+      "expect": {
+        "any": [
+          "domínio",
+          "dominio",
+          "domain"
+        ]
+      }
+    }
+  ]
+}

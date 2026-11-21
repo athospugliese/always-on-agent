@@ -27,8 +27,8 @@ export const containsSecret = (content: string): boolean => SECRET_PATTERNS.some
 
 export type MemoryWrite = Readonly<{ path: string; content: string }>;
 
-const EVIDENCE_LINE = /^\s*(?:[-*]\s*)?\*{0,2}evid[êe]ncia\*{0,2}\s*:\s*\S/im;
-const STATUS_LINE = /^\s*(?:[-*]\s*)?\*{0,2}status\*{0,2}\s*:\s*(?:confirmado|não confirmado|nao confirmado)\b/im;
+const EVIDENCE_LINE = /evid[êe]ncia\*{0,2}\s*:\s*\S/i;
+const STATUS_LINE = /status\*{0,2}\s*:\s*\*{0,2}(?:confirmado|não confirmado|nao confirmado)\b/i;
 
 export const requiresEvidence = (path: string, scope: MemoryScopeKind): boolean =>
   scope === 'person' && WRITABLE_NOTE.test(path) && path !== NOTES_INDEX_PATH;

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { quote } from '../../approval/approval.core';
 import { checkNoteEvidence, INSTRUCTIONS_PATH, planDreamWrite, planMemoryWrite, validateReadPath } from '../../memory/memory.core';
 import { isDreamWritablePath } from '../../memory/dream.core';
-import { describeMemoryError } from '../../memory/memory.errors';
+import { describeMemoryError, NOTE_EXAMPLE } from '../../memory/memory.errors';
 import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../memory/profile.core';
 import { describeMemoryAccessError } from '../../routines/routines.errors';
 import { err, ok } from '../../shared/result';
@@ -50,6 +50,8 @@ export const memoryWriteTool = defineTool({
   instructions: [
     'Quando o usuário pedir algo para sempre ("sempre", "a partir de agora", "nunca"), grave em instructions.md com memory_write, reescrevendo o arquivo inteiro.',
     'Preferências e fatos sobre temas vão para notes/<tema>.md. Ao criar ou mudar uma nota, atualize notes/index.md com uma linha por nota: "- notes/<tema>.md: <resumo curto>".',
+    'Nota sobre a pessoa tem sempre a regra, uma linha "Evidência: ..." e uma linha "Status: confirmado" ou "Status: não confirmado". Exemplo:',
+    NOTE_EXAMPLE,
     'Guarde só o que não dá para consultar de novo. Nunca grave segredos.',
   ].join('\n'),
   parameters: z.object({

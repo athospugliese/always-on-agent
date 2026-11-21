@@ -29,6 +29,8 @@ export type MemoryError =
   | Readonly<{ kind: 'invalidProfile'; reason: string }>
   | Readonly<{ kind: 'missingEvidence'; path: string }>;
 
+export const NOTE_EXAMPLE = 'Torce para o Bahia.\nEvidência: mensagem de 21/11/2026 às 19:53.\nStatus: confirmado';
+
 export const describeMemoryError = (error: MemoryError): string => {
   switch (error.kind) {
     case 'invalidPath':
@@ -42,6 +44,6 @@ export const describeMemoryError = (error: MemoryError): string => {
     case 'invalidProfile':
       return error.reason;
     case 'missingEvidence':
-      return `Nota sobre a pessoa sem evidência em ${error.path}. Escreva a regra, uma linha "Evidência: ..." (itens da sessão ou a data e a hora da mensagem) e "Status: confirmado" ou "Status: não confirmado".`;
+      return `Nota sobre a pessoa sem evidência em ${error.path}. Grave de novo no formato, com as duas linhas no começo da linha:\n${NOTE_EXAMPLE}`;
   }
 };

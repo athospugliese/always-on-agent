@@ -114,7 +114,8 @@ export const renderTranscript = <Item>(plan: CompactionPlan<Item>): string =>
 export const COMPACTION_INSTRUCTIONS = [
   'Você resume a sessão de um agente always-on para que ele continue o trabalho sem reler os itens antigos.',
   'Primeiro cobertura, depois precisão: não perca nenhuma decisão, pendência, tarefa aberta, preferência dita pela pessoa ou fato marcado como importante.',
-  'Descarte o que se repete: saídas de tool iguais, cumprimentos, confirmações sem conteúdo.',
+  'Copie literalmente os valores que a pessoa marcou como importantes ou pediu para guardar (números, ramais, datas, prazos, nomes): nunca os resuma nem os omita.',
+  'Descarte o que se repete: saídas de tool iguais, cumprimentos, confirmações sem conteúdo, textos de enchimento.',
   'Escreva em português, em tópicos curtos, com as seções: Decisões, Pendências e tarefas abertas, Preferências e fatos, Contexto.',
   'Cite os números dos itens entre colchetes ao lado de cada tópico, como [12].',
   'Em facts, liste só os fatos que valem além desta conversa (preferências, regras, decisões duradouras), cada um com os números dos itens que o comprovam. confirmed = true só se a própria pessoa disse ou confirmou.',
