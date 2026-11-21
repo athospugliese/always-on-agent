@@ -1,5 +1,5 @@
 import type { EventInput, InboxEvent } from '../../core/inbox/inbox.types';
-import type { EventDescribeError } from '../../core/registry/event.router';
+import type { EventDescribeError } from '../../core/inbox/inbox.errors';
 import { timerDuePayloadSchema } from '../../core/scheduler/scheduler.core';
 import { err, ok, type Result } from '../../core/shared/result';
 

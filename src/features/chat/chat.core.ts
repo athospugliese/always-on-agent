@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { type EventInput, type InboxEvent } from '../../core/inbox/inbox.types';
-import type { EventDescribeError } from '../../core/registry/event.router';
+import type { EventDescribeError } from '../../core/inbox/inbox.errors';
 import { err, ok, type Result } from '../../core/shared/result';
 
 export const MAX_MESSAGE_LENGTH = 2000;

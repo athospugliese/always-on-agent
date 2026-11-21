@@ -1,5 +1,5 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
-import { EventRouter } from '../../core/registry/event.router';
+import { EventRouter } from '../../core/inbox/event.router';
 import { ToolRegistry } from '../../core/registry/tool.registry';
 import { TIMER_DUE } from '../../core/scheduler/scheduler.core';
 import { describeTimerDue } from './timers.core';

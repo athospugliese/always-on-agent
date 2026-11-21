@@ -4,8 +4,7 @@ import { and, eq, ne, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { outbox } from '../db/schema';
 import type { EventScope } from '../inbox/inbox.types';
-import type { DeliveryIdentity } from '../registry/channel.registry';
-import type { OutboxDraft } from './outbox.core';
+import type { DeliveryIdentity, OutboxDraft } from './outbox.types';
 import {
   agentIdOf,
   approvalIdOf,

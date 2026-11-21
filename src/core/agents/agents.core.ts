@@ -33,25 +33,6 @@ export type AgentVersion = Readonly<{
 
 export type ResolvedAgent = Readonly<{ identity: AgentIdentity; version: AgentVersion }>;
 
-export type AgentLookupError =
-  | Readonly<{ kind: 'agentNotFound'; agentId: AgentId }>
-  | Readonly<{ kind: 'agentDisabled'; slug: string }>
-  | Readonly<{ kind: 'noActiveVersion'; slug: string }>
-  | Readonly<{ kind: 'versionGone'; agentVersionId: AgentVersionId }>;
-
-export const describeAgentLookupError = (error: AgentLookupError): string => {
-  switch (error.kind) {
-    case 'agentNotFound':
-      return `Agente ${error.agentId} não existe.`;
-    case 'agentDisabled':
-      return `Agente ${error.slug} está desabilitado.`;
-    case 'noActiveVersion':
-      return `Agente ${error.slug} não tem versão ativa.`;
-    case 'versionGone':
-      return `A versão ${error.agentVersionId} do agente não existe mais, então a aprovação pendente não pode ser retomada.`;
-  }
-};
-
 export const scopeForAgent = (
   agent: AgentIdentity,
   conversationId: ConversationId,

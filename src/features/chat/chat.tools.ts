@@ -1,7 +1,8 @@
 import { tool } from '@openai/agents';
 import { z } from 'zod';
 import { runtimeOf, type AgentRunContext } from '../../core/agent/run-context';
-import { describeSendError, planSend } from '../../core/outbox/outbox.core';
+import { planSend } from '../../core/outbox/outbox.core';
+import { describeSendError } from '../../core/outbox/outbox.errors';
 import { MAX_MESSAGE_LENGTH } from './chat.core';
 import { toolFailure } from '../../core/guards/tool-failure.core';
 

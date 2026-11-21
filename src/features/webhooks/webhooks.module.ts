@@ -1,5 +1,5 @@
 import { Logger, Module, type OnModuleInit } from '@nestjs/common';
-import { ChannelRegistry } from '../../core/registry/channel.registry';
+import { ChannelRegistry } from '../../core/outbox/channel.registry';
 import { ToolRegistry } from '../../core/registry/tool.registry';
 import { parseWebhookConfig } from './webhooks.core';
 import { WEBHOOKS_INSTRUCTIONS } from './webhooks.prompt';

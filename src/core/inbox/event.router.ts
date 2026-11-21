@@ -1,14 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { EventInput, InboxEvent } from '../inbox/inbox.types';
-import type { Result } from '../shared/result';
-import type { EventId } from '../shared/ids';
-
-export type EventDescribeError = Readonly<{ kind: 'invalidPayload'; eventId: EventId; reason: string }>;
-
-export interface EventHandler {
-  readonly kind: string;
-  describe(event: InboxEvent): Result<EventInput, EventDescribeError>;
-}
+import type { EventHandler } from './inbox.types';
 
 @Injectable()
 export class EventRouter {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeDefinitionError } from '../agents/agent-definition.core';
+import { describeDefinitionError } from '../agents/agents.errors';
 import { describeAgentToolsError, describeToolSelectionError, type ToolSelectionError } from './tools.errors';
 
 describe('describeToolSelectionError', () => {

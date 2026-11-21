@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { Result } from '../shared/result';
+import type { EventDescribeError } from './inbox.errors';
 import type { AgentId, ConversationId, EventId, OrgId, PersonId } from '../shared/ids';
 
 export const MESSAGE_RECEIVED = 'message.received';
@@ -42,3 +44,10 @@ export type InboxEvent = Readonly<{
 }>;
 
 export type EventInput = Readonly<{ text: string; replyTo: ReplyTarget | null }>;
+
+export interface EventHandler {
+  readonly kind: string;
+  describe(event: InboxEvent): Result<EventInput, EventDescribeError>;
+}
+
+export type EnqueueOutcome = 'enqueued' | 'duplicate';

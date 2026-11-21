@@ -1,4 +1,4 @@
-import type { OutboxDraft } from '../outbox/outbox.core';
+import type { OutboxDraft } from '../outbox/outbox.types';
 import type { RunCut } from '../usage/usage.core';
 import { pauseNotice, runBudgetNotices, type BudgetLimits, type PauseReason } from './budget.core';
 import { loopStopNotice, type LoopStop } from './loop.core';

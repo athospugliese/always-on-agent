@@ -14,6 +14,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Imports só de tipo viram regra: `verbatimModuleSyntax` no `tsconfig.json` (com `module: preserve`; o SWC continua emitindo CommonJS) e `@typescript-eslint/consistent-type-imports` no ESLint.
 - Os tipos de payload passam a sair do schema zod (`z.infer`), sem tipo escrito à mão ao lado: estado pendente da aprovação, decisão de aprovação, `timer.due`, falha de entrega, classificação de controle, ocorrência de rotina, destino de resposta e acesso à memória da rotina. O schema do `timer.due` passa a morar no core, junto do tipo.
 - Os IDs de entidade (org, pessoa, agente, versão de agente, conversa, evento, run, sessão, aprovação, timer, rotina e outbox) ganham um tipo próprio cada: trocar um pelo outro deixa de compilar. A marca entra nas fronteiras (colunas do Drizzle, SQL cru, Discord, `randomUUID`, payloads validados e jobs da fila), e o ESLint barra o `as <X>Id` fora de `src/core/shared/ids.ts`.
+- Cada módulo do core separa o contrato e os erros do resto: os tipos que uma slice usa ficam em `<módulo>.types.ts` (inbox e outbox) e os erros com a sua descrição em `<módulo>.errors.ts` (inbox, outbox, memória, scheduler, agentes e rotinas). O `EventRouter` passa a morar na inbox e o `ChannelRegistry` na outbox. As regras de core puro do ESLint passam a valer também para esses arquivos.
 
 ## [0.9.0] - 2026-11-21
 

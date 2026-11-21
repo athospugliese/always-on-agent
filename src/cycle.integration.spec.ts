@@ -34,7 +34,7 @@ import { RUN_PRIORITY, runJobId } from './core/inbox/inbox.core';
 import { InboxService } from './core/inbox/inbox.service';
 import { RUNS_QUEUE, TriggerService } from './core/trigger/trigger.service';
 import { OrgRepository } from './core/org/org.repository';
-import { ChannelRegistry } from './core/registry/channel.registry';
+import { ChannelRegistry } from './core/outbox/channel.registry';
 import { ChatModule } from './features/chat/chat.module';
 import { MemoryModule } from './features/memory/memory.module';
 import { TimersModule } from './features/timers/timers.module';

@@ -3,13 +3,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AgentService, type RunOptions } from '../agent/agent.service';
 import { AgentRunContext } from '../agent/run-context';
 import { AgentRepository } from '../agents/agent.repository';
-import {
-  describeAgentLookupError,
-  modelNameFor,
-  scopeForAgent,
-  type AgentIdentity,
-  type ResolvedAgent,
-} from '../agents/agents.core';
+import { modelNameFor, scopeForAgent, type AgentIdentity, type ResolvedAgent } from '../agents/agents.core';
+import { describeAgentLookupError } from '../agents/agents.errors';
 import {
   APPROVAL_DECIDED,
   APPROVAL_TTL_MS,
@@ -21,15 +16,16 @@ import { ApprovalRepository } from '../approval/approval.repository';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { DB, type Database, type Executor } from '../db/db.module';
-import { buildRunInput, orderBatch, personOfBatch, type BuildRunInputError, type DescribeEvent } from '../inbox/inbox.core';
+import { buildRunInput, orderBatch, personOfBatch, type DescribeEvent } from '../inbox/inbox.core';
+import { describeInputError } from '../inbox/inbox.errors';
 import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
 import { MemoryRepository } from '../memory/memory.repository';
 import { notifiesOnFailure } from '../outbox/delivery-failure.core';
-import type { OutboxDraft } from '../outbox/outbox.core';
+import type { OutboxDraft } from '../outbox/outbox.types';
 import { OutboxRepository } from '../outbox/outbox.repository';
-import { EventRouter } from '../registry/event.router';
+import { EventRouter } from '../inbox/event.router';
 import { TimerRepository } from '../scheduler/timer.repository';
 import { PostgresSession } from '../session/postgres-session';
 import { SessionRepository } from '../session/session.repository';
@@ -117,19 +113,6 @@ type RunFrame = Readonly<{
   readOnly: boolean;
   startedAt: Date;
 }>;
-
-const describeInputError = (error: BuildRunInputError): string => {
-  switch (error.kind) {
-    case 'emptyBatch':
-      return 'empty batch';
-    case 'unknownEventKind':
-      return `unknown event kind ${error.eventKind} (event ${error.eventId})`;
-    case 'invalidPayload':
-      return `invalid payload for event ${error.eventId}: ${error.reason}`;
-    case 'unsupportedSchemaVersion':
-      return `unsupported schema version ${String(error.schemaVersion)} (event ${error.eventId})`;
-  }
-};
 
 @Injectable()
 export class RunService {

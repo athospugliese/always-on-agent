@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import type { BudgetLimits } from '../guards/budget.core';
-import { MEMORY_SCOPE_ORDER, type MemoryScope, type MemoryScopeKind } from '../memory/memory.core';
+import { MEMORY_SCOPE_ORDER, type MemoryScope } from '../memory/memory.core';
 import type { ReplyTarget } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
+import type { MemoryAccessError } from './routines.errors';
 import type { AgentId, ConversationId, OrgId, PersonId, RoutineId } from '../shared/ids';
 
 export type MemoryAccessLevel = 'none' | 'read_only' | 'read_write';
@@ -48,13 +49,8 @@ export type Routine = Readonly<{
 export const readableScopes = (scopes: ReadonlyArray<MemoryScope>, access: MemoryAccess): ReadonlyArray<MemoryScope> =>
   scopes.filter((scope) => access[scope.kind] !== 'none');
 
-export type MemoryAccessError = Readonly<{ kind: 'writeDenied'; scope: MemoryScopeKind; level: MemoryAccessLevel }>;
-
 export const checkWriteAccess = (scope: MemoryScope, access: MemoryAccess): Result<MemoryScope, MemoryAccessError> =>
   access[scope.kind] === 'read_write' ? ok(scope) : err({ kind: 'writeDenied', scope: scope.kind, level: access[scope.kind] });
-
-export const describeMemoryAccessError = (error: MemoryAccessError): string =>
-  `A rotina desta run não permite gravar na memória do escopo ${error.scope} (acesso ${error.level}).`;
 
 export const routineBudgetLimits = (limits: BudgetLimits, routineCapUsd: number | null): BudgetLimits =>
   routineCapUsd === null ? limits : { ...limits, perRunUsd: routineCapUsd, autoReleases: 0, capReason: 'routine_budget' };

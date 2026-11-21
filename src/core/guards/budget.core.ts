@@ -1,5 +1,5 @@
 import type { ReplyTarget } from '../inbox/inbox.types';
-import type { OutboxDraft } from '../outbox/outbox.core';
+import type { OutboxDraft } from '../outbox/outbox.types';
 
 export type BudgetLimits = Readonly<{
   perRunUsd: number;

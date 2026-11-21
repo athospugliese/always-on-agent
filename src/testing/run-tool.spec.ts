@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { OutboxDraft } from '../core/outbox/outbox.core';
+import type { OutboxDraft } from '../core/outbox/outbox.types';
 import type { Timer } from '../core/scheduler/scheduler.core';
 import { timerIdOf } from '../core/shared/ids';
 import { ok } from '../core/shared/result';

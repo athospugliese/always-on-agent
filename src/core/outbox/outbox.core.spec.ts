@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../shared/result';
-import { describeSendError, idempotencyKeyFor, planDelivery, planSend } from './outbox.core';
+import { idempotencyKeyFor, planDelivery, planSend } from './outbox.core';
+import { describeSendError } from './outbox.errors';
 import { outboxIdOf } from '../shared/ids';
 
 const target = { channel: 'discord', address: 'chan-1' };

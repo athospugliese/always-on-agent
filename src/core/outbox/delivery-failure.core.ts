@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { EventDescribeError } from '../registry/event.router';
+import type { EventDescribeError } from '../inbox/inbox.errors';
 import { CURRENT_SCHEMA_VERSION, type EventInput, type InboxEvent, type NewEvent } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
 import { outboxIdOf, type AgentId, type ConversationId, type OrgId } from '../shared/ids';

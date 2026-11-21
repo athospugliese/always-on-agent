@@ -3,13 +3,8 @@ import { and, asc, eq } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { agentActiveVersions, agentVersions, agents } from '../db/schema';
 import { err, ok, type Result } from '../shared/result';
-import type {
-  AgentIdentity,
-  AgentLookupError,
-  AgentVersion,
-  ModelAlias,
-  ResolvedAgent,
-} from './agents.core';
+import type { AgentIdentity, AgentVersion, ModelAlias, ResolvedAgent } from './agents.core';
+import type { AgentLookupError } from './agents.errors';
 import type { AgentId, AgentVersionId, ConversationId, OrgId } from '../shared/ids';
 
 type AgentRow = typeof agents.$inferSelect;

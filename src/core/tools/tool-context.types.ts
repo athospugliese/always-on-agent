@@ -1,8 +1,9 @@
 import type { AgentVersion } from '../agents/agents.core';
 import type { EventScope, ReplyTarget } from '../inbox/inbox.types';
 import type { MemoryScope, MemoryWrite } from '../memory/memory.core';
-import type { OutboxDraft } from '../outbox/outbox.core';
-import type { MemoryAccess, MemoryAccessError } from '../routines/routine.core';
+import type { OutboxDraft } from '../outbox/outbox.types';
+import type { MemoryAccess } from '../routines/routine.core';
+import type { MemoryAccessError } from '../routines/routines.errors';
 import type { Timer, TimerOp } from '../scheduler/scheduler.core';
 import type { RunId } from '../shared/ids';
 import type { Result } from '../shared/result';

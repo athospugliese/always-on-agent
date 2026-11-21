@@ -1,0 +1,37 @@
+export type ProfileError =
+  | Readonly<{ kind: 'noFrontmatter' }>
+  | Readonly<{ kind: 'invalidFields'; reason: string }>
+  | Readonly<{ kind: 'invalidTimezone'; timezone: string }>;
+
+export const describeProfileError = (error: ProfileError): string => {
+  switch (error.kind) {
+    case 'noFrontmatter':
+      return 'profile.md precisa de frontmatter entre linhas "---", por exemplo "timezone: America/Sao_Paulo".';
+    case 'invalidFields':
+      return `Frontmatter inválido em profile.md: ${error.reason}`;
+    case 'invalidTimezone':
+      return `Fuso inválido em profile.md: ${error.timezone}. Use um nome IANA, como America/Sao_Paulo.`;
+  }
+};
+
+export type MemoryError =
+  | Readonly<{ kind: 'invalidPath'; path: string }>
+  | Readonly<{ kind: 'readOnlyPath'; path: string }>
+  | Readonly<{ kind: 'tooLarge'; length: number; maxLength: number }>
+  | Readonly<{ kind: 'secretDetected' }>
+  | Readonly<{ kind: 'invalidProfile'; reason: string }>;
+
+export const describeMemoryError = (error: MemoryError): string => {
+  switch (error.kind) {
+    case 'invalidPath':
+      return `Path inválido: ${error.path}. Use minúsculas, sem "..", terminando em .md.`;
+    case 'readOnlyPath':
+      return `Sem permissão de escrita em ${error.path}. Só instructions.md, profile.md e notes/<nome>.md podem ser gravados.`;
+    case 'tooLarge':
+      return `Conteúdo com ${String(error.length)} caracteres; o limite é ${String(error.maxLength)}. Resuma.`;
+    case 'secretDetected':
+      return 'O conteúdo parece ter um segredo (chave, token ou webhook). Não grave segredos na memória.';
+    case 'invalidProfile':
+      return error.reason;
+  }
+};

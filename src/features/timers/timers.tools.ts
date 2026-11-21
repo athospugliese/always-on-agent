@@ -3,13 +3,13 @@ import { z } from 'zod';
 import { runtimeOf, type AgentRunContext } from '../../core/agent/run-context';
 import {
   describeTimer,
-  describeTimerError,
   planCancel,
   planFollowup,
   planSchedule,
   type Timer,
   type TimerScope,
 } from '../../core/scheduler/scheduler.core';
+import { describeTimerError } from '../../core/scheduler/scheduler.errors';
 import { describeDueAtError, resolveDueAt } from './timers.core';
 import { toolFailure } from '../../core/guards/tool-failure.core';
 import { timerIdOf } from '../../core/shared/ids';

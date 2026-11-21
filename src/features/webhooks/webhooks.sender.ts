@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ChannelSender, Delivery, DeliveryError } from '../../core/registry/channel.registry';
+import type { ChannelSender, Delivery, DeliveryError } from '../../core/outbox/outbox.types';
 import { err, ok, type Result } from '../../core/shared/result';
 import { classifyWebhookStatus, WEBHOOK_CHANNEL, type WebhookConfig } from './webhooks.core';
 

@@ -18,7 +18,7 @@ import { routeToAgent } from '../../core/agents/agents.core';
 import { ApprovalRepository } from '../../core/approval/approval.repository';
 import { InboxService } from '../../core/inbox/inbox.service';
 import { OrgRepository } from '../../core/org/org.repository';
-import type { ChannelSender, Delivery, DeliveryError } from '../../core/registry/channel.registry';
+import type { ChannelSender, Delivery, DeliveryError } from '../../core/outbox/outbox.types';
 import { err, ok, type Result } from '../../core/shared/result';
 import {
   approvalCustomId,

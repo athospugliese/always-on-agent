@@ -4,10 +4,8 @@ import { TriggerService } from '../trigger/trigger.service';
 import { needsControlClassification } from '../control/control.core';
 import { inboxKeyOf, runPriorityOf } from './inbox.core';
 import { InboxRepository } from './inbox.repository';
-import type { NewEvent } from './inbox.types';
+import type { EnqueueOutcome, NewEvent } from './inbox.types';
 import { eventIdOf } from '../shared/ids';
-
-export type EnqueueOutcome = 'enqueued' | 'duplicate';
 
 @Injectable()
 export class InboxService {

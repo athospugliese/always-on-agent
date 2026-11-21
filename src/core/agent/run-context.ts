@@ -7,8 +7,9 @@ import {
   type MemoryScope,
   type MemoryWrite,
 } from '../memory/memory.core';
-import type { OutboxDraft } from '../outbox/outbox.core';
-import { checkWriteAccess, readableScopes, type MemoryAccessError } from '../routines/routine.core';
+import type { OutboxDraft } from '../outbox/outbox.types';
+import { checkWriteAccess, readableScopes } from '../routines/routine.core';
+import type { MemoryAccessError } from '../routines/routines.errors';
 import { applyTimerOps, type Timer, type TimerOp } from '../scheduler/scheduler.core';
 import type { Result } from '../shared/result';
 import type { RunScope, ToolRunContext } from '../tools/tool-context.types';

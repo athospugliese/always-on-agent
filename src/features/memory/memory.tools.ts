@@ -1,15 +1,11 @@
 import { tool } from '@openai/agents';
 import { z } from 'zod';
 import { runtimeOf } from '../../core/agent/run-context';
-import {
-  describeMemoryError,
-  INSTRUCTIONS_PATH,
-  planMemoryWrite,
-  validateReadPath,
-} from '../../core/memory/memory.core';
+import { INSTRUCTIONS_PATH, planMemoryWrite, validateReadPath } from '../../core/memory/memory.core';
+import { describeMemoryError } from '../../core/memory/memory.errors';
 import { toolFailure } from '../../core/guards/tool-failure.core';
 import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../core/memory/profile.core';
-import { describeMemoryAccessError } from '../../core/routines/routine.core';
+import { describeMemoryAccessError } from '../../core/routines/routines.errors';
 
 const contextOf = runtimeOf;
 

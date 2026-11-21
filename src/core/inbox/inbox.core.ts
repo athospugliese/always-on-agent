@@ -9,6 +9,7 @@ import {
   type NewEvent,
   type ReplyTarget,
 } from './inbox.types';
+import type { BuildRunInputError } from './inbox.errors';
 import type { EventId, PersonId } from '../shared/ids';
 
 export const inboxKeyOf = (scope: EventScope): InboxKey => ({
@@ -37,12 +38,6 @@ export const personOfBatch = (events: ReadonlyArray<InboxEvent>): PersonId | nul
   events.find((event) => event.scope.personId !== null)?.scope.personId ?? null;
 
 export type RunInput = Readonly<{ text: string; replyTo: ReplyTarget | null; eventIds: ReadonlyArray<EventId> }>;
-
-export type BuildRunInputError =
-  | Readonly<{ kind: 'emptyBatch' }>
-  | Readonly<{ kind: 'unknownEventKind'; eventId: EventId; eventKind: string }>
-  | Readonly<{ kind: 'invalidPayload'; eventId: EventId; reason: string }>
-  | Readonly<{ kind: 'unsupportedSchemaVersion'; eventId: EventId; schemaVersion: number }>;
 
 export type DescribeEvent = (event: InboxEvent) => Result<EventInput, BuildRunInputError>;
 

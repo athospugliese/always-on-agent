@@ -1,17 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { AgentRepository } from '../agents/agent.repository';
-import { describeAgentLookupError } from '../agents/agents.core';
+import { describeAgentLookupError } from '../agents/agents.errors';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { PersonTimezoneService } from '../memory/person-timezone.service';
 import { err, ok, type Result } from '../shared/result';
-import {
-  describeRoutineDefinitionError,
-  describeRoutineImportError,
-  parseRoutineDefinition,
-  planRoutineImport,
-} from './routine-definition.core';
+import { parseRoutineDefinition, planRoutineImport } from './routine-definition.core';
+import { describeRoutineDefinitionError, describeRoutineImportError } from './routines.errors';
 import { RoutineRepository, type RoutineImportOutcome } from './routine.repository';
 import { routineIdOf, timerIdOf, type OrgId, type PersonId } from '../shared/ids';
 

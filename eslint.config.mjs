@@ -37,6 +37,14 @@ const pureSyntax = [
 
 const noThrow = { selector: 'ThrowStatement', message: 'Return Result for expected errors; use assertNever from core/shared.' };
 
+const pureFiles = ['src/**/*.core.ts', 'src/**/*.errors.ts', 'src/**/*.types.ts'];
+
+const pureMessage = 'Core must be pure: no I/O or framework imports.';
+
+const frameworkModules = ['@nestjs/*', 'bullmq', 'ioredis', 'drizzle-orm', 'drizzle-orm/*', 'pg', 'node:*', 'fs', 'http', 'https'];
+
+const sdkModules = ['@openai/agents', '@openai/agents-*'];
+
 export default defineConfig(
   { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'drizzle/**'] },
   ...tseslint.configs.strictTypeChecked,
@@ -91,23 +99,30 @@ export default defineConfig(
     },
   },
   {
-    files: ['src/**/*.core.ts', 'src/core/shared/**/*.ts'],
+    files: [...pureFiles, 'src/core/shared/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{ group: [...frameworkModules, ...sdkModules], message: pureMessage }] }],
+      'no-restricted-syntax': ['error', ...pureSyntax, ...noBrandedIdCast],
+    },
+  },
+  {
+    files: pureFiles,
+    rules: {
+      'no-restricted-syntax': ['error', ...pureSyntax, noThrow, ...noBrandedIdCast],
+    },
+  },
+  {
+    files: ['src/core/tools/tool.types.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
-            { group: ['@nestjs/*', 'bullmq', 'ioredis', 'drizzle-orm', 'drizzle-orm/*', 'pg', '@openai/agents', '@openai/agents-*', 'node:*', 'fs', 'http', 'https'], message: 'Core must be pure: no I/O or framework imports.' },
+            { group: frameworkModules, message: pureMessage },
+            { group: sdkModules, allowTypeImports: true, message: 'Only types may come from the SDK in a contract file.' },
           ],
         },
       ],
-      'no-restricted-syntax': ['error', ...pureSyntax, ...noBrandedIdCast],
-    },
-  },
-  {
-    files: ['src/**/*.core.ts'],
-    rules: {
-      'no-restricted-syntax': ['error', ...pureSyntax, noThrow, ...noBrandedIdCast],
     },
   },
   {

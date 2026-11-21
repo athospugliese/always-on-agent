@@ -8,11 +8,11 @@ import { NestFactory } from '@nestjs/core';
 import { AgentRepository } from './core/agents/agent.repository';
 import {
   definitionMatchesVersion,
-  describeDefinitionError,
   parseAgentDefinition,
   validateToolNames,
   type AgentDefinition,
 } from './core/agents/agent-definition.core';
+import { describeDefinitionError } from './core/agents/agents.errors';
 import { ConfigModule } from './core/config/config.module';
 import { DB, type Database, DbModule } from './core/db/db.module';
 import { memory } from './core/db/schema';

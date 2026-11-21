@@ -7,7 +7,8 @@ import {
   type ReplyTarget,
 } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
-import { describeRecurrenceError, nextOccurrence, parseRecurrence, validateTimezone } from './recurrence.core';
+import { nextOccurrence, parseRecurrence, validateTimezone } from './recurrence.core';
+import { describeRecurrenceError, type TimerError } from './scheduler.errors';
 import { routineIdOf, timerIdOf, type RoutineId, type TimerId } from '../shared/ids';
 
 export const TIMER_SOURCE = 'timer';
@@ -58,14 +59,6 @@ export const timerDuePayloadSchema = z.object({
 });
 
 export type TimerDuePayload = Readonly<z.infer<typeof timerDuePayloadSchema>>;
-
-export type TimerError =
-  | Readonly<{ kind: 'emptyNote' }>
-  | Readonly<{ kind: 'tooSoon'; minimumMs: number }>
-  | Readonly<{ kind: 'tooManyTimers'; limit: number }>
-  | Readonly<{ kind: 'neverFires' }>
-  | Readonly<{ kind: 'notFound'; timerId: string }>
-  | Readonly<{ kind: 'recurrence'; message: string }>;
 
 export const timerSourceId = (timer: Pick<Timer, 'id' | 'dueAt'>): string => `${timer.id}:${timer.dueAt.toISOString()}`;
 
@@ -187,23 +180,6 @@ export const planSchedule = (request: ScheduleRequest, scope: TimerScope): Resul
 export const planCancel = (timerId: string, active: ReadonlyArray<Timer>): Result<TimerOp, TimerError> => {
   const found = active.find((timer) => timer.id === timerId);
   return found === undefined ? err({ kind: 'notFound', timerId }) : ok({ kind: 'cancel', timerId: found.id });
-};
-
-export const describeTimerError = (error: TimerError): string => {
-  switch (error.kind) {
-    case 'emptyNote':
-      return 'Informe uma nota dizendo o que fazer quando o timer vencer.';
-    case 'tooSoon':
-      return `O follow-up precisa ser pelo menos ${String(error.minimumMs / 60_000)} min no futuro.`;
-    case 'tooManyTimers':
-      return `Limite de ${String(error.limit)} timers ativos atingido. Cancele algum antes.`;
-    case 'neverFires':
-      return 'A regra nunca dispara no futuro.';
-    case 'notFound':
-      return `Timer ${error.timerId} não encontrado entre os ativos.`;
-    case 'recurrence':
-      return error.message;
-  }
 };
 
 export const describeTimer = (timer: Timer, timezone: string): string =>

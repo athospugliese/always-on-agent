@@ -2,8 +2,10 @@ import { z } from 'zod';
 import { MEMORY_SCOPE_ORDER } from '../memory/memory.core';
 import { splitFrontmatter } from '../shared/frontmatter.core';
 import { err, ok, type Result } from '../shared/result';
-import { describeRecurrenceError, nextOccurrence } from '../scheduler/recurrence.core';
+import { nextOccurrence } from '../scheduler/recurrence.core';
+import { describeRecurrenceError } from '../scheduler/scheduler.errors';
 import { MEMORY_ACCESS_LEVELS, type MemoryAccess, type RequiredFile, type Routine } from './routine.core';
+import type { RoutineDefinitionError, RoutineImportError } from './routines.errors';
 import type { AgentId, ConversationId, OrgId, PersonId, RoutineId } from '../shared/ids';
 
 export const DEFAULT_TARGET = 'default';
@@ -45,25 +47,6 @@ export type RoutineDefinition = Readonly<{
   status: 'active' | 'disabled';
   initialMessage: string;
 }>;
-
-export type RoutineDefinitionError =
-  | Readonly<{ kind: 'noFrontmatter' }>
-  | Readonly<{ kind: 'invalidYaml'; reason: string }>
-  | Readonly<{ kind: 'invalidFields'; issues: ReadonlyArray<string> }>
-  | Readonly<{ kind: 'emptyMessage' }>;
-
-export const describeRoutineDefinitionError = (error: RoutineDefinitionError): string => {
-  switch (error.kind) {
-    case 'noFrontmatter':
-      return 'O arquivo precisa começar com frontmatter entre linhas "---".';
-    case 'invalidYaml':
-      return `Frontmatter inválido: ${error.reason}`;
-    case 'invalidFields':
-      return `Campos inválidos no frontmatter: ${error.issues.join('; ')}`;
-    case 'emptyMessage':
-      return 'O corpo do arquivo (a mensagem inicial da rotina) está vazio.';
-  }
-};
 
 const toRequiredFile = (entry: string): RequiredFile => {
   const separator = entry.indexOf(':');
@@ -129,25 +112,6 @@ export type RoutineImportContext = Readonly<{
   timezone: string;
   now: Date;
 }>;
-
-export type RoutineImportError =
-  | Readonly<{ kind: 'noDefaultTarget' }>
-  | Readonly<{ kind: 'invalidSchedule'; message: string }>
-  | Readonly<{ kind: 'neverFires' }>
-  | Readonly<{ kind: 'toolsNotInAgent'; toolNames: ReadonlyArray<string> }>;
-
-export const describeRoutineImportError = (error: RoutineImportError): string => {
-  switch (error.kind) {
-    case 'noDefaultTarget':
-      return 'reply_to ou alert_to usam "default", mas DEFAULT_REPLY_TARGET não está definido.';
-    case 'invalidSchedule':
-      return `schedule inválido: ${error.message}`;
-    case 'neverFires':
-      return 'o schedule não tem nenhuma ocorrência futura.';
-    case 'toolsNotInAgent':
-      return `allowed_tools fora das tools do agente: ${error.toolNames.join(', ')}`;
-  }
-};
 
 export type PlannedRoutine = Readonly<{ routine: Routine; firstDueAt: Date | null }>;
 

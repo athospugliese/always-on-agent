@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { splitFrontmatter } from '../shared/frontmatter.core';
 import { err, ok, type Result } from '../shared/result';
 import { MODEL_ALIASES, type ModelAlias } from './agents.core';
+import type { DefinitionError } from './agents.errors';
 
 const frontmatterSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -22,28 +23,6 @@ export type AgentDefinition = Readonly<{
   toolConfig: Readonly<Record<string, unknown>>;
   instructions: string;
 }>;
-
-export type DefinitionError =
-  | Readonly<{ kind: 'noFrontmatter' }>
-  | Readonly<{ kind: 'invalidYaml'; reason: string }>
-  | Readonly<{ kind: 'invalidFields'; issues: ReadonlyArray<string> }>
-  | Readonly<{ kind: 'emptyInstructions' }>
-  | Readonly<{ kind: 'unknownTools'; toolNames: ReadonlyArray<string> }>;
-
-export const describeDefinitionError = (error: DefinitionError): string => {
-  switch (error.kind) {
-    case 'noFrontmatter':
-      return 'O arquivo precisa começar com frontmatter entre linhas "---".';
-    case 'invalidYaml':
-      return `Frontmatter inválido: ${error.reason}`;
-    case 'invalidFields':
-      return `Campos inválidos no frontmatter: ${error.issues.join('; ')}`;
-    case 'emptyInstructions':
-      return 'O corpo do arquivo (as instruções do agente) está vazio.';
-    case 'unknownTools':
-      return `Tools que não existem no registry: ${error.toolNames.join(', ')}`;
-  }
-};
 
 export const parseAgentDefinition = (raw: string): Result<AgentDefinition, DefinitionError> => {
   const split = splitFrontmatter(raw);

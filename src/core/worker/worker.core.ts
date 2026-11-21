@@ -4,7 +4,7 @@ import type { ApprovalRequest } from '../approval/approval.core';
 import type { PauseReason } from '../guards/budget.core';
 import { replyTargetSchema, type ReplyTarget } from '../inbox/inbox.types';
 import type { TimerOp } from '../scheduler/scheduler.core';
-import type { OutboxDraft } from '../outbox/outbox.core';
+import type { OutboxDraft } from '../outbox/outbox.types';
 import {
   agentVersionIdSchema,
   approvalIdOf,
