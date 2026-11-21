@@ -26,8 +26,9 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
 11. Interromper e pausar:
     - "Pare" da pessoa numa conversa aborta a run em andamento daquela conversa. Os efeitos em buffer são descartados, e os eventos daquela run ficam cancelados, sem retry.
     - Pausar tudo: flag global consultada pelo worker e pelo scheduler, ligada e desligada por comando do dono. Ao retomar, as ocorrências perdidas seguem a política atual (pular).
+    - Pausa por agente e modo só leitura: pausar um agente sem parar os outros, e desligar de uma vez todas as tools de escrita de um agente ou de todos.
 12. Escopo da rotina como âncora da autorização: numa run de rotina, só as tools e destinos declarados na rotina rodam sem nova aprovação; qualquer outra escrita pede aprovação. Aprovar a rotina é aprovar esse escopo. A decisão fica numa função pura.
-13. Acrescentar ao verify-cycle os checks 14 (rotina dispara no fuso da pessoa), 15 (entrega com falha não avança a memória dependente e gera `outbox.failed`), 16 (rotina que não rodou gera alerta), 17 (teto de tempo avisa no canal), 18 ("pare" interrompe a run sem aplicar efeitos), 19 (pausar tudo segura worker e scheduler) e 20 (rotina que tenta escrita fora do escopo pede aprovação). Rodar o verify-cycle (todos os checks) e o architecture-reviewer, e corrigir o que apontarem.
+13. Acrescentar ao verify-cycle os checks 14 (rotina dispara no fuso da pessoa), 15 (entrega com falha não avança a memória dependente e gera `outbox.failed`), 16 (rotina que não rodou gera alerta), 17 (teto de tempo avisa no canal), 18 ("pare" interrompe a run sem aplicar efeitos), 19 (pausar tudo segura worker e scheduler; modo só leitura recusa escrita) e 20 (rotina que tenta escrita fora do escopo pede aprovação). Rodar o verify-cycle (todos os checks) e o architecture-reviewer, e corrigir o que apontarem.
 14. Fechar: mover as entradas para [0.9.0] com a data, atualizar o roadmap e o log em .claude/memory.md, commit final e push da branch. Pare e me peça para abrir o PR.
 
 ## Regras

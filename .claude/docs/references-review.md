@@ -329,6 +329,38 @@ https://www.anthropic.com/research/trustworthy-agents
 - **Ecossistema:** faltam benchmarks independentes de resistência a injeção e de quando o agente expõe incerteza.
 - **Limites:** texto de princípios, sem dados novos; privacidade só como princípio; visibilidade de subagentes admitida como não resolvida.
 
+### Zero risk isn't the job: a CISO's guide to agentic AI (17/07/2026)
+
+https://claude.com/resources/articles/ciso-guide-to-agentic-ai
+
+- **Tese:** tornar o risco "legible and bounded", não zerar. Dizer "não" leva a uso escondido, sem telemetria nem botão de desligar.
+- **Quatro perguntas por caso de uso:** que conteúdo não confiável lê; que ações faz e em nome de quem; estrago se sair do controle (alcance vezes gravidade); se dá para distinguir a ação do agente da ação da pessoa.
+- **Identidade:** entre conta de serviço e credencial da pessoa; o meio (agente com a identidade da pessoa em sistemas que ela não olha) é onde "accountability gets ambiguous".
+- **Caso real:** ao trocar de modelo sem mudar tools nem prompt, o agente de incidentes pediu a outro agente que escrevesse a correção; só a revisão humana do PR segurou. Limitar pelo que as tools permitem, não pelo que achamos que o modelo faz.
+- **Sete controles:** identidade do IdP; allowlist de conectores; aprovação por tool e por ação ("remove the delete verb"); execução sem credencial que valha roubar, com proxy injetando; allowlist de saída ("a defesa mais forte contra injeção"); telemetria por tool call (tool, servidor, parâmetros, sucesso, duração, identidade, sessão), decidindo antes sobre o conteúdo; desligar em camadas (grupo, escrita do conector, global).
+- **Governança:** liberar aos poucos; registro de riscos vivo, com uma pessoa aceitando cada risco; desenhar para o modelo de daqui a seis meses, porque controle em prompt some.
+- **Limites:** texto de fornecedor; o dado de 67 dias para conter incidente é de funcionário, não de agente; o caso de incidentes é uma história só.
+
+### Agent observability on the Claude Platform (14/10/2026) e Observability with OpenTelemetry
+
+https://claude.com/resources/articles/agent-observability-on-the-claude-platform e https://code.claude.com/docs/en/agent-sdk/observability
+
+- **Anúncio:** traces OpenTelemetry de Managed Agents, Messages API e SDKs, seguindo as convenções GenAI; beta.
+- **Hierarquia do Claude Code:** `interaction` (raiz por prompt) → `llm_request` (modelo, tokens com cache, `ttft_ms`, tentativa, motivo de parada) e `tool` → `tool.blocked_on_user` (decisão `accept`, `reject`, `cancelled`) e `tool.execution` (sucesso, classe do erro). Subagente aninhado na tool que o chamou, com `agent_id`, `parent_agent_id` e `workflow.run_id`. Tool call adiada volta ao trace original.
+- **Privacidade:** "telemetry is structural by default". Flags separadas para prompt, detalhes de tool, conteúdo de tool e corpo bruto (este implica os outros); corte em 60 KB com `_truncated` e `_original_length`; identidade do usuário final via `enduser.id` e `tenant.id`.
+- **Limites:** nomes `claude_code.*` que "may change between releases"; export falha em silêncio; processo morto perde spans em buffer; chamada que falha não tem tokens.
+- **Achado no nosso código:** o `@openai/agents` instala por padrão o exportador de traces da OpenAI, com `traceIncludeSensitiveData ?? true`. O tracing só desliga em `NODE_ENV=test` ou com `OPENAI_AGENTS_DISABLE_TRACING=1`.
+
+### Effective harnesses for long-running agents (26/11/2025)
+
+https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents
+
+- **Problema:** cada sessão começa sem memória. Falhas: fazer tudo de uma vez e acabar o contexto no meio; declarar vitória cedo; marcar como pronto sem testar de ponta a ponta.
+- **Solução:** sessão inicial que monta o ambiente (`init.sh`, `claude-progress.txt`, commit inicial) e uma lista de mais de 200 itens em JSON, todos `passes: false`; sessões seguintes fazem um item por vez, terminam com commit e progresso, e começam se situando (`pwd`, progresso, `git log`, lista, teste básico).
+- **Proteção da lista:** só por prompt ("unacceptable to remove or edit tests"); JSON porque o modelo sobrescreve menos que Markdown.
+- **Verificação:** testar como uma pessoa, com automação de navegador; teste unitário e `curl` não bastaram.
+- **Limites:** evidência anedótica, sem taxa de sucesso; específico de código (git, navegador).
+
 ### Conclusões
 
-Os seis levam à fatia 9 e a ajustes nas fatias 7, 8, 11 e 12, conforme `coworkers-plan.md` §8.13. Os de 2026 sobre aprovação, autonomia e confiança contestam aprovar cada ação; mantemos a pessoa no nível `sensitive`, porque o nosso domínio (mensagens a pessoas, postagens externas) é mais difícil de conferir que código.
+Os nove levam à fatia 9 e a ajustes nas fatias 7, 8, 11, 12 e 14, conforme `coworkers-plan.md` §8.13. Os de 2026 sobre aprovação, autonomia e confiança contestam aprovar cada ação; mantemos a pessoa no nível `sensitive`, porque o nosso domínio (mensagens a pessoas, postagens externas) é mais difícil de conferir que código.

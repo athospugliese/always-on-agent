@@ -54,6 +54,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 
 ## Riscos conhecidos
 
+- O `@openai/agents` envia traces à OpenAI por padrão, com conteúdo (`traceIncludeSensitiveData ?? true`), salvo `OPENAI_AGENTS_DISABLE_TRACING=1`. Correção imediata proposta: `setTracingDisabled(true)` no bootstrap; a fatia 9 troca o processador por um que grava no Postgres.
 - `memory_write` em `instructions.md` sem approval: prompt injection persistente se a run ler conteúdo externo (digest). Na fatia 4, colocar `needsApproval` para `instructions.md`.
 - Timezone vem de `DEFAULT_TIMEZONE` (env). O `CLAUDE.md` pede timezone na memória do usuário: ler de `instructions.md`/notas com fallback no env (fazer junto com o digest).
 

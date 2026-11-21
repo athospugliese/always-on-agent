@@ -13,6 +13,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Plano incorpora o artigo "The components of agent memory": memória em camadas, contexto injetado com teto, nota com evidência e status, busca em memória e transcripts, e wiki por agente mantida por dreaming, com análise dos limites da evidência.
 - Plano incorpora quatro artigos da Anthropic (evals, auto mode, autonomia medida e sistema multiagente de pesquisa): fatia 9 de observabilidade, evals e segurança, com prompt de implementação.
 - Plano incorpora "How we contain Claude across products" e "Trustworthy agents in practice": destinos permitidos por agente, menções desligadas, nenhuma tool genérica de rede, segredos e canários bloqueados na saída, menor privilégio do bot, aprovação em lote com o plano, regra de perguntar ou resolver e override de permissão por tool na fatia 9.
+- Plano incorpora o guia de CISO, a observabilidade com OpenTelemetry e "Effective harnesses for long-running agents": spans do próprio SDK gravados no Postgres, trace que atravessa aprovação e delegação, conteúdo atrás de flags, ficha de risco, lista de conteúdo não confiável, pausa por agente e modo só leitura, delegação que não amplia capacidade e tarefa de objetivo como checklist.
 - Fatia 7 ganha "pare" para interromper a run, pausar tudo, escopo da rotina como âncora de autorização e iniciador no registro de run; fatia 8 ganha checkpoint com versão e origem na memória derivada.
 
 ### Changed
