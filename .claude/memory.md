@@ -85,6 +85,15 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - O `status` do agente só muda pelo `npm run agent:status`, que precisa de acesso ao banco: não há comando por mensagem para desligar ou arquivar.
 - Versões de agente criadas antes da migration `0014` têm ficha vazia. Uma aprovação pendente presa a uma delas retoma normalmente; só a listagem (`listActive`) lê a ficha, e ela vem da versão ativa.
 
+- Checkpoint (fatia 8): o SDK 0.22 só chama `addItems` no fim da run, então o checkpoint é gravado no `callModelInputFilter`. Uma versão nova do SDK que mude esse ponto pode duplicar itens; o teste de integração do checkpoint pega.
+- Run que falha de vez ou é parada deixa na sessão os itens de checkpoint (o evento e as leituras) sem marca de que a run não terminou.
+- A compactação grava `notes/fatos.md` no escopo `agent`, mesmo vindo de conversa com pessoa: os fatos de uma pessoa ficam visíveis para o agente com qualquer pessoa. Mesmo risco do `writeScopeFor`; resolver na fase 14.
+- Escritas `after_delivery` aplicadas pelo dispatcher não gravam `memory.sources`, e um descarte por versão só aparece no log (`stale=<n>`), sem o path no recibo.
+- Numa passada de dreaming, a evidência escrita como "itens N" vira `sources` com a sessão do dreaming; só `session:<id>#<seq>` no frontmatter aponta para a sessão certa.
+- `wiki/index.md` é escrito pelo dreaming a partir de transcripts de várias conversas. Hoje só o link entra no contexto injetado; se um dia o conteúdo entrar, validar o formato antes.
+- A escolha do modelo `strong` no dreaming está em dois lugares (`AgentService.buildAgent` e o medidor do `RunService`).
+- O eval de memória (2026-11-21, `gpt-6-luna`): 5/8 com e sem memória, ganho zero, leitura da memória 88%, fatos marcados no resumo 100%. Falhas: o Arquivista responde em português mesmo com o pedido "responda em inglês" (o `.md` dele manda português e vence a memória da pessoa) e o modelo rápido às vezes não grava a nota de um fato dito de passagem.
+
 ## Roadmap de fatias
 
 1. [x] Inbox + worker + agente respondendo mensagem via `send` (ciclo básico). Fechada em 2026-11-15 (v0.1.0).
@@ -98,7 +107,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 7. [x] Automações confiáveis: rotina em arquivo, fuso da pessoa, tetos visíveis, efeito só após a entrega, heartbeat (v0.9.0). Fechada em 2026-11-21. Prompt: `.claude/prompts/fatia-7.md`.
 R. [x] Refactor de base de tools e tipos: `defineTool`, registry de definições, built-ins no core, `tool_config` por agente, branded IDs, contratos e erros por módulo, `index.ts` por módulo do core. Sem versão; entradas em `[Unreleased]`. Fechado em 2026-11-21. Prompt: `.claude/prompts/refactor-tools-types.md`. Desenho: `.claude/docs/tools.md`.
 R2. [x] Catálogo de agentes: `AgentDirectory`, `AgentImportService`, `buildAgentSpec`, ficha do agente e ciclo de vida com `archived`. Sem versão; entradas em `[Unreleased]`. Fechado em 2026-11-21. Prompt: `.claude/prompts/refactor-agent-directory.md`. Desenho: `.claude/docs/agents.md`.
-8. [ ] Sessão e memória em camadas: compactação reversível, releitura e busca, checkpoint por turno, tempo até a primeira resposta, contexto injetado com teto, wiki por agente mantida por dreaming (v0.10.0). Prompt: `.claude/prompts/fatia-8.md`.
+8. [x] Sessão e memória em camadas: compactação reversível, releitura e busca, checkpoint por turno, tempo até a primeira resposta, contexto injetado com teto, wiki por agente mantida por dreaming (v0.10.0). Fechada em 2026-11-21. Prompt: `.claude/prompts/fatia-8.md`.
 9a. [ ] Observabilidade e segurança: spans do SDK no Postgres, linha do tempo e replay de run, métricas e alertas, feedback, classes de tool, decisão de aprovação, limites de ambiente (v0.11.0). Prompt: `.claude/prompts/fatia-9a.md`.
 9b. [ ] Evals: runner com casos versionados, juiz calibrado, portão de promoção, revisão semanal (v0.12.0). Prompt: `.claude/prompts/fatia-9b.md`.
 10 a 12. [ ] Conversas, agente ↔ agente, digest multiagente (ver `coworkers-plan.md` §6).
@@ -197,3 +206,13 @@ e esperar aprovação antes de uma ação de escrita.
   - Prova extra PASS: `agents/poeta.md` + `npm run seed`, sem mudar código e **sem reiniciar a app**, e o `poeta` respondeu por menção com a identidade dele; arquivado, a menção caiu no agente padrão, o inject forçado foi recusado e o seed recusou o arquivo. O arquivo foi apagado; o agente `poeta` fica `archived` no banco da app.
   - Estado final: 387 unitários e 42 de integração.
   - Pendente: `.env.example` segue sem as variáveis das fatias 6c e 7; listar os webhooks do Ferrobô em `agents/ferro.md`.
+- 2026-11-21: fatia 8 fechada (branch `feat/slice-8-session-memory`, v0.10.0).
+  - Decisões do usuário: compactação acima de 24 mil tokens estimados, 20 itens recentes, resultado de tool vira marcador depois de 3 turnos; resumo com `fast` e dreaming com `strong`; contexto injetado com teto de 200 linhas e 16 KB; dreaming diário às 3h com teto de US$ 0,20 e wiki até 0,5 vez as notas e os resumos; `npm run stats:latency`; 8 casos de eval escritos à mão; saída inteira da tool na sessão (teto duro de 1 MB) com o corte de 40 KB na janela; tools do dreaming por interseção em `buildAgentSpec`; `session_read` e `memory_search` em `ferro` e `arquivista`.
+  - Decisões tomadas na implementação: checkpoint no `callModelInputFilter` (o SDK 0.22 só grava a sessão no fim); marcador de resultado antigo só para o histórico, porque a trava anti-loop compara saídas; referência por `call_id` em vez de `seq`; `tasks/<nome>.md` com `status` e `## Progresso` para o bloco "tarefa ativa"; passada de dreaming com até 30 turnos; `memory_search` e `session_read` alcançam as sessões das outras conversas só no dreaming; o check 21 antigo do verify-cycle virou o 28.
+  - Migration `0015` aplicada no banco da app. `ferro` e `arquivista` na versão 3 (`memory_list` trocado por `memory_search`, mais `session_read`); nenhuma aprovação pendente estava presa a `memory_list`. Rotinas `ferro-dreaming` e `arquivista-dreaming` importadas.
+  - verify-cycle com a app real e o modelo real (via `npm run inject`, canal falso): checks 1, 2, 3, 9, 19, 21 (resumo cobrindo 1 a 56, 77 itens preservados, o agente achou o item 14 com `memory_search` e releu com `session_read`), 22 (`kill -9` depois do checkpoint da leitura; retry em 12 s, evento e leitura uma vez, 1 resposta), 25 (dreaming real: nota corrigida pelo transcript, 3 páginas ligadas, US$ 0,159; a pergunta que cruza as duas notas foi respondida) e 26 PASS. Check 27 PASS pelo eval (100%). Checks 23 e 24 cobertos pela integração (o canal falso não entrega, então `first_reply_ms` fica nulo no teste manual). Os demais cobertos pela integração (48/48).
+  - O eval achou e a fatia corrigiu: o prompt de compactação perdia o fato marcado (50% → 100%) e a regra de evidência recusava notas válidas (5 → 1 recusa).
+  - architecture-reviewer: nenhum HIGH. 5 MEDIUM corrigidos (versão lida perdida na retomada do checkpoint, escrita `after_delivery` do mesmo arquivo sempre descartada, "não existia" virando `notAfter` na entrega, compactação na frente da pessoa, estado da sessão divergente depois do commit); 1 MEDIUM recusado (`wiki/index.md` não entra como conteúdo no contexto injetado). Dos LOW, corrigido o histórico na retomada de aprovação; os outros viraram risco.
+  - Integração falhou por timeout de retomada de aprovação (gatilho perdido) 2 vezes em 12 rodadas; numa delas a fila do `ScriptedModel` compartilhado derrubou outros 10 testes em cascata.
+  - Estado final: 454 unitários e 48 de integração.
+  - Pendente: variáveis novas no `.env.example`; decidir se a instrução de idioma da pessoa deve vencer o corpo do agente.

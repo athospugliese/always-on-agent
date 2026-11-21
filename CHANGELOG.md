@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-21
+
 ### Added
 - Eval de memória: `npm run eval:memory` roda fora do CI, no banco de teste e com o modelo real, os 8 casos versionados em `evals/memory/cases.json` (sessão nova por caso, memória carregada de um caso para o outro, duas passadas: com e sem memória). O relatório (`evals/memory/report.md`) mostra a nota por caso, a taxa de leitura da memória, o ganho com memória, os fatos marcados que sobreviveram ao resumo e as notas gravadas e recusadas.
 - Origem da memória derivada: toda escrita grava em `memory.sources` os itens da sessão citados na evidência e as entradas do frontmatter (`sources`, caminhos de nota e `session:<id>#<seq>`). O `data-model.md` documenta a regra de retenção: "nunca apagar" vale dentro do prazo, e excluir uma pessoa expurga as sessões e o que derivou delas.
