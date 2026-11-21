@@ -249,7 +249,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
     model.enqueue(...replyTurn('hello'));
     await inbox.enqueue(message(conversationId, `next-${conversationId}`, 'oi'));
-    await waitFor(async () => (await outboxOf(conversationId)).length === 2);
+    await waitFor(async () => (await outboxOf(conversationId)).length === 3);
     expect(JSON.stringify(model.lastCall?.request.input)).toContain('Responder sempre em inglês.');
     const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? ''));
