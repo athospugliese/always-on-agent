@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-21
+
 ### Added
 - Plano incorpora o artigo "Building effective agent automations": marcador por fonte, fonte ilegível nunca vira silêncio, efeito só depois da entrega, heartbeat de rotina, tetos de turnos, tempo e gasto visíveis e fuso da pessoa.
 - Fatia 7 (automações confiáveis) no plano e no roadmap, com prompt de implementação.
