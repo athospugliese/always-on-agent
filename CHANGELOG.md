@@ -32,6 +32,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Referências a fases no modelo de dados e na memória do projeto, vindas da fatia 6b, atualizadas para a numeração nova (Conversas = 10, Multiusuário = 14).
 - O modelo de cada run passa por um medidor que registra o uso de toda chamada. O resolver de modelo devolve uma instância do `OpenAIProvider` em vez do nome.
 - A app não sobe se `OPENAI_MODEL_FAST` ou `OPENAI_MODEL_STRONG` apontar para um modelo sem preço na tabela.
+- A hora vai no cabeçalho de cada evento da run, em UTC e no fuso local (`[2026-11-15T10:00:01.000Z · 15/11/2026, 07:00:01 America/Sao_Paulo]`), e a linha "Agora:" separada saiu da entrada. O texto que muda a cada run fica junto do evento a que pertence.
 
 ### Fixed
 - Teste de integração da preferência aprendida espera a resposta da segunda mensagem antes de terminar. Antes, a linha do pedido de aprovação na outbox satisfazia a espera cedo, e a run atrasada disputava o modelo roteirizado com o teste de follow-up, que falhava de forma intermitente desde as runs em paralelo da 6b.

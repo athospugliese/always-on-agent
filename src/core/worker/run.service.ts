@@ -55,9 +55,6 @@ import {
 
 const RETRY_DELAY_MS = 5_000;
 
-const describeNow = (now: Date, timezone: string): string =>
-  `Agora: ${now.toISOString()} (${now.toLocaleString('pt-BR', { timeZone: timezone })} em ${timezone}).`;
-
 export type RunResult = 'idle' | 'committed' | 'retry' | 'failed';
 
 type RunFrame = Readonly<{
@@ -184,7 +181,7 @@ export class RunService {
     this.logger.log(
       `run start run=${runId} agent=${active.identity.slug} conversation=${base.conversationId} events=${String(claimed.length)}`,
     );
-    const input = buildRunInput(claimed, this.describe);
+    const input = buildRunInput(claimed, this.describe, this.config.defaultTimezone);
     if (!input.ok) {
       await this.inbox.markFailed(eventIds);
       this.logger.error(`run failed run=${runId} reason=${describeInputError(input.error)}`);
@@ -203,7 +200,7 @@ export class RunService {
       return this.agent.execute(
         active,
         preamble,
-        `${describeNow(now, this.config.defaultTimezone)}\n${input.value.text}`,
+        input.value.text,
         frame.session,
         frame.context,
         frame.meter,

@@ -29,8 +29,11 @@ export type BuildRunInputError =
 
 export type DescribeEvent = (event: InboxEvent) => Result<EventInput, BuildRunInputError>;
 
-const formatLine = (event: InboxEvent, input: EventInput): string =>
-  `[${event.createdAt.toISOString()}] ${event.kind}: ${input.text}`;
+export const eventTimeHeader = (at: Date, timezone: string): string =>
+  `${at.toISOString()} · ${at.toLocaleString('pt-BR', { timeZone: timezone })} ${timezone}`;
+
+const formatLine = (event: InboxEvent, input: EventInput, timezone: string): string =>
+  `[${eventTimeHeader(event.createdAt, timezone)}] ${event.kind}: ${input.text}`;
 
 export const orderBatch = (events: ReadonlyArray<InboxEvent>): ReadonlyArray<InboxEvent> =>
   [...events].sort(
@@ -40,6 +43,7 @@ export const orderBatch = (events: ReadonlyArray<InboxEvent>): ReadonlyArray<Inb
 export const buildRunInput = (
   events: ReadonlyArray<InboxEvent>,
   describe: DescribeEvent,
+  timezone: string,
 ): Result<RunInput, BuildRunInputError> => {
   if (events.length === 0) {
     return err({ kind: 'emptyBatch' });
@@ -58,7 +62,9 @@ export const buildRunInput = (
     return described;
   }
   const inputs = described.value;
-  const lines = ordered.map((event, index) => formatLine(event, inputs[index] ?? { text: '', replyTo: null }));
+  const lines = ordered.map((event, index) =>
+    formatLine(event, inputs[index] ?? { text: '', replyTo: null }, timezone),
+  );
   const replyTo: ReplyTarget | null = inputs.findLast((input) => input.replyTo !== null)?.replyTo ?? null;
   return ok({
     text: ['Novos eventos desde a última run:', ...lines].join('\n'),
