@@ -15,7 +15,11 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 | **org** | Tenant; dona dos agentes, das pessoas e de toda consulta (`orgs`) | tenant, workspace (no código) |
 | **person** | Ser humano da org (`people`); identidades externas em `person_identities` | user, owner |
 | **agent** | Agente que executa runs (`agents`); identidade de entrada e de saída | bot, assistant |
-| **agent version** | Instruções, modelo e tools de um agente num instante (`agent_versions`, imutável) | config, profile |
+| **agent version** | Ficha, instruções, modelo e tools de um agente num instante (`agent_versions`, imutável) | config, profile |
+| **agent directory** | Fachada de leitura dos agentes (`AgentDirectory`): `resolve`, `resolveVersion`, `listActive`, `findBySlug`. Sempre lê o Postgres; não existe cache nem registry de agentes em memória | agent registry, agent cache |
+| **agent card** | Ficha do agente: slug, nome e `description` (o que ele faz e quando chamá-lo), lida da versão ativa (`AgentCard`). É o que o roteamento e a delegação veem | profile, bio, agent spec (que é a montagem da run) |
+| **agent spec** | Resultado puro de `buildAgentSpec` para uma run: instruções montadas, tools selecionadas, modelo e config por tool | agent config, agent card |
+| **archived agent** | Agente aposentado (`agents.status = 'archived'`): não roteia, não dispara timer, não roda e o import recusa o slug. Nunca é apagado. `disabled` é o desligado que espera voltar | deleted, removed, paused (que é controle de operação) |
 | **conversation** | Onde o trabalho acontece: canal, thread ou DM; `conversation_id` nos events | channel (que é o meio), room |
 | **scope** | Alcance de um arquivo de memória: `org`, `agent` ou `person` | level, tier |
 | **routing** | Escolha do agente que recebe uma mensagem, por função pura | dispatch (que é a outbox) |

@@ -106,25 +106,31 @@ export type AgentLookupError =
   | Readonly<{ kind: 'agentArchived'; slug: string }>
   | Readonly<{ kind: 'noActiveVersion'; slug: string }>
   | Readonly<{ kind: 'versionGone'; agentVersionId: AgentVersionId }>
-  | Readonly<{ kind: 'unknownTools'; slug: string; toolNames: ReadonlyArray<string> }>
-  | Readonly<{ kind: 'invalidToolConfig'; slug: string; toolName: string; reason: string }>;
+  | Readonly<{ kind: 'unknownTools'; slug: string; toolNames: ReadonlyArray<string>; resolved: ResolvedAgent }>
+  | Readonly<{ kind: 'invalidToolConfig'; slug: string; toolName: string; reason: string; resolved: ResolvedAgent }>;
 
 export const isAgentInactive = (error: AgentLookupError): boolean
 export const isAgentMisconfigured = (error: AgentLookupError): boolean
+export const agentBehind = (lookup: Result<ResolvedAgent, AgentLookupError>): ResolvedAgent | null
 ```
+
+- Os dois erros de tool carregam o agente (`resolved`): ele existe e está ativo, só não pode rodar. `agentBehind` devolve o agente de um `ok` ou de um erro de tool, e `null` nos outros casos.
+- Quem só precisa da identidade (nome no aviso do controle, conversa `home`, identidade do alerta do heartbeat) usa `agentBehind`, para um agente mal configurado continuar sendo pausável e alertável.
+- Na retomada de aprovação (`resolveVersion`), um erro de tool encerra o pedido pendente com o motivo no canal (`abandonPending`), como já acontecia com `versionGone`.
 
 O `RunService` trata as três famílias de jeito diferente:
 
 | Erro do `resolve` | O que a run faz |
 |---|---|
 | `agentDisabled`, `agentArchived` | não começa: sem claim, eventos continuam `pending`, log `run held ... : disabled|archived` |
-| `unknownTools`, `invalidToolConfig` | falha como hoje: os eventos do lote viram `failed` (`configuration`, sem retry), recibo `failed` em `run_usage`, `logger.error` com o slug, a versão e os nomes. O modelo não é chamado |
+| `unknownTools`, `invalidToolConfig` | `logger.error` (`run will fail ...`) com o slug, a versão e os nomes, e a run segue com o agente de `agentBehind`: o `buildAgentSpec` devolve o mesmo erro, os eventos do lote viram `failed` (`configuration`, sem retry) e o recibo `failed` é gravado em `run_usage`. O modelo não é chamado |
 | `agentNotFound`, `noActiveVersion` | `logger.error` e a run é pulada (comportamento atual) |
 
 ### Acesso às escritas
 
-- `AgentRepository` continua existindo, com as leituras cruas e as escritas (`insertAgent`, `insertVersion`, `setActiveVersion`, `updateIdentity`, `nextVersionNumber`, `setStatus`). Só `AgentDirectory`, `AgentImportService`, `AgentLifecycleService` e `AgentToolsAudit` o injetam.
-- O `CoreModule` não o exporta, e o `index.ts` do módulo não o reexporta.
+- `AgentRepository` continua existindo, com as leituras cruas e as escritas (`insertAgent`, `insertVersion`, `setActiveVersion`, `updateIdentity`, `setStatus`) e o retrato para o import (`snapshotForImport`, com `FOR UPDATE` na linha do agente). `nextVersionNumber` não existe mais: o número sai do retrato, dentro da transação. Só `AgentDirectory`, `AgentImportService`, `AgentLifecycleService` e `AgentToolsAudit` o injetam.
+- O `AgentsModule` (`src/core/agents/agents.module.ts`) fornece o repositório, o `AgentDirectory`, o `AgentImportService` e o `AgentLifecycleService`. O `index.ts` do módulo não reexporta o repositório.
+- O `RegistriesModule` (`src/core/registries.module.ts`, global) fornece `ToolRegistry`, `EventRouter` e `ChannelRegistry` e registra as tools built-in. O `CoreModule` importa os dois; o seed, o inject e o `agent:status` também, sem subir filas nem workers.
 - ESLint: `no-restricted-imports` barra `**/agents/agent.repository` em todo arquivo fora de `src/core/agents/` (specs incluídas: teste de integração monta agente pelo `AgentImportService`).
 
 ### O que o `index.ts` exporta
@@ -152,18 +158,20 @@ export class AgentImportService {
 }
 ```
 
+O import não recebe `now`: nenhuma decisão dele depende do relógio.
+
 Passos do `importFile`, tudo numa transação:
 
 1. `parseAgentDefinition(raw)` (pura): frontmatter, `description` obrigatória, corpo não vazio.
 2. `checkAgentTools(...)` contra o `ToolRegistry`. Nome desconhecido ou `tool_config` inválido é erro; agente sem `send` vira um item de `warnings`.
 3. Lê o agente pelo slug e a versão ativa dele.
-4. `planAgentImport(definition, existing)` (pura, em `agent-definition.core.ts`) decide:
+4. `planAgentImport(definition, orgId, existing, ids)` (pura, em `agent-definition.core.ts`) decide:
 
 | Situação | Plano | Outcome |
 |---|---|---|
 | slug não existe | insere agente, versão 1 e ponteiro | `created` |
 | agente `archived` | erro `agentArchived` | |
-| a definição difere da versão ativa (`definitionMatchesVersion`: ficha, instruções, modelo, tools, `tool_config`) | insere a versão seguinte, move o ponteiro e atualiza a identidade | `newVersion` |
+| a definição difere da versão ativa (`definitionMatchesVersion`: ficha, instruções, modelo, tools, `tool_config`), ou o agente não tem versão ativa | insere a versão seguinte à maior que existe, move o ponteiro e atualiza a identidade | `newVersion` |
 | só `display_name` ou `avatar_url` mudou | atualiza a identidade | `identityUpdated` |
 | nada mudou | nada | `unchanged` |
 
@@ -257,13 +265,13 @@ Estados e regras em `data-model.md` ("Ciclo de vida do agente"). No código:
 ```ts
 @Injectable()
 export class AgentLifecycleService {
-  setStatus(orgId: OrgId, slug: string, target: AgentStatus): Promise<Result<AgentStatusChange, AgentLookupError>>
+  setStatus(orgId: OrgId, slug: string, target: AgentStatus, now: Date): Promise<Result<AgentStatusChange, AgentLookupError>>
 }
 
 export type AgentStatusChange = Readonly<{ slug: string; from: AgentStatus; to: AgentStatus }>;
 ```
 
-- Único ponto que grava `agents.status`. Mudar para o estado em que o agente já está devolve `ok` com `from === to` (idempotente).
+- Único ponto que grava `agents.status`. A mudança atualiza `agents.updated_at`, que é onde começa a janela do heartbeat: reativar um agente não gera alerta das ocorrências perdidas enquanto ele estava fora. Mudar para o estado em que o agente já está devolve `ok` com `from === to` (idempotente).
 - Onde o `status` é lido:
 
 | Lugar | Regra |
@@ -272,7 +280,9 @@ export type AgentStatusChange = Readonly<{ slug: string; from: AgentStatus; to: 
 | `AgentDirectory.resolve` / `resolveVersion` | `agentDisabled` / `agentArchived` |
 | `TimerRepository` (timers vencidos) | `agents.status = 'active'` no SQL, junto de `paused` |
 | sweep da inbox | não redispara inbox de agente que não está `active` |
-| `HeartbeatService` | pula rotina de agente que não está `active` |
+| `HeartbeatService` | pula rotina de agente que não está `active` (`ControlRepository.agentControls` só devolve agentes ativos) |
+| `RunService.processInbox` | `run held`, sem claim |
+| `npm run inject` | recusa agente que não está `active` |
 | `AgentImportService` | recusa `archived` |
 
 - Comando: `npm run agent:status -- --agent=<slug> --status=<active|disabled|archived>`, um entrypoint `src/agent-status.ts` (primeiro import: o bootstrap de tracing), que chama o `AgentLifecycleService` e imprime `agent <slug>: <from> -> <to>`.
@@ -281,23 +291,15 @@ export type AgentStatusChange = Readonly<{ slug: string; from: AgentStatus; to: 
 
 - `DEFAULT_AGENT_SLUG` deixa de ser exportado por `features/discord/discord.core.ts`; fica só como fallback interno do `discordConfigFromEnv` (`DISCORD_DEFAULT_AGENT` ou `ferro`), para o gateway.
 - `npm run inject`: `--agent=<slug>` ou, sem ele, o `defaultAgentSlug` da config do Discord. O agente precisa estar `active`.
-- `npm run seed`: a memória de base (`instructions.md`, `notes/index.md` do dono) vai para o agente padrão da config, como hoje.
+- `npm run seed`: a memória de base (`instructions.md`, `notes/index.md` do dono) vai para o agente de `--agent=<slug>` ou, sem ele, para o agente padrão da config.
+- A escolha é a função pura `resolveAgentSlug(env, argv)` de `seed.core.ts`, usada pelos dois scripts.
 - O padrão continua **global**. Padrão por conversa depende de `conversations` (fase 10). Risco registrado no `memory.md`.
 
 ## Ordem de entrega
 
-1. Migration (`description`, `archived` no `CHECK`) e tipos.
-2. `AgentDirectory` e troca dos seis usos do `AgentRepository`; boundary no ESLint.
-3. `AgentImportService` e `planAgentImport`; seed sobre ele.
-4. Validação pelo registry no seed e no `resolve`.
-5. `buildAgentSpec`.
-6. Ficha em `ferro.md` e `arquivista.md`; `listActive` com `AgentCard`.
-7. Ciclo de vida e comando.
-8. Agente padrão no seed e no inject.
-9. Skill, glossário, `CLAUDE.md`.
-10. architecture-reviewer, verify-cycle e a prova do terceiro agente.
+Como foi entregue: desenho → migration e `AgentDirectory` → `AgentImportService` (já validando no `ToolRegistry`) → tools conferidas no `resolve` → `buildAgentSpec` → ciclo de vida e comando → agente padrão → ficha obrigatória e textos → docs.
 
-A `description` entra na migration da etapa 1 e vira obrigatória no frontmatter só na etapa 6, junto dos textos, para cada commit ficar verde.
+A coluna `description` entrou na primeira migration e só virou obrigatória no frontmatter junto dos textos das fichas, para cada commit ficar verde.
 
 ## Fora do escopo
 

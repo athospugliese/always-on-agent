@@ -13,6 +13,7 @@ Referências e skills do projeto:
 - `.claude/docs/data-model.md`: schema (fonte da verdade). Ler antes de mexer em tabelas.
 - `.claude/docs/glossary.md`: nomes oficiais dos conceitos.
 - `.claude/docs/tools.md`: `defineTool`, `ToolRegistry`, classes de tool, branded IDs e separação de contratos e erros. Ler antes de criar ou alterar uma tool.
+- `.claude/docs/agents.md`: `AgentDirectory`, `AgentImportService`, `buildAgentSpec`, ficha do agente e ciclo de vida. Ler antes de mexer em `src/core/agents` ou em `agents/*.md`.
 - `.claude/docs/coworkers-plan.md`: plano de longo prazo (multiagente, multiusuário, ambiente, fases 6 a 18).
 - `.claude/prompts/fase-6.md`: prompt de implementação da fase 6 (6a, 6b e 6c).
 - `.claude/prompts/fatia-7.md`: prompt de implementação da fatia 7 (automações confiáveis).
@@ -123,6 +124,11 @@ recebe evento(s) → trabalha dentro de uma **sessão** (transcript de mensagens
 - A lista `tools` do agente é o controle de permissão: nada é injetado sozinho, e um nome que não existe no `ToolRegistry` ou um `tool_config` inválido falha o seed e a run.
 - O processor pega `pg_try_advisory_lock(hashtextextended('<agentId>:<conversationId>', 0))`, lê **todos** os eventos pendentes daquele par, executa uma run e marca os eventos.
 - A mesma mensagem pode virar um evento para mais de um agente: o dedupe é por agente, e o roteamento escolhe os agentes por função pura (nome do agente no texto → agente padrão, hoje global em `DISCORD_DEFAULT_AGENT` → ignorar).
+- Agentes: `agents/<slug>.md` é a fonte de autoria e o Postgres é a única fonte da verdade em runtime. Criar um agente é escrever o `.md` e rodar `npm run seed`, sem tocar em código. Não existe registry nem cache de agentes em memória, nem lista de agentes em código ou env.
+  - Leitura só pelo `AgentDirectory`; escrita só pelo `AgentImportService` e pelo `AgentLifecycleService`. O ESLint barra o repositório de agentes fora de `src/core/agents/`.
+  - `description` (ficha) é obrigatória e fica na versão. Quem roteia ou delega lê a ficha, nunca um `switch` por slug.
+  - `status`: `active`, `disabled` ou `archived`, mudado só por `npm run agent:status`. Agente que não está `active` não roteia, não dispara timer e não roda; os eventos pendentes dele esperam. Agente nunca é apagado.
+  - O agente do SDK é montado por run pela função pura `buildAgentSpec`.
 - Um sweep periódico re-enfileira as inboxes com eventos pendentes antigos (defesa contra perda no Redis).
 - Timers: a tabela `timers` é a fonte da verdade. Jobs atrasados / `upsertJobScheduler` do BullMQ só disparam.
   Quando um timer vence, ele **insere um evento na inbox**; nunca executa o agente direto.
