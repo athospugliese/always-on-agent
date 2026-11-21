@@ -65,7 +65,6 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - Trava anti-loop conta só as chamadas feitas na run atual (por `callId`). Um loop que atravessa aprovações (uma chamada por run) não é visto.
 - O comando `continue` é lido do `payload.text` do `message.received`, que é tipo do core. Se uma slice nova trouxer mensagens com outro formato, o `continue` dela não é reconhecido.
 - Erros de tool só contam para a trava de 8 seguidos quando a tool devolve `toolFailure(...)` (prefixo `Erro: `) ou quando o SDK reporta exceção ou timeout. Tool nova precisa usar o helper.
-- `memory_write` em `instructions.md` sem approval: prompt injection persistente se a run ler conteúdo externo (digest). Na fatia 4, colocar `needsApproval` para `instructions.md`.
 - Timezone vem de `DEFAULT_TIMEZONE` (env). O `CLAUDE.md` pede timezone na memória do usuário: ler de `instructions.md`/notas com fallback no env (fazer junto com o digest).
 
 ## Roadmap de fatias
@@ -144,5 +143,6 @@ e esperar aprovação antes de uma ação de escrita.
   - Preço de cache conferido na página de preços da OpenAI em 2026-11-21: luna 0,10 / 0,01 / 0,50 e sol 2,00 / 0,10 / 10,00 por MTok (entrada, cache, saída).
   - Desenho: um `MeteredModel` embrulha o modelo de cada run e consulta o `RunGuard` antes de cada chamada. Parar = devolver uma resposta sintética com uma nota, para a run terminar normalmente, a sessão guardar a nota e o `continue` retomar pelo histórico, sem serializar RunState.
   - verify-cycle com a app real e o modelo real (via `npm run inject`, canal falso, nada entregue no Discord): checks 1, 2, 3, 5 (`kill -9`, recuperado em 11 s, 1 resposta) e 9 PASS; check 12 PASS com `MONTHLY_BUDGET_USD=0.000001` (pausa sem chamar o modelo, mensagem comum esperou, `continue` liberou as duas num lote). Checks 4, 6, 7, 8, 10, 11 e 13 cobertos pelos testes de integração (19/19). Unitários: 169.
-  - architecture-reviewer: 16 achados, nenhum invariante do núcleo quebrado. Corrigidos 13, entre eles o HIGH: retomada de aprovação com orçamento estourado violava o `CHECK` da sessão e falhava em loop. Ficaram como risco: gasto mensal lido no início da run, run morta sem recibo e loop que atravessa aprovações. Não feito: teste da ordem real entre filas com prioridade e aviso no canal quando a run liberada por `continue` falha.
-  - Variáveis novas com padrão no código (`RUN_BUDGET_USD`, `MONTHLY_BUDGET_USD`, `RUN_BUDGET_AUTO_RELEASES`); o `.env.example` não foi lido nem alterado.
+  - architecture-reviewer: 16 achados, nenhum invariante do núcleo quebrado. Corrigidos 13, entre eles o HIGH: retomada de aprovação com orçamento estourado violava o `CHECK` da sessão e falhava em loop. Ficaram como risco: gasto mensal lido no início da run, run morta sem recibo e loop que atravessa aprovações. Depois do fechamento, entraram o teste da ordem real na fila (com a fila pausada, a pessoa fica à frente da rotina) e o aviso no canal quando a run liberada por `continue` falha.
+  - Variáveis novas com padrão no código (`RUN_BUDGET_USD`, `MONTHLY_BUDGET_USD`, `RUN_BUDGET_AUTO_RELEASES`). Pendente: acrescentá-las ao `.env.example` (o agente não tem permissão de ler nem escrever nesse arquivo).
+  - Risco do `instructions.md` sem aprovação removido da lista: o `needsApproval` em `memory_write` para `instructions.md` existe desde a fatia 4.

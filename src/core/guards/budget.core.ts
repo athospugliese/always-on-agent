@@ -125,3 +125,6 @@ export const budgetNoticeDrafts = (
   replyTo === null
     ? []
     : notices.map((text) => ({ channel: replyTo.channel, kind: 'message' as const, body: { address: replyTo.address, text } }));
+
+export const releaseFailedNotice =
+  'Não consegui retomar depois do "continue": a run falhou. A conversa continua pausada; mande "continue" de novo.';

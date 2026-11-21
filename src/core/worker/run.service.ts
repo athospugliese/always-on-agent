@@ -34,7 +34,13 @@ import { SessionRepository } from '../session/session.repository';
 import { assertNever } from '../shared/assert-never';
 import { err } from '../shared/result';
 import { TriggerService } from '../trigger/trigger.service';
-import { budgetNoticeDrafts, hasContinueCommand, startOfUtcMonth, type PauseReason } from '../guards/budget.core';
+import {
+  budgetNoticeDrafts,
+  hasContinueCommand,
+  releaseFailedNotice,
+  startOfUtcMonth,
+  type PauseReason,
+} from '../guards/budget.core';
 import { distinctDrafts, planGuardOutcome } from '../guards/guard-outcome.core';
 import { RunGuard } from '../guards/run-guard';
 import { priceOf } from '../usage/model-pricing.core';
@@ -402,13 +408,7 @@ export class RunService {
         error instanceof Error ? error.stack : error,
       );
       if (abort.kind === 'fail') {
-        await this.db.transaction(async (tx) => {
-          if (frame.resuming) {
-            await this.sessions.setPending(tx, frame.sessionId, null);
-          }
-          await this.inbox.markFailedWith(tx, eventIds);
-          await this.recordUsage(frame, 'failed', tx);
-        });
+        await this.failRun(frame, eventIds);
         return 'failed';
       }
       await this.recordUsage(frame, 'retry');
@@ -419,7 +419,7 @@ export class RunService {
   }
 
   private async apply(frame: RunFrame, outcome: RunOutcome): Promise<RunResult> {
-    const { scope, runId, sessionId, claimed } = frame;
+    const { scope, runId, claimed } = frame;
     const eventIds = claimed.map((event) => event.id);
     const plan = planRunOutcome(
       outcome,
@@ -475,17 +475,29 @@ export class RunService {
         this.logger.warn(`run retry run=${runId} agent=${scope.agentId} reason=${plan.reason}`);
         return 'retry';
       case 'fail':
-        await this.db.transaction(async (tx) => {
-          if (frame.resuming) {
-            await this.sessions.setPending(tx, sessionId, null);
-          }
-          await this.inbox.markFailedWith(tx, eventIds);
-          await this.recordUsage(frame, 'failed', tx);
-        });
+        await this.failRun(frame, eventIds);
         this.logger.error(`run failed run=${runId} agent=${scope.agentId} reason=${plan.reason}`);
         return 'failed';
       default:
         return assertNever(plan);
+    }
+  }
+
+  private async failRun(frame: RunFrame, eventIds: ReadonlyArray<string>): Promise<void> {
+    const notices = frame.clearsPause ? budgetNoticeDrafts([releaseFailedNotice], frame.context.replyTo) : [];
+    await this.db.transaction(async (tx) => {
+      if (frame.resuming) {
+        await this.sessions.setPending(tx, frame.sessionId, null);
+      }
+      await this.inbox.markFailedWith(tx, eventIds);
+      await this.outbox.insertDrafts(tx, frame.scope, frame.runId, notices, {
+        name: frame.agent.identity.displayName,
+        avatarUrl: frame.agent.identity.avatarUrl,
+      });
+      await this.recordUsage(frame, 'failed', tx);
+    });
+    if (notices.length > 0) {
+      await this.trigger.triggerDispatch();
     }
   }
 

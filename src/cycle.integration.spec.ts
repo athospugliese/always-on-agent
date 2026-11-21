@@ -4,7 +4,7 @@ import { ConsoleLogger, type INestApplicationContext } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test } from '@nestjs/testing';
 import type { Queue } from 'bullmq';
-import { Usage, type AgentOutputItem } from '@openai/agents';
+import { Usage, UserError, type AgentOutputItem } from '@openai/agents';
 import { assistantMessage, functionCall, modelError, ScriptedModel } from '@openai/agents/testing';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -641,6 +641,49 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const texts = await textsOf(conversationId);
     expect(texts.filter((text) => text === 'eco')).toHaveLength(1);
     expect(texts.some((text) => text.includes('`send` se repetiu 5 vezes'))).toBe(true);
+  });
+
+  it('tells the channel when the run released by continue fails, and stays paused', async () => {
+    const conversationId = conversation();
+    const spentId = await spendMonthlyBudget(otherAgentId);
+    try {
+      await inbox.enqueue(message(conversationId, `fail-${conversationId}`, 'oi', otherAgentId));
+      await waitFor(async () => (await db.select().from(sessions).where(eq(sessions.conversationId, conversationId)))[0]?.status === 'paused');
+
+      model.enqueue({ type: 'error', error: new UserError('modelo mal configurado') });
+      await inbox.enqueue(message(conversationId, `fail-go-${conversationId}`, 'continue', otherAgentId));
+      await waitFor(async () => (await textsOf(conversationId)).some((text) => text.includes('Não consegui retomar')));
+
+      const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+      expect(session?.status).toBe('paused');
+      const released = (await eventsOf(conversationId)).find((event) => event.sourceId === `fail-go-${conversationId}`);
+      expect(released?.status).toBe('failed');
+    } finally {
+      await db.delete(runUsage).where(eq(runUsage.id, spentId));
+    }
+  });
+
+  it('runs a person event ahead of a routine trigger waiting in the queue', async () => {
+    const runs = app.get<Queue>(getQueueToken(RUNS_QUEUE));
+    const routineKey = { agentId: otherAgentId, conversationId: conversation() };
+    const personConversation = conversation();
+    const personKey = { agentId: mainAgentId, conversationId: personConversation };
+    await runs.pause();
+    try {
+      await app.get(TriggerService).triggerRun(routineKey, RUN_PRIORITY.routine);
+      model.enqueue(...replyTurn('a pessoa vem primeiro'));
+      await inbox.enqueue(message(personConversation, `order-${personConversation}`, 'oi'));
+      const prioritizedIds = async () => (await runs.getJobs(['prioritized'], 0, -1, true)).map((job) => job.id);
+      await waitFor(async () => {
+        const ids = await prioritizedIds();
+        return ids.includes(runJobId(routineKey)) && ids.includes(runJobId(personKey));
+      });
+      const ids = await prioritizedIds();
+      expect(ids.indexOf(runJobId(personKey))).toBeLessThan(ids.indexOf(runJobId(routineKey)));
+    } finally {
+      await runs.resume();
+    }
+    await waitFor(async () => (await outboxOf(personConversation)).length === 1);
   });
 
   it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {

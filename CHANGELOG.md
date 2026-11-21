@@ -44,6 +44,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - O comando `continue` só vale sozinho ou depois do slug ou do nome do agente ("não continue" não libera).
 - Ao cortar um loop de chamadas idênticas, mensagens repetidas na outbox saem uma vez só.
 - Valores abaixo de um centavo aparecem com 6 casas nos avisos de orçamento.
+- Quando a run liberada por `continue` falha, o canal recebe um aviso, e a conversa continua pausada à espera de um novo `continue`.
 
 ### Fixed
 - Teste de integração da preferência aprendida espera a resposta da segunda mensagem antes de terminar. Antes, a linha do pedido de aprovação na outbox satisfazia a espera cedo, e a run atrasada disputava o modelo roteirizado com o teste de follow-up, que falhava de forma intermitente desde as runs em paralelo da 6b.
