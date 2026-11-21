@@ -10,6 +10,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ### Changed
 - Imports só de tipo viram regra: `verbatimModuleSyntax` no `tsconfig.json` (com `module: preserve`; o SWC continua emitindo CommonJS) e `@typescript-eslint/consistent-type-imports` no ESLint.
+- Os tipos de payload passam a sair do schema zod (`z.infer`), sem tipo escrito à mão ao lado: estado pendente da aprovação, decisão de aprovação, `timer.due`, falha de entrega, classificação de controle, ocorrência de rotina, destino de resposta e acesso à memória da rotina. O schema do `timer.due` passa a morar no core, junto do tipo.
 
 ## [0.9.0] - 2026-11-21
 

@@ -1,8 +1,7 @@
 import { Agent, run, type Model } from '@openai/agents';
-import { z } from 'zod';
 import {
   CONTROL_CLASSIFIER_INSTRUCTIONS,
-  CONTROL_INTENTS,
+  controlClassificationSchema,
   type AgentName,
   type ControlClassification,
 } from './control.core';
@@ -15,12 +14,6 @@ export interface ControlClassifier {
 
 const CLASSIFIER_TIMEOUT_MS = 5000;
 
-const classificationSchema = z.object({
-  intent: z.enum(CONTROL_INTENTS),
-  target: z.string().nullable(),
-  confidence: z.number().min(0).max(1),
-});
-
 export class ModelControlClassifier implements ControlClassifier {
   constructor(private readonly model: () => Promise<Model> | Model) {}
 
@@ -29,7 +22,7 @@ export class ModelControlClassifier implements ControlClassifier {
       name: 'control-classifier',
       instructions: CONTROL_CLASSIFIER_INSTRUCTIONS,
       model: await this.model(),
-      outputType: classificationSchema,
+      outputType: controlClassificationSchema,
     });
     const roster = agents.map((entry) => `${entry.slug} (${entry.displayName})`).join(', ');
     try {
@@ -37,7 +30,7 @@ export class ModelControlClassifier implements ControlClassifier {
         maxTurns: 1,
         signal: AbortSignal.timeout(CLASSIFIER_TIMEOUT_MS),
       });
-      const parsed = classificationSchema.safeParse(result.finalOutput);
+      const parsed = controlClassificationSchema.safeParse(result.finalOutput);
       return parsed.success ? parsed.data : null;
     } catch {
       return null;

@@ -3,18 +3,12 @@ import { and, eq, gte } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { routineAlerts, routines, timers } from '../db/schema';
-import { MEMORY_SCOPE_ORDER } from '../memory/memory.core';
-import { MEMORY_ACCESS_LEVELS, type Routine } from './routine.core';
+import { replyTargetSchema } from '../inbox/inbox.types';
+import { memoryAccessSchema, requiredFileSchema, type Routine } from './routine.core';
 
 type RoutineRow = typeof routines.$inferSelect;
 
-const targetSchema = z.object({ channel: z.string(), address: z.string() });
-const accessSchema = z.object({
-  org: z.enum(MEMORY_ACCESS_LEVELS),
-  agent: z.enum(MEMORY_ACCESS_LEVELS),
-  person: z.enum(MEMORY_ACCESS_LEVELS),
-});
-const requiredFilesSchema = z.array(z.object({ scope: z.enum(MEMORY_SCOPE_ORDER), path: z.string() }));
+const requiredFilesSchema = z.array(requiredFileSchema);
 
 const toRoutine = (row: RoutineRow): Routine => ({
   id: row.id,
@@ -26,11 +20,11 @@ const toRoutine = (row: RoutineRow): Routine => ({
   rrule: row.rrule,
   timezone: row.timezone,
   initialMessage: row.initialMessage,
-  replyTo: targetSchema.parse(row.replyTo),
-  alertTo: row.alertTo === null ? null : targetSchema.parse(row.alertTo),
+  replyTo: replyTargetSchema.parse(row.replyTo),
+  alertTo: row.alertTo === null ? null : replyTargetSchema.parse(row.alertTo),
   budgetUsd: row.budgetUsd,
   maxDurationMs: row.maxDurationMs,
-  memoryAccess: accessSchema.parse(row.memoryAccess),
+  memoryAccess: memoryAccessSchema.parse(row.memoryAccess),
   requiredFiles: requiredFilesSchema.parse(row.requiredFiles),
   allowedTools: row.allowedTools,
   allowedDestinations: row.allowedDestinations,

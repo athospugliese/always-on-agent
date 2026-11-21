@@ -2,7 +2,7 @@ import { latestWrites, type MemoryWrite } from '../memory/memory.core';
 import { z } from 'zod';
 import type { ApprovalRequest } from '../approval/approval.core';
 import type { PauseReason } from '../guards/budget.core';
-import type { ReplyTarget } from '../inbox/inbox.types';
+import { replyTargetSchema, type ReplyTarget } from '../inbox/inbox.types';
 import type { TimerOp } from '../scheduler/scheduler.core';
 import type { OutboxDraft } from '../outbox/outbox.core';
 
@@ -109,21 +109,17 @@ export type DeferralPlan = Readonly<{
 
 const pendingStateSchema = z.object({
   state: z.string(),
-  callIds: z.array(z.string()),
-  replyTo: z.object({ channel: z.string(), address: z.string() }).nullable(),
+  callIds: z.array(z.string()).readonly(),
+  replyTo: replyTargetSchema.nullable(),
   agentVersionId: z.string().min(1),
   routineId: z.string().nullable().default(null),
-  deliveryWrites: z.array(z.object({ path: z.string(), content: z.string() })).default([]),
+  deliveryWrites: z
+    .array(z.object({ path: z.string(), content: z.string() }))
+    .readonly()
+    .default([]),
 });
 
-export type PendingState = Readonly<{
-  state: string;
-  callIds: ReadonlyArray<string>;
-  replyTo: ReplyTarget | null;
-  agentVersionId: string;
-  routineId: string | null;
-  deliveryWrites: ReadonlyArray<MemoryWrite>;
-}>;
+export type PendingState = Readonly<z.infer<typeof pendingStateSchema>>;
 
 export const encodePendingState = (pending: PendingState): string => JSON.stringify(pending);
 

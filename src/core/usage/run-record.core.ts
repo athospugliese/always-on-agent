@@ -4,16 +4,19 @@ import { MESSAGE_RECEIVED, type InboxEvent } from '../inbox/inbox.types';
 import { TIMER_DUE } from '../scheduler/scheduler.core';
 import type { RunInitiator } from './usage.core';
 
-const routineDueSchema = z.object({ routineId: z.uuid(), dueAt: z.iso.datetime({ offset: true }) });
+const routineOccurrenceSchema = z.object({
+  routineId: z.uuid(),
+  dueAt: z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
+});
 
-export type RoutineOccurrence = Readonly<{ routineId: string; dueAt: Date }>;
+export type RoutineOccurrence = Readonly<z.infer<typeof routineOccurrenceSchema>>;
 
 const occurrenceOfEvent = (event: InboxEvent): RoutineOccurrence | null => {
   if (event.kind !== TIMER_DUE) {
     return null;
   }
-  const parsed = routineDueSchema.safeParse(event.payload);
-  return parsed.success ? { routineId: parsed.data.routineId, dueAt: new Date(parsed.data.dueAt) } : null;
+  const parsed = routineOccurrenceSchema.safeParse(event.payload);
+  return parsed.success ? parsed.data : null;
 };
 
 export const isRoutineEvent = (event: InboxEvent): boolean => occurrenceOfEvent(event) !== null;

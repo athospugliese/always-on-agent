@@ -1,6 +1,6 @@
-import { z } from 'zod';
 import type { EventInput, InboxEvent } from '../../core/inbox/inbox.types';
 import type { EventDescribeError } from '../../core/registry/event.router';
+import { timerDuePayloadSchema } from '../../core/scheduler/scheduler.core';
 import { err, ok, type Result } from '../../core/shared/result';
 
 export type DueAtInput = Readonly<{ inMinutes: number | null; at: string | null }>;
@@ -29,17 +29,8 @@ export const describeDueAtError = (error: DueAtError): string => {
   }
 };
 
-const timerDuePayload = z.object({
-  timerId: z.string(),
-  timerKind: z.enum(['followup', 'schedule']),
-  dueAt: z.string(),
-  note: z.string(),
-  replyTo: z.object({ channel: z.string(), address: z.string() }).nullable(),
-  routineId: z.string().optional(),
-});
-
 export const describeTimerDue = (event: InboxEvent): Result<EventInput, EventDescribeError> => {
-  const parsed = timerDuePayload.safeParse(event.payload);
+  const parsed = timerDuePayloadSchema.safeParse(event.payload);
   if (!parsed.success) {
     return err({
       kind: 'invalidPayload',

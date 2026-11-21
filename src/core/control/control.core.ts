@@ -19,7 +19,13 @@ export const CONTROL_CONFIDENCE = 0.8;
 
 export const CONTROL_SOURCE = 'control';
 
-export type ControlClassification = Readonly<{ intent: ControlIntent; target: string | null; confidence: number }>;
+export const controlClassificationSchema = z.object({
+  intent: z.enum(CONTROL_INTENTS),
+  target: z.string().nullable(),
+  confidence: z.number().min(0).max(1),
+});
+
+export type ControlClassification = Readonly<z.infer<typeof controlClassificationSchema>>;
 
 export type AgentName = Readonly<{ slug: string; displayName: string }>;
 

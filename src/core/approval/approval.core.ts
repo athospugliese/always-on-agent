@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ReplyTarget } from '../inbox/inbox.types';
+import { replyTargetSchema } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
 
 export const APPROVAL_DECIDED = 'approval.decided';
@@ -17,13 +17,6 @@ export type ApprovalRecord = Readonly<{
   status: 'pending' | ApprovalVerdict | 'expired';
 }>;
 
-export type ApprovalDecidedPayload = Readonly<{
-  approvalId: string;
-  verdict: ApprovalVerdict;
-  decidedBy: string;
-  replyTo: ReplyTarget | null;
-}>;
-
 export type ResumePlan =
   | Readonly<{ kind: 'wait'; pending: number }>
   | Readonly<{ kind: 'resume'; verdicts: ReadonlyMap<string, ApprovalVerdict> }>;
@@ -32,8 +25,10 @@ const decidedSchema = z.object({
   approvalId: z.string().min(1),
   verdict: z.enum(['approved', 'rejected']),
   decidedBy: z.string().min(1),
-  replyTo: z.object({ channel: z.string(), address: z.string() }).nullable(),
+  replyTo: replyTargetSchema.nullable(),
 });
+
+export type ApprovalDecidedPayload = Readonly<z.infer<typeof decidedSchema>>;
 
 export const parseApprovalDecided = (payload: unknown): Result<ApprovalDecidedPayload, string> => {
   const parsed = decidedSchema.safeParse(payload);

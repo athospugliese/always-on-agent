@@ -1,4 +1,11 @@
-import { CURRENT_SCHEMA_VERSION, type EventScope, type NewEvent, type ReplyTarget } from '../inbox/inbox.types';
+import { z } from 'zod';
+import {
+  CURRENT_SCHEMA_VERSION,
+  replyTargetSchema,
+  type EventScope,
+  type NewEvent,
+  type ReplyTarget,
+} from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
 import { describeRecurrenceError, nextOccurrence, parseRecurrence, validateTimezone } from './recurrence.core';
 
@@ -40,14 +47,16 @@ export type RoutineFire = Readonly<{
   active: boolean;
 }>;
 
-export type TimerDuePayload = Readonly<{
-  timerId: string;
-  timerKind: TimerKind;
-  dueAt: string;
-  note: string;
-  replyTo: ReplyTarget | null;
-  routineId?: string;
-}>;
+export const timerDuePayloadSchema = z.object({
+  timerId: z.string(),
+  timerKind: z.enum(['followup', 'schedule']),
+  dueAt: z.string(),
+  note: z.string(),
+  replyTo: replyTargetSchema.nullable(),
+  routineId: z.string().optional(),
+});
+
+export type TimerDuePayload = Readonly<z.infer<typeof timerDuePayloadSchema>>;
 
 export type TimerError =
   | Readonly<{ kind: 'emptyNote' }>

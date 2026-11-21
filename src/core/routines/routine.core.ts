@@ -1,5 +1,6 @@
+import { z } from 'zod';
 import type { BudgetLimits } from '../guards/budget.core';
-import type { MemoryScope, MemoryScopeKind } from '../memory/memory.core';
+import { MEMORY_SCOPE_ORDER, type MemoryScope, type MemoryScopeKind } from '../memory/memory.core';
 import type { ReplyTarget } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
 
@@ -7,11 +8,19 @@ export type MemoryAccessLevel = 'none' | 'read_only' | 'read_write';
 
 export const MEMORY_ACCESS_LEVELS: ReadonlyArray<MemoryAccessLevel> = ['none', 'read_only', 'read_write'];
 
-export type MemoryAccess = Readonly<Record<MemoryScopeKind, MemoryAccessLevel>>;
+export const memoryAccessSchema = z.object({
+  org: z.enum(MEMORY_ACCESS_LEVELS),
+  agent: z.enum(MEMORY_ACCESS_LEVELS),
+  person: z.enum(MEMORY_ACCESS_LEVELS),
+});
+
+export type MemoryAccess = Readonly<z.infer<typeof memoryAccessSchema>>;
 
 export const FULL_MEMORY_ACCESS: MemoryAccess = { org: 'read_write', agent: 'read_write', person: 'read_write' };
 
-export type RequiredFile = Readonly<{ scope: MemoryScopeKind; path: string }>;
+export const requiredFileSchema = z.object({ scope: z.enum(MEMORY_SCOPE_ORDER), path: z.string() });
+
+export type RequiredFile = Readonly<z.infer<typeof requiredFileSchema>>;
 
 export type Routine = Readonly<{
   id: string;
