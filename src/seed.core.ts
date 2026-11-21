@@ -51,4 +51,4 @@ export const describeAgentSeed = ({ slug, outcome, version }: AgentImportResult)
 };
 
 export const describeAgentWithoutFile = (slug: string): string =>
-  `agent ${slug}: aviso: existe no banco e não tem arquivo em ${AGENTS_DIRECTORY}/. Nada foi arquivado.`;
+  `agent ${slug}: aviso: existe no banco e não tem arquivo em ${AGENTS_DIRECTORY}/. Nada foi arquivado. Para aposentar: npm run agent:status -- --agent=${slug} --status=archived`;

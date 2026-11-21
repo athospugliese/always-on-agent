@@ -4,7 +4,7 @@ import { AgentService, type RunOptions } from '../agent/agent.service';
 import { AgentRunContext } from '../agent/run-context';
 import { AgentDirectory } from '../agents/agent.directory';
 import { modelNameFor, scopeForAgent, type AgentIdentity, type ResolvedAgent } from '../agents/agents.core';
-import { agentBehind, describeAgentLookupError } from '../agents/agents.errors';
+import { agentBehind, describeAgentLookupError, isAgentInactive } from '../agents/agents.errors';
 import {
   APPROVAL_DECIDED,
   APPROVAL_TTL_MS,
@@ -142,6 +142,12 @@ export class RunService {
   async processInbox(key: InboxKey): Promise<void> {
     const lookup = await this.agents.resolve(key.agentId);
     const agent = agentBehind(lookup);
+    if (!lookup.ok && isAgentInactive(lookup.error)) {
+      this.logger.log(
+        `run held agent=${key.agentId} conversation=${key.conversationId}: ${describeAgentLookupError(lookup.error)}`,
+      );
+      return;
+    }
     if (!lookup.ok) {
       this.logger.error(
         `${agent === null ? 'run skipped' : 'run will fail'} agent=${key.agentId}: ${describeAgentLookupError(lookup.error)}`,

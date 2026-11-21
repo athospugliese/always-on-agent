@@ -17,7 +17,8 @@
     "db:migrate": "drizzle-kit migrate",
     "inject": "node --env-file-if-exists=.env dist/inject-event.js",
     "test:integration": "vitest run --config vitest.integration.config.mts",
-    "seed": "node --env-file-if-exists=.env dist/seed.js"
+    "seed": "node --env-file-if-exists=.env dist/seed.js",
+    "agent:status": "node --env-file-if-exists=.env dist/agent-status.js"
   },
   "dependencies": {
     "@nestjs/bullmq": "12.0.2",

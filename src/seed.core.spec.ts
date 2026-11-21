@@ -43,7 +43,7 @@ describe('describeAgentSeed', () => {
 
   it('warns about a catalog agent that lost its file without archiving it', () => {
     expect(describeAgentWithoutFile('velho')).toBe(
-      'agent velho: aviso: existe no banco e não tem arquivo em agents/. Nada foi arquivado.',
+      'agent velho: aviso: existe no banco e não tem arquivo em agents/. Nada foi arquivado. Para aposentar: npm run agent:status -- --agent=velho --status=archived',
     );
   });
 });

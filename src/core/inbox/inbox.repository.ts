@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
-import { events } from '../db/schema';
+import { agents, events } from '../db/schema';
 import { needsControlClassification } from '../control/control.core';
 import { MESSAGE_RECEIVED, type InboxEvent, type InboxKey, type NewEvent } from './inbox.types';
 import type { AgentId, ConversationId, EventId, RunId } from '../shared/ids';
@@ -28,6 +28,8 @@ const toInboxEvent = (row: EventRow): InboxEvent => ({
 
 const matchesKey = (key: InboxKey) =>
   and(eq(events.agentId, key.agentId), eq(events.conversationId, key.conversationId));
+
+const ownedByActiveAgent = sql`exists (select 1 from ${agents} where ${agents.id} = ${events.agentId} and ${agents.status} = 'active')`;
 
 @Injectable()
 export class InboxRepository {
@@ -107,7 +109,7 @@ export class InboxRepository {
     const rows = await this.db
       .select({ id: events.id })
       .from(events)
-      .where(and(eq(events.status, 'pending'), isNull(events.classifiedAt), lt(events.createdAt, cutoff)));
+      .where(and(eq(events.status, 'pending'), isNull(events.classifiedAt), lt(events.createdAt, cutoff), ownedByActiveAgent));
     return rows.map((row) => row.id);
   }
 
@@ -217,7 +219,7 @@ export class InboxRepository {
 
   async keysWithPendingOlderThan(cutoff: Date): Promise<ReadonlyArray<InboxKey>> {
     return this.distinctKeys(
-      and(eq(events.status, 'pending'), lt(events.createdAt, cutoff)) ?? eq(events.status, 'pending'),
+      and(eq(events.status, 'pending'), lt(events.createdAt, cutoff), ownedByActiveAgent) ?? eq(events.status, 'pending'),
     );
   }
 

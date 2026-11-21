@@ -1,4 +1,5 @@
 export { AgentImportService, type AgentImportOutcome, type AgentImportResult } from './agent-import.service';
+export { AgentLifecycleService, type AgentStatusChange } from './agent-lifecycle.service';
 export { AgentDirectory } from './agent.directory';
 export {
   scopeForAgent,

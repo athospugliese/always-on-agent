@@ -8,6 +8,7 @@ import {
   type AgentAppearance,
   type AgentCard,
   type AgentIdentity,
+  type AgentStatus,
   type AgentVersion,
   type ModelAlias,
   type NewAgent,
@@ -209,6 +210,10 @@ export class AgentRepository {
       .insert(agentActiveVersions)
       .values({ agentId, agentVersionId })
       .onConflictDoUpdate({ target: agentActiveVersions.agentId, set: { agentVersionId } });
+  }
+
+  async setStatus(agentId: AgentId, status: AgentStatus, now: Date): Promise<void> {
+    await this.db.update(agents).set({ status, updatedAt: now }).where(eq(agents.id, agentId));
   }
 
   async updateIdentity(

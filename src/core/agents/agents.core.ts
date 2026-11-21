@@ -17,6 +17,9 @@ export const AGENT_STATUSES: ReadonlyArray<AgentStatus> = ['active', 'disabled',
 
 export const isAgentStatus = (value: string): value is AgentStatus => AGENT_STATUSES.includes(value as AgentStatus);
 
+export const parseAgentStatus = (value: string): Result<AgentStatus, string> =>
+  isAgentStatus(value) ? ok(value) : err(`status inválido: ${value}. Use ${AGENT_STATUSES.join(', ')}.`);
+
 export type AgentIdentity = Readonly<{
   id: AgentId;
   orgId: OrgId;

@@ -12,6 +12,8 @@ import { AGENT_MODEL } from './core/agent/agent.service';
 import { AgentDirectory } from './core/agents/agent.directory';
 import { AgentImportService } from './core/agents/agent-import.service';
 import { serializeAgentDefinition } from './core/agents/agent-definition.core';
+import { AgentLifecycleService } from './core/agents/agent-lifecycle.service';
+import { routeToAgent } from './core/agents/agents.core';
 import { describeAgentImportError } from './core/agents/agents.errors';
 import { CoreModule } from './core/core.module';
 import { DB, type Database } from './core/db/db.module';
@@ -43,6 +45,8 @@ import { TimersModule } from './features/timers/timers.module';
 import { WebhooksModule } from './features/webhooks/webhooks.module';
 import { WebhookSender } from './features/webhooks/webhooks.sender';
 import { SchedulerService } from './core/scheduler/scheduler.service';
+import { TimerRepository } from './core/scheduler/timer.repository';
+import { InboxRepository } from './core/inbox/inbox.repository';
 import { HeartbeatService } from './core/routines/heartbeat.service';
 import { CONTROL_CLASSIFIER } from './core/control/control-classifier';
 import type { ControlClassification } from './core/control/control.core';
@@ -1337,6 +1341,58 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     });
     expect(await importer.withoutFile(orgId, [])).toContain(slug);
     expect(await importer.withoutFile(orgId, [slug])).not.toContain(slug);
+  });
+
+  it('keeps an archived agent out of routing, timers and runs until it is activated again', async () => {
+    const slug = `retired-${randomUUID().slice(0, 8)}`;
+    const agentId = await seedAgent(slug, 'Agente que vai ser arquivado.', ['send']);
+    const directory = app.get(AgentDirectory);
+    const lifecycle = app.get(AgentLifecycleService);
+    const conversationId = conversation();
+    const timerId = timerIdOf(randomUUID());
+    const dueNow = () => db.transaction((tx) => app.get(TimerRepository).lockDue(tx, new Date(), 1_000));
+
+    expect(await lifecycle.setStatus(orgId, slug, 'archived', new Date())).toEqual({
+      ok: true,
+      value: { slug, from: 'active', to: 'archived' },
+    });
+    expect(await lifecycle.setStatus(orgId, slug, 'archived', new Date())).toMatchObject({ value: { from: 'archived' } });
+
+    expect((await directory.listActive(orgId)).map((card) => card.slug)).not.toContain(slug);
+    expect(routeToAgent(`${slug}, oi`, await directory.listActive(orgId), 'no-default')).toEqual({
+      kind: 'ignore',
+      reason: 'noAgent',
+    });
+    expect(await directory.resolve(agentId)).toEqual({ ok: false, error: { kind: 'agentArchived', slug } });
+    expect(await directory.findBySlug(orgId, slug)).toMatchObject({ ok: true, value: { status: 'archived' } });
+    expect(await seedAgent(slug, 'Tentativa de reimportar.', ['send']).catch((error: unknown) => String(error))).toContain(
+      'está arquivado',
+    );
+
+    await db.insert(timers).values({
+      id: timerId,
+      orgId,
+      agentId,
+      conversationId,
+      kind: 'followup',
+      dueAt: new Date(Date.now() - 60_000),
+      payload: { note: 'não deve disparar', replyTo: { channel: 'discord', address: 'chan-test' } },
+    });
+    expect((await dueNow()).map((timer) => timer.id)).not.toContain(timerId);
+    await db.delete(timers).where(eq(timers.id, timerId));
+
+    await inbox.enqueue(message(conversationId, `retired-${conversationId}`, 'oi', agentId));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.classifiedAt !== null));
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect((await eventsOf(conversationId)).map((event) => event.status)).toEqual(['pending']);
+    const staleKeys = await app.get(InboxRepository).keysWithPendingOlderThan(new Date(Date.now() + 60_000));
+    expect(staleKeys.map((key) => key.agentId)).not.toContain(agentId);
+
+    model.enqueue(...replyTurn('voltei'));
+    expect(await lifecycle.setStatus(orgId, slug, 'active', new Date())).toMatchObject({ value: { from: 'archived', to: 'active' } });
+    await app.get(TriggerService).triggerRun({ agentId, conversationId });
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    expect(await outboxOf(conversationId)).toHaveLength(1);
   });
 
   it('fails the run once, without retry, when the agent version names a tool that does not exist', async () => {
