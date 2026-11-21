@@ -5,6 +5,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+### Added
+- Desenho do refactor de tools e tipos em `.claude/docs/tools.md`: factory `defineTool`, nova API do `ToolRegistry`, classes de tool, branded IDs e separação de contratos e erros por módulo.
+
 ## [0.9.0] - 2026-11-21
 
 ### Added

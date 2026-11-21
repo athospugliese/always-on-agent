@@ -1,0 +1,381 @@
+# Tools, registry e tipos de base
+
+Desenho do refactor `refactor/tools-and-types`. Fonte da verdade para a factory `defineTool`, o `ToolRegistry`, os branded IDs e a separação de contratos e erros.
+Os snippets servem só de referência de forma; o código real não tem comentários.
+
+Status: **aprovado em 2026-11-21**. As decisões tomadas estão na última seção.
+
+## Problemas que o desenho resolve
+
+| Hoje | Depois |
+|---|---|
+| Cada tool chama `tool()` do SDK, resolve o contexto com `runtimeOf` e repete `NO_CONTEXT` | A factory resolve o contexto uma vez; a tool recebe o contexto pronto |
+| Erro só conta para a trava de 8 seguidos se a tool lembrar de usar `toolFailure(...)` | O `execute` devolve `Result`; a factory converte `err` em `toolFailure` |
+| `readTools`, `replyTools` e `destinations` ficam na contribuição, longe da tool | Classe, aprovação, destino e descrição da aprovação ficam na definição da tool |
+| `describeApprovalRequest` tem `switch` por nome de tool de feature dentro do core | O core chama o `describeApproval` da definição; JSON é o fallback |
+| `select(names)` descarta calado um nome que não existe | `select` devolve `Result` com os nomes desconhecidos |
+| `ChannelRegistry.register` sobrescreve calado | Duplicata dá `throw` nos três registries |
+| `agent_versions.tool_config` é gravado e não lido | A factory entrega a cada tool o trecho dela, validado por schema |
+| `agentId`, `conversationId`, `runId` são todos `string` | Branded IDs: trocar um pelo outro não compila |
+| Features importam qualquer arquivo do core | Features importam só `src/core/<módulo>/index.ts` |
+
+## Tipos
+
+Arquivo: `src/core/tools/tool.types.ts`.
+
+```ts
+export type ToolClass = 'read' | 'stage' | 'external';
+
+export type ToolApproval<Input> = 'never' | 'always' | ((input: Input) => boolean);
+
+export type ToolSpec<Input, Config = undefined> = Readonly<{
+  name: string;
+  description: string;
+  instructions: string;
+  parameters: z.ZodType<Input>;
+  toolClass: ToolClass;
+  approval: ToolApproval<Input>;
+  describeApproval?: (input: Input) => string;
+  destinationOf?: (input: Input, context: ToolContext<Config>) => string | null;
+  keptInReadOnly?: boolean;
+  config?: z.ZodType<Config>;
+  execute: (input: Input, context: ToolContext<Config>) => Promise<Result<string, string>>;
+}>;
+
+export type ToolDefinition = Readonly<{
+  name: string;
+  description: string;
+  instructions: string;
+  toolClass: ToolClass;
+  keptInReadOnly: boolean;
+  tool: AgentTool;
+  needsApproval: (rawInput: unknown) => boolean;
+  describeApproval: (rawInput: unknown) => string | null;
+  destinationOf: (rawInput: unknown, run: ToolRunContext) => string | null;
+  checkConfig: (rawConfig: unknown) => Result<void, string>;
+  run: (rawInput: unknown, run: ToolRunContext) => Promise<string>;
+}>;
+```
+
+- `ToolSpec<Input, Config>` é o que a slice escreve: tipado pelo schema zod (`Input` sai de `parameters`, nunca de um tipo escrito à mão).
+- `ToolDefinition` é o que a factory devolve e o registry guarda: sem genéricos. Toda função dela aceita a entrada crua (`unknown`) e faz o parse com o schema da própria tool. É isso que deixa o registry guardar tools de entradas diferentes numa lista só, sem `as` e sem `any`.
+- `tool` é a tool do SDK pronta (`AgentTool = Tool<SerializableRunContext>`).
+- `run` é o mesmo caminho que o `execute` do SDK usa, sem o SDK: parse, execução, `Result` → texto, corte. É o que o helper de teste chama.
+
+### ToolClass
+
+| Classe | Significado | Tools atuais |
+|---|---|---|
+| `read` | Só lê; não deixa efeito | `memory_read`, `memory_list`, `timer_list` |
+| `stage` | Deixa efeito dentro do sistema (memória, timers), aplicado no commit da run | `memory_write`, `timer_followup`, `timer_schedule`, `timer_cancel` |
+| `external` | O efeito sai do sistema (mensagem num canal, webhook) | `send`, `webhook_post` |
+
+- Regra de hoje preservada: tudo que não é `read` é escrita. O modo só leitura tira as tools que não são `read`, salvo as marcadas com `keptInReadOnly` (hoje só `send`, para a run poder avisar). `keptInReadOnly` substitui o `replyTools`.
+- Nesta entrega a classe é **só metadado**, mais o filtro do modo só leitura. A aprovação continua vindo de `approval`, não da classe. A derivação "classe → aprovação" é da fatia 9a.
+
+### Aprovação
+
+- `approval` é `never`, `always` ou uma função **pura da entrada** (sem contexto, sem I/O). Ex.: `memory_write` usa `({ path }) => path === INSTRUCTIONS_PATH`.
+- A factory gera o `needsApproval` do SDK a partir dela.
+- A regra da rotina (tool de escrita fora de `allowed_tools` ou destino fora de `allowed_destinations` pede aprovação) continua em `withRoutineScope`, que agora lê `toolClass` e `destinationOf` da definição em vez dos mapas da contribuição.
+- `describeApproval(input)` devolve o texto do pedido. Sem ele, ou se a entrada não passar no schema, o core usa o JSON dos argumentos (fallback atual).
+
+### As 9 tools
+
+| Tool | Mora em | Classe | `approval` | `keptInReadOnly` | `destinationOf` | `describeApproval` |
+|---|---|---|---|---|---|---|
+| `send` | core (built-in) | `external` | `never` | sim | `<channel>:<address>` do `replyTo` | não |
+| `memory_read` | core (built-in) | `read` | `never` | | | não |
+| `memory_list` | core (built-in) | `read` | `never` | | | não |
+| `memory_write` | core (built-in) | `stage` | `path === instructions.md` | | | sim |
+| `timer_followup` | `features/timers` | `stage` | `never` | | | não |
+| `timer_schedule` | `features/timers` | `stage` | `always` | | | sim |
+| `timer_list` | `features/timers` | `read` | `never` | | | não |
+| `timer_cancel` | `features/timers` | `stage` | `never` | | | não |
+| `webhook_post` | `features/webhooks` | `external` | `always` | | `webhook:<nome>` | sim |
+
+## Contexto da tool
+
+Arquivo: `src/core/tools/tool-context.types.ts`. O `tool.registry.ts` e a factory importam só este contrato; a classe `AgentRunContext` (`src/core/agent/run-context.ts`) passa a implementá-lo.
+
+```ts
+export interface ToolRunContext {
+  readonly scope: RunScope;
+  newId(): string;
+  queue(draft: OutboxDraft): void;
+  readMemory(path: string): Promise<string | null>;
+  listMemory(): Promise<ReadonlyArray<string>>;
+  checkWrite(): Result<MemoryScope, MemoryAccessError>;
+  stageMemory(write: MemoryWrite): void;
+  stageMemoryAfterDelivery(write: MemoryWrite): void;
+  stageTimer(op: TimerOp): void;
+  activeTimers(): Promise<ReadonlyArray<Timer>>;
+  toolConfigOf(toolName: string): unknown;
+  noteOutputCut(callId: string): void;
+}
+
+export type ToolContext<Config = undefined> = Readonly<{ run: ToolRunContext; config: Config }>;
+```
+
+- `RunScope` (evento, `runId`, `now`, fuso, `replyTo`, acesso à memória) muda de `run-context.ts` para este arquivo, já com os branded IDs.
+- `config` é o trecho de `agent_versions.tool_config[<nome da tool>]`, já validado pelo schema `config` da spec. Tool sem schema de config recebe `undefined`.
+- `runtimeOf` passa a aceitar uma forma só: `{ context: { runtime } }` (o `SerializableRunContext`). A forma "o próprio `AgentRunContext` como contexto" some.
+
+## `defineTool`
+
+Arquivo: `src/core/tools/define-tool.ts` (importa o SDK, por isso não é `.core.ts`).
+
+```ts
+export const defineTool = <Input, Config = undefined>(spec: ToolSpec<Input, Config>): ToolDefinition
+```
+
+O `execute` gerado, na ordem:
+
+1. Resolve o contexto com `runtimeOf`. Sem contexto, devolve `toolFailure('Contexto da run indisponível.')` num lugar só; as tools perdem o `NO_CONTEXT`.
+2. Lê `run.toolConfigOf(name)` e valida com `spec.config`. Config inválida vira `toolFailure` (não deveria acontecer: a config já foi validada no load).
+3. Chama `spec.execute(input, { run, config })`.
+4. Converte `err(mensagem)` em `toolFailure(mensagem)`. Isso fecha o risco "erros de tool só contam quando a tool usa o helper".
+5. Aplica o corte da 6c (`truncateText`, 40 KB) na saída e avisa o contexto (`noteOutputCut(callId)`), para o recibo continuar com o corte `toolOutput`.
+
+Exemplo de uso numa slice:
+
+```ts
+export const timerCancelTool = defineTool({
+  name: 'timer_cancel',
+  description: 'Cancela um timer ativo pelo id.',
+  instructions: 'Use timer_list antes de cancelar.',
+  parameters: z.object({ timer_id: z.string() }),
+  toolClass: 'stage',
+  approval: 'never',
+  execute: async ({ timer_id }, { run }) => {
+    const planned = planCancel(timer_id, await run.activeTimers());
+    if (!planned.ok) {
+      return err(describeTimerError(planned.error));
+    }
+    run.stageTimer(planned.value);
+    return ok(`Timer ${timer_id} cancelado (vale ao fim da run).`);
+  },
+});
+```
+
+### Corte de saída
+
+- Hoje o corte acontece no `MeteredModel`, a cada chamada ao modelo: a sessão guarda a saída inteira e o corte é refeito a cada turno.
+- Depois: a factory corta na saída da tool, então a sessão já guarda o texto cortado. O `MeteredModel` continua cortando como rede (sessões antigas e saídas que não vêm da factory).
+- `truncateText` passa a reservar o espaço do aviso dentro do limite, para o segundo corte não repetir o aviso.
+- O recibo (`run_usage.cuts`) continua com `toolOutput` e a mesma contagem.
+
+### Helper de teste
+
+Arquivo: `src/testing/run-tool.ts`.
+
+```ts
+export const runTool = (definition: ToolDefinition, input: unknown, context: ToolRunContext): Promise<string>
+export const fakeToolRunContext = (overrides?: Partial<FakeRunState>): FakeToolRunContext
+```
+
+`runTool` chama `definition.run`, sem passar pelo SDK. `fakeToolRunContext` é um contexto em memória que expõe o que foi enfileirado e encenado.
+
+## `ToolRegistry`
+
+Arquivo: `src/core/tools/tool.registry.ts` (sai de `src/core/registry/`).
+
+```ts
+@Injectable()
+export class ToolRegistry {
+  register(...definitions: ReadonlyArray<ToolDefinition>): void
+  select(names: ReadonlyArray<string>): Result<ReadonlyArray<ToolDefinition>, ToolSelectionError>
+  find(name: string): ToolDefinition | undefined
+  all(): ReadonlyArray<ToolDefinition>
+}
+```
+
+- `register` dá `throw` em nome repetido (é bug de montagem, não erro esperado).
+- `select` devolve `err({ kind: 'unknownTools', toolNames })` quando algum nome não existe. A ordem de saída é por nome, estável (prompt caching).
+- A parte pura fica em `src/core/tools/tools.core.ts`:
+
+```ts
+export const selectTools = (all, names): Result<ReadonlyArray<ToolDefinition>, ToolSelectionError>
+export const withoutWrites = (definitions): ReadonlyArray<ToolDefinition>
+export const toolInstructionSections = (definitions): ReadonlyArray<InstructionSection>
+export const checkAgentTools = (toolNames, toolConfig, all): Result<AgentToolsCheck, AgentToolsError>
+export const describeApprovalWith = (definition: ToolDefinition | undefined, request: ApprovalRequest): string
+```
+
+- Erros em `src/core/tools/tools.errors.ts`: `ToolSelectionError`, `AgentToolsError` (`unknownTools`, `invalidToolConfig`) e as funções `describe…Error`.
+
+### Validação da definição de agente
+
+`checkAgentTools` é uma função pura, usada em três pontos:
+
+| Ponto | Nome desconhecido ou config inválida | Agente sem `send` |
+|---|---|---|
+| `npm run seed` (import de `agents/*.md`) | o seed falha com `<arquivo>: Tools que não existem no registry: x, y` | aviso no stdout |
+| Subida da app (`onApplicationBootstrap`, versões ativas) | `logger.error` por agente; a app sobe e os outros agentes seguem | `logger.warn` |
+| Montagem do agente na run (`AgentService.buildAgent`) | a run falha como `configuration` (sem retry) com a mesma mensagem | nada |
+
+- O seed deixa de importar as tools das features uma a uma: monta o catálogo com `BUILTIN_TOOLS` do core mais as listas exportadas pelas slices.
+- Hoje um nome desconhecido já gravado no banco é ignorado em silêncio na run. Passa a falhar a run. É a mudança pedida ("nome errado falha no load").
+
+### Prompt
+
+- `buildInstructions(base, sections)` continua igual. As seções passam a vir de `toolInstructionSections(selecionadas)`: uma seção `## <nome da tool>` por tool selecionada, em ordem de nome.
+- Consequência: o texto das instruções é reagrupado por tool (hoje é por slice: `## chat`, `## memory`, `## timers`, `## webhooks`). O conteúdo das frases é mantido; muda a divisão. No modo só leitura, o prompt para de citar as tools removidas.
+- As frases que falam de evento e não de tool (ex.: "Eventos message.received são mensagens do usuário") vão para a tool que responde a ele (`send`, `timer_followup`).
+
+### Descrição da aprovação
+
+`describeApprovalRequest` em `approval.core.ts` perde o `switch` por nome. O `RunService` passa para o `planDeferral` uma função que busca a definição no registry:
+
+```ts
+(request) => approvalMessage(describeApprovalWith(this.tools.find(request.toolName), request))
+```
+
+Os textos de `webhook_post`, `memory_write` e `timer_schedule` ficam iguais aos de hoje, cada um no `describeApproval` da própria tool.
+
+## Config por agente (`tool_config`)
+
+- Forma no frontmatter: um objeto por nome de tool. O formato de cada trecho é o schema `config` da tool.
+- `webhook_post` passa a aceitar só os webhooks listados no trecho dele. **Muda comportamento.** Formato na decisão 8.
+- As URLs continuam só no ambiente (`DISCORD_WEBHOOKS`); a config do agente lista nomes, nunca segredos.
+
+## Branded IDs
+
+Arquivo: `src/core/shared/ids.ts`.
+
+```ts
+declare const idBrand: unique symbol;
+type Id<Name extends string> = string & { readonly [idBrand]: Name };
+
+export type AgentId = Id<'AgentId'>;
+export const agentIdOf = (value: string): AgentId => value as AgentId;
+export const agentIdSchema = z.string().min(1).transform(agentIdOf);
+```
+
+| Tipo | Construtor | Entidade |
+|---|---|---|
+| `OrgId` | `orgIdOf` | `orgs.id` |
+| `PersonId` | `personIdOf` | `people.id` |
+| `AgentId` | `agentIdOf` | `agents.id` |
+| `AgentVersionId` | `agentVersionIdOf` | `agent_versions.id` |
+| `ConversationId` | `conversationIdOf` | `conversation_id` |
+| `EventId` | `eventIdOf` | `events.id` |
+| `RunId` | `runIdOf` | `run_id` |
+| `SessionId` | `sessionIdOf` | `sessions.id` |
+| `ApprovalId` | `approvalIdOf` | `approvals.id` |
+| `TimerId` | `timerIdOf` | `timers.id` |
+| `RoutineId` | `routineIdOf` | `routines.id` |
+| `OutboxId` | `outboxIdOf` | `outbox.id` |
+
+- O `as` para o brand só existe em `ids.ts`. Uma regra `no-restricted-syntax` barra `as <X>Id` em qualquer outro arquivo.
+- Geração: `newAgentId(randomUUID())` não existe; o shell chama `agentIdOf(randomUUID())`. O core puro continua recebendo o ID pronto por parâmetro.
+- IDs de linha que nenhum outro módulo referencia ficam `string`: `memory.id`, `run_usage.id`, `stop_requests.id`, `pending_memory_writes.id`.
+- `callId` (ID da chamada de tool, vem do SDK) fica `string`.
+
+### Onde a marca é aplicada
+
+| Fronteira | Como |
+|---|---|
+| Banco (Drizzle) | `uuid('agent_id').$type<AgentId>()` em `schema.ts`: a linha lida já sai com a marca e o insert exige o ID certo em cada coluna |
+| Banco (SQL cru: claim, lock, sweep) | construtor no mapeamento da linha |
+| Gateway do Discord e `uuidv5` | `personIdOf(v5(...))`, `conversationIdOf(v5(...))` em `discord.core.ts` |
+| `randomUUID` | construtor no ponto de geração (`eventIdOf(randomUUID())`) |
+| Payload validado por zod | o schema do ID (`approvalIdSchema`), então o tipo inferido já carrega a marca |
+| Job do BullMQ | o processor aplica os construtores ao ler `job.data` |
+
+- `$type<>()` é só tipo: não gera migration.
+- Repositórios continuam mapeando `$inferSelect` para o tipo de domínio. O core puro nunca importa tipo de tabela.
+- `InboxKey`, `EventScope`, `RunScope`, `inboxKeyText` (lock) e `RunJobData` / `ControlJobData` (fila) passam a usar os brands.
+
+## Schema como fonte do tipo
+
+Onde um `z.object` tem um tipo escrito à mão ao lado, o tipo passa a ser `Readonly<z.infer<typeof schema>>` e o manual é apagado. Schema e tipo no mesmo arquivo.
+
+Casos já mapeados: `pendingStateSchema` / `PendingState` (`worker.core.ts`), `decidedSchema` / `ApprovalDecidedPayload` (`approval.core.ts`), `timerDuePayload` / `TimerDuePayload` (`timers.core.ts` e `scheduler.core.ts`), `messagePayload` / `MessageReceivedPayload` (`chat.core.ts` e `discord.core.ts`), `frontmatterSchema` dos agentes e das rotinas, `failurePayload` (`delivery-failure.core.ts`). A lista final sai da varredura da etapa 4.
+
+## Contratos, erros e API pública
+
+### Arquivos
+
+```
+src/core/shared/
+  ids.ts                      branded IDs, construtores e schemas
+  index.ts                    Result, assertNever, ids
+src/core/tools/
+  tool.types.ts               ToolSpec, ToolDefinition, ToolClass, ToolApproval, AgentTool
+  tool-context.types.ts       ToolRunContext, ToolContext, RunScope
+  tools.core.ts               selectTools, withoutWrites, toolInstructionSections, checkAgentTools, describeApprovalWith
+  tools.errors.ts             ToolSelectionError, AgentToolsError, describe…Error
+  define-tool.ts              factory
+  tool.registry.ts            ToolRegistry
+  builtin/
+    send.tool.ts
+    memory.tools.ts
+    index.ts                  BUILTIN_TOOLS
+  index.ts                    API pública
+src/core/inbox/
+  inbox.types.ts              + EventHandler, EventInput (já está), EnqueueOutcome
+  inbox.errors.ts             BuildRunInputError, EventDescribeError, describeInputError
+  event.router.ts             EventRouter (sai de registry/)
+  index.ts
+src/core/outbox/
+  outbox.types.ts             ChannelSender, Delivery, DeliveryError, DeliveryIdentity, OutboxDraft
+  outbox.errors.ts            SendError, describeSendError
+  channel.registry.ts         ChannelRegistry (sai de registry/)
+  index.ts
+src/core/memory/memory.errors.ts        MemoryError, describeMemoryError
+src/core/scheduler/scheduler.errors.ts  TimerError, describeTimerError
+src/core/agents/agents.errors.ts        AgentLookupError, DefinitionError e os describe
+src/core/agents/index.ts, approval/index.ts, scheduler/index.ts
+src/testing/run-tool.ts
+```
+
+- `src/core/registry/` deixa de existir: cada registry vai para o módulo do primitivo que ele serve.
+- `src/features/memory/` é removida (fica vazia depois dos built-ins). `src/features/chat/` fica com o `describeMessage` e o registro do handler de `message.received`.
+- `MAX_MESSAGE_LENGTH` vai de `chat.core.ts` para o core da outbox, porque o `send` passa a morar no core.
+
+### Regras
+
+- Tipo que atravessa a fronteira core → feature fica em `<módulo>.types.ts`. Tipo usado só dentro do módulo fica junto do código.
+- Erro discriminado e a função `describe…Error` dele ficam em `<módulo>.errors.ts`.
+- Cada módulo do core usado por feature tem um `index.ts` que reexporta só o contrato: tipos, constantes, funções puras de uso da slice, e os serviços injetáveis que a slice pode pedir (`InboxService`, `ToolRegistry`, `EventRouter`, `ChannelRegistry`). Repositórios não são exportados.
+- ESLint (`eslint-plugin-boundaries` 7.4): `src/features/**` só importa `src/core/*/index.ts`. A forma exata (`fileInternalPath` no seletor do elemento ou categoria de arquivo em `boundaries/files`) é conferida na doc do plugin na etapa 7.
+
+### Fachadas para o gateway do Discord
+
+Hoje o gateway injeta `AgentRepository`, `OrgRepository` e `ApprovalRepository`. Passa a injetar só o `InboxService`:
+
+```ts
+ingestMessage(message: IncomingMessage): Promise<IngestOutcome>
+recordApprovalDecision(decision: IncomingDecision): Promise<DecisionOutcome>
+```
+
+- `IncomingMessage`: provedor, ID externo do autor, `PersonId` de fallback, texto, slug do agente padrão e uma função pura `toEvent(agent, personId) => NewEvent` (a slice continua dona do formato do payload).
+- `IngestOutcome`: `enqueued` (com o agente e o motivo do roteamento) | `duplicate` | `noOrg` | `noAgent`.
+- `IncomingDecision`: `ApprovalId` e `toEvent(scope) => NewEvent`. `DecisionOutcome`: `recorded` | `duplicate` | `unknownApproval`.
+- O roteamento (`routeToAgent`) continua função pura, chamada dentro da fachada.
+
+## Imports só de tipo (etapa 3)
+
+Sondagem feita antes do desenho, sem alterar arquivo:
+
+- `verbatimModuleSyntax` com o `module: commonjs` atual dá 1478 erros (`TS1287` e `TS1295`): o TypeScript não aceita sintaxe ESM em arquivo CommonJS com essa opção ligada.
+- Com `module: preserve` e `moduleResolution: bundler` o `tsc --noEmit` passa com zero erros. O `tsc` só faz typecheck aqui; quem emite CommonJS é o SWC (`.swcrc`).
+- A regra `consistent-type-imports` do typescript-eslint instalado pula os arquivos com decorators quando `experimentalDecorators` e `emitDecoratorMetadata` estão ligados, então ela não transforma em `import type` uma classe injetada pelo Nest.
+
+A etapa 3 depende, portanto, de trocar `module` no `tsconfig.json` (decisão 6).
+
+## Fora do escopo
+
+Quebrar o `RunService`, mover `planFollowup` e afins para a slice `timers`, tirar o comando `continue` do core e a decisão de aprovação da fatia 9a (aqui só entram os metadados que ela vai usar).
+
+## Decisões (aprovadas em 2026-11-21)
+
+1. **`ToolClass`:** `read` | `stage` | `external`. A fatia 9a mapeia os nomes dela para estes ao derivar a aprovação da classe.
+2. **Branded IDs:** os 11 pedidos mais `OutboxId`. `callId` fica `string`.
+3. **Agente sem `send`:** aviso (seed e subida da app), não erro. Um agente pode ser silencioso de propósito.
+4. **Prompt:** uma seção `## <nome da tool>` por tool selecionada.
+5. **Nome de tool desconhecido na subida da app:** `logger.error` e a app sobe; só a run daquele agente falha.
+6. **Etapa 3:** `module: preserve` e `moduleResolution: bundler` no `tsconfig.json`, para ligar o `verbatimModuleSyntax`. O SWC continua emitindo CommonJS.
+7. **Caminhos:** a árvore da seção "Arquivos", incluindo o fim de `src/core/registry/` e de `src/features/memory/`.
+8. **`tool_config` do `webhook_post`:** `tool_config: { webhook_post: { webhooks: [nome1, nome2] } }`; sem o trecho, nenhum webhook é permitido.

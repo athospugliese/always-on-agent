@@ -12,11 +12,13 @@ Referências e skills do projeto:
 - Skill `git-workflow`: commit, PR, review e merge.
 - `.claude/docs/data-model.md`: schema (fonte da verdade). Ler antes de mexer em tabelas.
 - `.claude/docs/glossary.md`: nomes oficiais dos conceitos.
+- `.claude/docs/tools.md`: `defineTool`, `ToolRegistry`, classes de tool, branded IDs e separação de contratos e erros. Ler antes de criar ou alterar uma tool.
 - `.claude/docs/coworkers-plan.md`: plano de longo prazo (multiagente, multiusuário, ambiente, fases 6 a 18).
 - `.claude/prompts/fase-6.md`: prompt de implementação da fase 6 (6a, 6b e 6c).
 - `.claude/prompts/fatia-7.md`: prompt de implementação da fatia 7 (automações confiáveis).
 - `.claude/prompts/fatia-8.md`: prompt de implementação da fatia 8 (sessão e memória em camadas).
 - `.claude/prompts/fatia-9a.md` e `.claude/prompts/fatia-9b.md`: prompts de implementação da fatia 9 (9a: observabilidade e segurança; 9b: evals).
+- `.claude/prompts/refactor-tools-types.md`: prompt do refactor de base (registry, `defineTool`, built-ins, types, schemas, branded IDs e skill vertical-slice).
 - `.claude/docs/references-review.md`: revisão de projetos de referência (Tucano, OpenBot e outros) e o que não adotar.
 - Subagent `architecture-reviewer`: revisão do diff contra a arquitetura. Rodar antes de abrir PR.
 
