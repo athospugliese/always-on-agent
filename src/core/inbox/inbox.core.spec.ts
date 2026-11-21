@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../shared/result';
-import { buildRunInput, type DescribeEvent } from './inbox.core';
+import { buildRunInput, RUN_PRIORITY, runPriorityOf, type DescribeEvent } from './inbox.core';
 import type { InboxEvent } from './inbox.types';
 
 const event = (id: string, at: string, payload: unknown, kind = 'message.received'): InboxEvent => ({
@@ -57,5 +57,20 @@ describe('buildRunInput', () => {
   it('returns the first describe error', () => {
     const result = buildRunInput([event('x', '2026-11-15T10:00:00Z', {}, 'mystery')], describeText, 'UTC');
     expect(result).toEqual(err({ kind: 'unknownEventKind', eventId: 'x', eventKind: 'mystery' }));
+  });
+});
+
+describe('runPriorityOf', () => {
+  const scope = { orgId: 'o', agentId: 'a', conversationId: 'c', personId: null };
+
+  it('puts events from a person and approval decisions ahead of routines', () => {
+    expect(runPriorityOf({ kind: 'message.received', scope: { ...scope, personId: 'p' } })).toBe(RUN_PRIORITY.person);
+    expect(runPriorityOf({ kind: 'approval.decided', scope })).toBe(RUN_PRIORITY.person);
+    expect(runPriorityOf({ kind: 'timer.due', scope })).toBe(RUN_PRIORITY.routine);
+  });
+
+  it('ranks recovery between people and routines, with lower numbers first in BullMQ', () => {
+    expect(RUN_PRIORITY.person).toBeLessThan(RUN_PRIORITY.recovery);
+    expect(RUN_PRIORITY.recovery).toBeLessThan(RUN_PRIORITY.routine);
   });
 });

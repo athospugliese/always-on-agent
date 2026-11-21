@@ -1,7 +1,9 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { ConsoleLogger, type INestApplicationContext } from '@nestjs/common';
+import { getQueueToken } from '@nestjs/bullmq';
 import { Test } from '@nestjs/testing';
+import type { Queue } from 'bullmq';
 import { Usage, type AgentOutputItem } from '@openai/agents';
 import { assistantMessage, functionCall, modelError, ScriptedModel } from '@openai/agents/testing';
 import { eq, inArray } from 'drizzle-orm';
@@ -25,7 +27,9 @@ import {
   sessions,
   timers,
 } from './core/db/schema';
+import { RUN_PRIORITY, runJobId } from './core/inbox/inbox.core';
 import { InboxService } from './core/inbox/inbox.service';
+import { RUNS_QUEUE, TriggerService } from './core/trigger/trigger.service';
 import { OrgRepository } from './core/org/org.repository';
 import { ChatModule } from './features/chat/chat.module';
 import { MemoryModule } from './features/memory/memory.module';
@@ -568,6 +572,19 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     } finally {
       await db.delete(memory).where(eq(memory.id, noteId));
     }
+  });
+
+  it('raises a queued routine run to person priority when a person writes', async () => {
+    const conversationId = conversation();
+    const key = { agentId: mainAgentId, conversationId };
+    const runs = app.get<Queue>(getQueueToken(RUNS_QUEUE));
+    await app.get(TriggerService).triggerRun(key, RUN_PRIORITY.routine);
+    expect((await runs.getJob(runJobId(key)))?.priority).toBe(RUN_PRIORITY.routine);
+
+    model.enqueue(...replyTurn('pessoa na frente'));
+    await inbox.enqueue(message(conversationId, `prio-${conversationId}`, 'oi'));
+    expect((await runs.getJob(runJobId(key)))?.priority).toBe(RUN_PRIORITY.person);
+    await waitFor(async () => (await outboxOf(conversationId)).length === 1);
   });
 
   it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {

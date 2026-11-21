@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DB, type Database } from '../db/db.module';
-import { inboxKeyOf } from '../inbox/inbox.core';
+import { inboxKeyOf, RUN_PRIORITY } from '../inbox/inbox.core';
 import { InboxRepository } from '../inbox/inbox.repository';
 import { TriggerService } from '../trigger/trigger.service';
 import { planTimerFire, type Timer } from './scheduler.core';
@@ -44,7 +44,7 @@ export class SchedulerService {
         }),
     );
     for (const key of keys.values()) {
-      await this.trigger.triggerRun(key);
+      await this.trigger.triggerRun(key, RUN_PRIORITY.routine);
     }
     for (const item of fired) {
       if (item.nextDueAt !== null) {

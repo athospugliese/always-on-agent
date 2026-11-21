@@ -1,5 +1,14 @@
+import { APPROVAL_DECIDED } from '../approval/approval.core';
 import { collectResults, err, ok, type Result } from '../shared/result';
-import { SUPPORTED_SCHEMA_VERSIONS, type EventInput, type EventScope, type InboxEvent, type InboxKey, type ReplyTarget } from './inbox.types';
+import {
+  SUPPORTED_SCHEMA_VERSIONS,
+  type EventInput,
+  type EventScope,
+  type InboxEvent,
+  type InboxKey,
+  type NewEvent,
+  type ReplyTarget,
+} from './inbox.types';
 
 export const inboxKeyOf = (scope: EventScope): InboxKey => ({
   agentId: scope.agentId,
@@ -9,6 +18,13 @@ export const inboxKeyOf = (scope: EventScope): InboxKey => ({
 export const inboxKeyText = (key: InboxKey): string => `${key.agentId}:${key.conversationId}`;
 
 export const runJobId = (key: InboxKey): string => `run-${key.agentId}-${key.conversationId}`;
+
+export const RUN_PRIORITY = { person: 1, recovery: 5, routine: 10 } as const;
+
+export type RunPriority = (typeof RUN_PRIORITY)[keyof typeof RUN_PRIORITY];
+
+export const runPriorityOf = (event: Pick<NewEvent, 'kind' | 'scope'>): RunPriority =>
+  event.kind === APPROVAL_DECIDED || event.scope.personId !== null ? RUN_PRIORITY.person : RUN_PRIORITY.routine;
 
 export const sameInboxKey = (left: InboxKey, right: InboxKey): boolean =>
   left.agentId === right.agentId && left.conversationId === right.conversationId;
