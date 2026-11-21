@@ -11,14 +11,7 @@ import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { err, ok, type Result } from '../shared/result';
 import { ToolRegistry } from '../tools/tool.registry';
-import {
-  checkAgentTools,
-  describeApprovalWith,
-  REPLY_TOOL_NAME,
-  toolInstructionSections,
-  withConfigDescriptions,
-  withoutWrites,
-} from '../tools/tools.core';
+import { describeApprovalWith } from '../tools/tools.core';
 import { describeAgentToolsError } from '../tools/tools.errors';
 import type { RoutineScope } from '../routines/routine.core';
 import { withRoutineScope } from './routine-scope';
@@ -26,7 +19,7 @@ import type { PostgresSession } from '../session/postgres-session';
 import type { RunGuard } from '../guards/run-guard';
 import type { RunMeter } from '../usage/run-meter';
 import type { RunOutcome } from '../worker/worker.core';
-import { buildInstructions } from './agent.core';
+import { buildAgentSpec } from './agent-spec.core';
 import { classifyRunError, errorReason } from './agent-errors';
 import { MeteredModel } from './metered-model';
 import { abortReasonOf } from './run-abort';
@@ -148,23 +141,25 @@ export class AgentService {
     resolved: ResolvedAgent,
     options: RunOptions,
   ): Promise<Result<Agent<SerializableRunContext>, string>> {
-    const { version } = resolved;
-    const checked = checkAgentTools(version.toolNames, version.toolConfig, this.tools.all(), REPLY_TOOL_NAME);
-    if (!checked.ok) {
-      return err(describeAgentToolsError(checked.error));
+    const built = buildAgentSpec(resolved, this.tools.all(), {
+      modelNames: this.config,
+      readOnly: options.readOnly,
+      routineScope: options.routineScope,
+    });
+    if (!built.ok) {
+      return err(describeAgentToolsError(built.error));
     }
-    const described = withConfigDescriptions(checked.value.tools, version.toolConfig);
-    const available = options.readOnly ? withoutWrites(described) : described;
-    const model = await this.resolveModel(version.model);
+    const spec = built.value;
+    const model = await this.resolveModel(spec.model.alias);
     return ok(
       new Agent<SerializableRunContext>({
-        name: resolved.identity.slug,
-        instructions: buildInstructions(version.instructions, toolInstructionSections(available)),
+        name: spec.name,
+        instructions: spec.instructions,
         model: new MeteredModel(model, options.meter, options.guard),
         tools:
-          options.routineScope === null
-            ? available.map((definition) => definition.tool)
-            : [...withRoutineScope(available, options.routineScope)],
+          spec.routineScope === null
+            ? spec.tools.map((definition) => definition.tool)
+            : [...withRoutineScope(spec.tools, spec.routineScope)],
       }),
     );
   }
