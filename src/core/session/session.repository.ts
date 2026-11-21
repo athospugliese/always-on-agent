@@ -4,7 +4,8 @@ import type { AgentInputItem } from '@openai/agents';
 import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { sessionItems, sessions } from '../db/schema';
-import type { PauseReason } from '../guards/budget.core';
+import { parsePauseReason, type PauseReason } from '../guards/budget.core';
+import type { SessionState } from '../worker/worker.core';
 import type { EventScope, InboxKey } from '../inbox/inbox.types';
 
 @Injectable()
@@ -38,23 +39,29 @@ export class SessionRepository {
 
   async openStateFor(
     scope: EventScope,
-  ): Promise<Readonly<{ id: string; pendingState: string | null; paused: boolean }>> {
+  ): Promise<Readonly<{ id: string; pendingState: string | null; pauseReason: PauseReason | null }>> {
     const id = await this.openFor(scope);
     const [row] = await this.db
-      .select({ status: sessions.status, pendingState: sessions.pendingState })
+      .select({ status: sessions.status, pendingState: sessions.pendingState, pauseReason: sessions.pauseReason })
       .from(sessions)
       .where(eq(sessions.id, id));
     return {
       id,
       pendingState: row?.status === 'awaiting_approval' ? (row.pendingState ?? null) : null,
-      paused: row?.status === 'paused',
+      pauseReason: row?.status === 'paused' ? parsePauseReason(row.pauseReason) : null,
     };
   }
 
-  async setPause(executor: Executor, sessionId: string, reason: PauseReason | null): Promise<void> {
+  async setState(executor: Executor, sessionId: string, state: SessionState): Promise<void> {
     await executor
       .update(sessions)
-      .set({ status: reason === null ? 'active' : 'paused', pauseReason: reason, updatedAt: sql`now()` })
+      .set({
+        status: state.status,
+        pendingState: state.pendingState,
+        pauseReason: state.pauseReason,
+        pendingVersion: sql`${sessions.pendingVersion} + 1`,
+        updatedAt: sql`now()`,
+      })
       .where(eq(sessions.id, sessionId));
   }
 

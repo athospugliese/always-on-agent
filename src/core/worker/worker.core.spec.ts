@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePendingState, maxAttemptsOf, planAbort, planDeferral, planRunOutcome } from './worker.core';
+import { decodePendingState, maxAttemptsOf, planAbort, planDeferral, planRunOutcome, planSessionState } from './worker.core';
 
 const draft = { channel: 'discord', kind: 'message' as const, body: { address: 'c', text: 'oi' } };
 
@@ -100,5 +100,35 @@ describe('planAbort', () => {
   it('retries a crashed run until the attempt budget is spent', () => {
     expect(planAbort(1, 3)).toEqual({ kind: 'retry' });
     expect(planAbort(3, 3)).toEqual({ kind: 'fail' });
+  });
+});
+
+describe('planSessionState', () => {
+  const run = { deferredState: null, pause: null, resuming: false, clearsPause: false };
+
+  it('leaves a plain run alone', () => {
+    expect(planSessionState(run)).toBeNull();
+  });
+
+  it('waits for approval when the run deferred, even if it was resuming or releasing a pause', () => {
+    expect(planSessionState({ ...run, deferredState: 'state', resuming: true, clearsPause: true })).toEqual({
+      status: 'awaiting_approval',
+      pendingState: 'state',
+      pauseReason: null,
+    });
+  });
+
+  it('pauses a resumed run that hit the budget, without leaving the pending state behind', () => {
+    expect(planSessionState({ ...run, pause: 'monthly', resuming: true })).toEqual({
+      status: 'paused',
+      pendingState: null,
+      pauseReason: 'monthly',
+    });
+  });
+
+  it('reactivates the session after a resume or a released pause', () => {
+    const active = { status: 'active', pendingState: null, pauseReason: null };
+    expect(planSessionState({ ...run, resuming: true })).toEqual(active);
+    expect(planSessionState({ ...run, clearsPause: true })).toEqual(active);
   });
 });

@@ -27,7 +27,7 @@ const describeText: DescribeEvent = (inboxEvent) => {
 
 describe('buildRunInput', () => {
   it('rejects an empty batch', () => {
-    expect(buildRunInput([], describeText, 'UTC')).toEqual(err({ kind: 'emptyBatch' }));
+    expect(buildRunInput([], describeText, 'UTC', new Date('2026-11-15T10:00:00Z'))).toEqual(err({ kind: 'emptyBatch' }));
   });
 
   it('merges a batch in chronological order and keeps the latest reply target', () => {
@@ -39,6 +39,7 @@ describe('buildRunInput', () => {
       ],
       describeText,
       'America/Sao_Paulo',
+      new Date('2026-11-15T10:05:00Z'),
     );
     expect(result).toEqual(
       ok({
@@ -47,6 +48,7 @@ describe('buildRunInput', () => {
           '[2026-11-15T10:00:01.000Z · 15/11/2026, 07:00:01 America/Sao_Paulo] message.received: primeira',
           '[2026-11-15T10:00:02.000Z · 15/11/2026, 07:00:02 America/Sao_Paulo] message.received: segunda',
           '[2026-11-15T10:00:03.000Z · 15/11/2026, 07:00:03 America/Sao_Paulo] message.received: terceira',
+          'Agora: 2026-11-15T10:05:00.000Z · 15/11/2026, 07:05:00 America/Sao_Paulo',
         ].join('\n'),
         replyTo: { channel: 'discord', address: 'c2' },
         eventIds: ['a', 'b', 'c'],
@@ -55,7 +57,7 @@ describe('buildRunInput', () => {
   });
 
   it('returns the first describe error', () => {
-    const result = buildRunInput([event('x', '2026-11-15T10:00:00Z', {}, 'mystery')], describeText, 'UTC');
+    const result = buildRunInput([event('x', '2026-11-15T10:00:00Z', {}, 'mystery')], describeText, 'UTC', new Date('2026-11-15T10:00:00Z'));
     expect(result).toEqual(err({ kind: 'unknownEventKind', eventId: 'x', eventKind: 'mystery' }));
   });
 });

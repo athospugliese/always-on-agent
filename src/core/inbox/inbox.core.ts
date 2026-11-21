@@ -60,6 +60,7 @@ export const buildRunInput = (
   events: ReadonlyArray<InboxEvent>,
   describe: DescribeEvent,
   timezone: string,
+  now: Date,
 ): Result<RunInput, BuildRunInputError> => {
   if (events.length === 0) {
     return err({ kind: 'emptyBatch' });
@@ -83,7 +84,7 @@ export const buildRunInput = (
   );
   const replyTo: ReplyTarget | null = inputs.findLast((input) => input.replyTo !== null)?.replyTo ?? null;
   return ok({
-    text: ['Novos eventos desde a última run:', ...lines].join('\n'),
+    text: ['Novos eventos desde a última run:', ...lines, `Agora: ${eventTimeHeader(now, timezone)}`].join('\n'),
     replyTo,
     eventIds: ordered.map((event) => event.id),
   });

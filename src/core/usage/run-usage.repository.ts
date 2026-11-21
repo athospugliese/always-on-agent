@@ -9,7 +9,7 @@ export class RunUsageRepository {
   constructor(@Inject(DB) private readonly db: Database) {}
 
   async insert(receipt: RunUsageReceipt, executor: Executor = this.db): Promise<void> {
-    await executor.insert(runUsage).values(receipt);
+    await executor.insert(runUsage).values(receipt).onConflictDoNothing({ target: runUsage.runId });
   }
 
   async spentSince(agentId: string, since: Date): Promise<number> {

@@ -290,6 +290,7 @@ export const runUsage = pgTable(
     createdAt: createdAt(),
   },
   (table) => [
+    uniqueIndex('run_usage_run_id_key').on(table.runId),
     index('run_usage_agent_created_idx').on(table.agentId, table.createdAt),
     check(
       'run_usage_outcome_check',

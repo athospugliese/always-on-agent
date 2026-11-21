@@ -58,6 +58,17 @@ Os nomes de tabela e de endpoint abaixo seguem o `CLAUDE.md`. Ajuste se o códig
 11. **Aprovação não trava o outro canal**
     - Acione uma tool com `needsApproval` no canal A e, sem decidir, mande uma mensagem no canal B para o mesmo agente.
     - Espere: a sessão de A fica `awaiting_approval` e a de B responde normalmente. Depois, decida em A e veja a run de A retomar.
+12. **Orçamento pausa e `continue` libera**
+    - Suba a app com um orçamento mensal minúsculo (ex.: `MONTHLY_BUDGET_USD=0.000001 npm run start:dev`) e mande uma mensagem.
+    - Espere: o modelo não é chamado; a sessão fica `paused` com `pause_reason = 'monthly'`; um aviso de orçamento vai para a outbox; o recibo em `run_usage` tem `outcome = 'paused'` e `model_calls = 0`.
+    - Isso exige algum gasto no mês. Num mês sem recibos para o agente, a 1ª run chama o modelo, e a pausa só vale a partir da seguinte.
+    - Mande outra mensagem qualquer. Espere: ela fica `pending` e nenhuma run nova chama o modelo.
+    - Mande `continue`. Espere: uma run com as duas mensagens no lote, resposta na outbox, sessão `active` e recibo `completed` com custo maior que zero.
+    - O teto por resposta e as 2 liberações automáticas estão no teste de integração `pauses a response after two automatic releases and waits for continue`.
+13. **Loop cortado**
+    - Um loop de verdade não se força com o modelo real; a prova é o teste de integração `warns on a repeated tool call and cuts the run on the fifth repeat` (`npm run test:integration`).
+    - Espere: o aviso entra na 4ª chamada ao modelo, a run para antes da 6ª, o recibo fica `stopped`, a sessão continua `active` e a outbox recebe o motivo.
+    - Com a app no ar, confira que toda run deixa recibo: `select outcome, model_calls, cost_usd from run_usage order by created_at desc limit 5`.
 
 ## Relatório
 

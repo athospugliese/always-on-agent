@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { decideLoop, isToolFailure, loopStopNotice, toolExchangesOf, type ToolExchange } from './loop.core';
+import { toolFailure } from './tool-failure.core';
+import {
+  callIdsOf,
+  decideLoop,
+  exchangesAfter,
+  isToolFailure,
+  loopStopNotice,
+  toolExchangesOf,
+  type ToolExchange,
+} from './loop.core';
 
 const call = (callId: string, name: string, args: string) => ({ type: 'function_call', callId, name, arguments: args });
 const result = (callId: string, output: unknown, status = 'completed') => ({
@@ -10,7 +19,13 @@ const result = (callId: string, output: unknown, status = 'completed') => ({
   output,
 });
 
-const exchange = (output: string, failed = false, args = '{}'): ToolExchange => ({ name: 'memory_read', arguments: args, output, failed });
+const exchange = (output: string, failed = false, args = '{}'): ToolExchange => ({
+  callId: 'c',
+  name: 'memory_read',
+  arguments: args,
+  output,
+  failed,
+});
 
 describe('toolExchangesOf', () => {
   it('pairs each call with its result and reads text outputs', () => {
@@ -22,8 +37,8 @@ describe('toolExchangesOf', () => {
       result('c2', 'ok'),
     ];
     expect(toolExchangesOf(items)).toEqual([
-      { name: 'memory_read', arguments: '{"path":"a"}', output: 'conteúdo', failed: false },
-      { name: 'send', arguments: '{"text":"x"}', output: 'ok', failed: false },
+      { callId: 'c1', name: 'memory_read', arguments: '{"path":"a"}', output: 'conteúdo', failed: false },
+      { callId: 'c2', name: 'send', arguments: '{"text":"x"}', output: 'ok', failed: false },
     ]);
   });
 
@@ -37,6 +52,7 @@ describe('isToolFailure', () => {
     expect(isToolFailure('An error occurred while running the tool.', 'completed')).toBe(true);
     expect(isToolFailure("Tool 'memory_read' timed out after 3000ms.", 'completed')).toBe(true);
     expect(isToolFailure('qualquer coisa', 'incomplete')).toBe(true);
+    expect(isToolFailure(toolFailure('notes/x.md não existe.'), 'completed')).toBe(true);
     expect(isToolFailure('Arquivo não encontrado.', 'completed')).toBe(false);
   });
 });
@@ -74,5 +90,13 @@ describe('decideLoop', () => {
 describe('loopStopNotice', () => {
   it('tells the person why the run stopped', () => {
     expect(loopStopNotice({ kind: 'stop', reason: 'toolErrors', errors: 8 })).toContain('8 chamadas de tool seguidas falharam');
+  });
+});
+
+describe('exchangesAfter', () => {
+  it('drops the exchanges whose call was already in the first model input', () => {
+    const first = [call('old', 'memory_list', '{}'), result('old', 'vazio')];
+    const later = [...first, call('new', 'memory_list', '{}'), result('new', 'vazio')];
+    expect(exchangesAfter(later, callIdsOf(first)).map((entry) => entry.callId)).toEqual(['new']);
   });
 });

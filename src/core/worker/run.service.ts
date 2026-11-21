@@ -35,7 +35,7 @@ import { assertNever } from '../shared/assert-never';
 import { err } from '../shared/result';
 import { TriggerService } from '../trigger/trigger.service';
 import { budgetNoticeDrafts, hasContinueCommand, startOfUtcMonth, type PauseReason } from '../guards/budget.core';
-import { planGuardOutcome } from '../guards/guard-outcome.core';
+import { distinctDrafts, planGuardOutcome } from '../guards/guard-outcome.core';
 import { RunGuard } from '../guards/run-guard';
 import { priceOf } from '../usage/model-pricing.core';
 import { RunMeter } from '../usage/run-meter';
@@ -48,6 +48,7 @@ import {
   planAbort,
   planDeferral,
   planRunOutcome,
+  planSessionState,
   type PendingState,
   type RunOutcome,
   type StagedEffects,
@@ -56,6 +57,10 @@ import {
 const RETRY_DELAY_MS = 5_000;
 
 export type RunResult = 'idle' | 'committed' | 'retry' | 'failed';
+
+type PauseRelease = Readonly<{ clearsPause: boolean; monthlyWaived: boolean }>;
+
+const SAME_PAUSE: PauseRelease = { clearsPause: false, monthlyWaived: false };
 
 type RunFrame = Readonly<{
   scope: EventScope;
@@ -66,7 +71,7 @@ type RunFrame = Readonly<{
   session: PostgresSession;
   context: AgentRunContext;
   resuming: boolean;
-  releasing: boolean;
+  clearsPause: boolean;
   meter: RunMeter;
   guard: RunGuard;
   startedAt: Date;
@@ -134,10 +139,10 @@ export class RunService {
     if (open.pendingState !== null) {
       return this.runAwaitingApproval(base, active, runId, open.id, open.pendingState);
     }
-    if (open.paused) {
-      return this.runPaused(base, active, runId, open.id);
+    if (open.pauseReason !== null) {
+      return this.runPaused(base, active, runId, open.id, open.pauseReason);
     }
-    return this.runFresh(base, active, runId, open.id, false);
+    return this.runFresh(base, active, runId, open.id, SAME_PAUSE);
   }
 
   private async runPaused(
@@ -145,13 +150,27 @@ export class RunService {
     active: ResolvedAgent,
     runId: string,
     sessionId: string,
+    reason: PauseReason,
   ): Promise<RunResult> {
-    const pending = await this.inbox.pendingOf({ agentId: base.agentId, conversationId: base.conversationId });
-    if (!hasContinueCommand(pending)) {
+    const key: InboxKey = { agentId: base.agentId, conversationId: base.conversationId };
+    const staleDecisions = await this.inbox.claimPending(key, runId, [APPROVAL_DECIDED]);
+    if (staleDecisions.length > 0) {
+      await this.inbox.markDone(this.db, staleDecisions.map((event) => event.id));
+      this.logger.warn(`approval decisions ignored (session paused) agent=${base.agentId} count=${String(staleDecisions.length)}`);
+    }
+    if (reason === 'monthly') {
+      const spent = await this.usage.spentSince(base.agentId, startOfUtcMonth(new Date()));
+      if (spent < this.config.budget.monthlyUsd) {
+        this.logger.log(`monthly budget renewed agent=${active.identity.slug} conversation=${base.conversationId}`);
+        return this.runFresh(base, active, runId, sessionId, { clearsPause: true, monthlyWaived: false });
+      }
+    }
+    const pending = await this.inbox.pendingOf(key);
+    if (!hasContinueCommand(pending, [active.identity.slug, active.identity.displayName])) {
       return 'idle';
     }
     this.logger.log(`run released by continue agent=${active.identity.slug} conversation=${base.conversationId}`);
-    return this.runFresh(base, active, runId, sessionId, true);
+    return this.runFresh(base, active, runId, sessionId, { clearsPause: true, monthlyWaived: true });
   }
 
   private async runFresh(
@@ -159,7 +178,7 @@ export class RunService {
     active: ResolvedAgent,
     runId: string,
     sessionId: string,
-    releasing: boolean,
+    release: PauseRelease,
   ): Promise<RunResult> {
     const key: InboxKey = { agentId: base.agentId, conversationId: base.conversationId };
     const all = await this.inbox.claimPending(key, runId);
@@ -181,7 +200,7 @@ export class RunService {
     this.logger.log(
       `run start run=${runId} agent=${active.identity.slug} conversation=${base.conversationId} events=${String(claimed.length)}`,
     );
-    const input = buildRunInput(claimed, this.describe, this.config.defaultTimezone);
+    const input = buildRunInput(claimed, this.describe, this.config.defaultTimezone, new Date());
     if (!input.ok) {
       await this.inbox.markFailed(eventIds);
       this.logger.error(`run failed run=${runId} reason=${describeInputError(input.error)}`);
@@ -192,10 +211,10 @@ export class RunService {
     const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(now));
     const frame = this.frame(scope, active, runId, sessionId, claimed, input.value.replyTo, now, {
       resuming: false,
-      releasing,
+      ...release,
       monthSpentBeforeUsd: monthSpent,
     });
-    return this.guard(frame, async () => {
+    return this.executeGuarded(frame, async () => {
       const preamble = buildMemoryPreamble(await this.loadMemory(scope));
       return this.agent.execute(
         active,
@@ -262,10 +281,10 @@ export class RunService {
     const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(resumedAt));
     const frame = this.frame(scope, resumeAgent.value, runId, sessionId, claimed, replyTo, resumedAt, {
       resuming: true,
-      releasing: false,
+      ...SAME_PAUSE,
       monthSpentBeforeUsd: monthSpent,
     });
-    return this.guard(frame, () =>
+    return this.executeGuarded(frame, () =>
       this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter, frame.guard),
     );
   }
@@ -341,7 +360,7 @@ export class RunService {
     claimed: ReadonlyArray<InboxEvent>,
     replyTo: ReplyTarget | null,
     now: Date,
-    mode: Readonly<{ resuming: boolean; releasing: boolean; monthSpentBeforeUsd: number }>,
+    mode: PauseRelease & Readonly<{ resuming: boolean; monthSpentBeforeUsd: number }>,
   ): RunFrame {
     const meter = this.meterFor(agent);
     return {
@@ -351,9 +370,9 @@ export class RunService {
       sessionId,
       claimed,
       resuming: mode.resuming,
-      releasing: mode.releasing,
+      clearsPause: mode.clearsPause,
       meter,
-      guard: new RunGuard(meter, this.config.budget, mode.monthSpentBeforeUsd, mode.releasing),
+      guard: new RunGuard(meter, this.config.budget, mode.monthSpentBeforeUsd, mode.monthlyWaived),
       startedAt: now,
       session: new PostgresSession(sessionId, this.sessions),
       context: new AgentRunContext(
@@ -369,7 +388,7 @@ export class RunService {
     };
   }
 
-  private async guard(frame: RunFrame, execute: () => Promise<RunOutcome>): Promise<RunResult> {
+  private async executeGuarded(frame: RunFrame, execute: () => Promise<RunOutcome>): Promise<RunResult> {
     const eventIds = frame.claimed.map((event) => event.id);
     try {
       return await this.apply(frame, await execute());
@@ -419,7 +438,7 @@ export class RunService {
     const notices = budgetNoticeDrafts(guarded.notices, frame.context.replyTo);
     switch (plan.kind) {
       case 'commit': {
-        const drafts = [...plan.drafts, ...notices];
+        const drafts = [...(guarded.dropRepeatedDrafts ? distinctDrafts(plan.drafts) : plan.drafts), ...notices];
         await this.commit(frame, { ...plan, drafts }, null, guarded.outcome, guarded.pause);
         this.logger.log(
           `run ${guarded.label} run=${runId} agent=${scope.agentId} outbox=${String(drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)} cost=${frame.meter.costUsd().toFixed(6)}${plan.note ? ` note=${plan.note}` : ''}`,
@@ -486,14 +505,17 @@ export class RunService {
       });
       await this.memory.upsert(tx, context.writeScope(), effects.memoryWrites, randomUUID);
       await this.timers.applyOps(tx, scope, effects.timerOps);
-      if (pause !== null || frame.releasing) {
-        await this.sessions.setPause(tx, sessionId, pause);
-      }
       if (deferral !== null) {
         await this.approvals.insert(tx, scope, sessionId, deferral.approvals);
-        await this.sessions.setPending(tx, sessionId, deferral.pendingState);
-      } else if (frame.resuming) {
-        await this.sessions.setPending(tx, sessionId, null);
+      }
+      const nextState = planSessionState({
+        deferredState: deferral?.pendingState ?? null,
+        pause,
+        resuming: frame.resuming,
+        clearsPause: frame.clearsPause,
+      });
+      if (nextState !== null) {
+        await this.sessions.setState(tx, sessionId, nextState);
       }
       await this.inbox.markDone(tx, claimed.map((event) => event.id));
       await this.recordUsage(frame, outcome, tx);

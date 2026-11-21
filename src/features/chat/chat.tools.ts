@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { runtimeOf } from '../../core/agent/run-context';
 import { describeSendError, planSend } from '../../core/outbox/outbox.core';
 import { MAX_MESSAGE_LENGTH } from './chat.core';
+import { toolFailure } from '../../core/guards/tool-failure.core';
 
 export const sendTool = tool({
   name: 'send',
@@ -11,11 +12,11 @@ export const sendTool = tool({
   execute: ({ text }, runContext): string => {
     const context = runtimeOf(runContext);
     if (context === undefined) {
-      return 'Contexto da run indisponível; mensagem não enviada.';
+      return toolFailure('Contexto da run indisponível; mensagem não enviada.');
     }
     const planned = planSend(text, context.replyTo, MAX_MESSAGE_LENGTH);
     if (!planned.ok) {
-      return describeSendError(planned.error);
+      return toolFailure(describeSendError(planned.error));
     }
     context.queue(planned.value);
     return 'Mensagem na fila da outbox.';

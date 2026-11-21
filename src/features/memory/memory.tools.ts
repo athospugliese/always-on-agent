@@ -7,10 +7,11 @@ import {
   planMemoryWrite,
   validateReadPath,
 } from '../../core/memory/memory.core';
+import { toolFailure } from '../../core/guards/tool-failure.core';
 
 const contextOf = runtimeOf;
 
-const NO_CONTEXT = 'Contexto da run indisponível.';
+const NO_CONTEXT = toolFailure('Contexto da run indisponível.');
 
 export const memoryReadTool = tool({
   name: 'memory_read',
@@ -23,9 +24,9 @@ export const memoryReadTool = tool({
     }
     const valid = validateReadPath(path);
     if (!valid.ok) {
-      return describeMemoryError(valid.error);
+      return toolFailure(describeMemoryError(valid.error));
     }
-    return (await context.readMemory(valid.value)) ?? `${path} não existe.`;
+    return (await context.readMemory(valid.value)) ?? toolFailure(`${path} não existe.`);
   },
 });
 
@@ -56,7 +57,7 @@ export const memoryWriteTool = tool({
     }
     const planned = planMemoryWrite(path, content);
     if (!planned.ok) {
-      return describeMemoryError(planned.error);
+      return toolFailure(describeMemoryError(planned.error));
     }
     context.stageMemory(planned.value);
     return `${path} gravado.`;

@@ -587,14 +587,13 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await waitFor(async () => (await outboxOf(conversationId)).length === 1);
   });
 
-  it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {
-    const conversationId = conversation();
-    const spentId = randomUUID();
+  const spendMonthlyBudget = async (agentId: string): Promise<string> => {
+    const id = randomUUID();
     await db.insert(runUsage).values({
-      id: spentId,
+      id,
       runId: randomUUID(),
       orgId,
-      agentId: otherAgentId,
+      agentId,
       agentVersionId: randomUUID(),
       conversationId: randomUUID(),
       originEventId: null,
@@ -607,6 +606,46 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       costUsd: 10,
       outcome: 'completed',
     });
+    return id;
+  };
+
+  it('applies an approved action once and pauses the resumed run when the monthly budget ran out meanwhile', async () => {
+    const conversationId = conversation();
+    model.enqueue([
+      functionCall('webhook_post', { webhook: 'anuncios', content: 'Pausa depois da aprovação' }, { callId: `call-${randomUUID()}` }),
+    ]);
+    await inbox.enqueue(message(conversationId, `resume-budget-${conversationId}`, 'anuncie'));
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'awaiting_approval');
+    const [pending] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
+    const spentId = await spendMonthlyBudget(mainAgentId);
+    try {
+      await decide(conversationId, pending?.id ?? '', 'approved', `resume-budget-ok-${conversationId}`);
+      await waitFor(async () => (await sessionOf(conversationId))?.status === 'paused');
+      expect(await sessionOf(conversationId)).toMatchObject({ pauseReason: 'monthly', pendingState: null });
+      await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+      await waitFor(() => Promise.resolve(posted.some((post) => post.text === 'Pausa depois da aprovação')));
+      expect(posted.filter((post) => post.text === 'Pausa depois da aprovação')).toHaveLength(1);
+      const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+      expect(receipts.map((receipt) => receipt.outcome).sort()).toEqual(['deferred', 'paused']);
+    } finally {
+      await db.delete(runUsage).where(eq(runUsage.id, spentId));
+    }
+  });
+
+  it('drops repeated sends when a loop of identical send calls is cut', async () => {
+    const conversationId = conversation();
+    const echo = () => [functionCall('send', { text: 'eco' }, { callId: `call-${randomUUID()}` })];
+    model.enqueue(echo(), echo(), echo(), echo(), echo());
+    await inbox.enqueue(message(conversationId, `echo-${conversationId}`, 'repita'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    const texts = await textsOf(conversationId);
+    expect(texts.filter((text) => text === 'eco')).toHaveLength(1);
+    expect(texts.some((text) => text.includes('`send` se repetiu 5 vezes'))).toBe(true);
+  });
+
+  it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {
+    const conversationId = conversation();
+    const spentId = await spendMonthlyBudget(otherAgentId);
     try {
       const callsBefore = model.calls.length;
       await inbox.enqueue(message(conversationId, `month-${conversationId}`, 'oi', otherAgentId));
@@ -625,6 +664,13 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
       await inbox.enqueue(message(conversationId, `month-again-${conversationId}`, 'e agora?', otherAgentId));
       await waitFor(async () => (await db.select().from(sessions).where(eq(sessions.conversationId, conversationId)))[0]?.status === 'paused');
+
+      await db.delete(runUsage).where(eq(runUsage.id, spentId));
+      model.enqueue(...replyTurn('mês novo, orçamento novo'));
+      await inbox.enqueue(message(conversationId, `month-new-${conversationId}`, 'ainda pausado?', otherAgentId));
+      await waitFor(async () => (await textsOf(conversationId)).includes('mês novo, orçamento novo'));
+      const [renewed] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+      expect(renewed).toMatchObject({ status: 'active', pauseReason: null });
     } finally {
       await db.delete(runUsage).where(eq(runUsage.id, spentId));
     }

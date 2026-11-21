@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isMarkedToolFailure } from './tool-failure.core';
 
 export type LoopLimits = Readonly<{
   repeatWarnAt: number;
@@ -8,7 +9,7 @@ export type LoopLimits = Readonly<{
 
 export const LOOP_LIMITS: LoopLimits = { repeatWarnAt: 3, repeatStopAt: 5, consecutiveErrorStopAt: 8 };
 
-export type ToolExchange = Readonly<{ name: string; arguments: string; output: string; failed: boolean }>;
+export type ToolExchange = Readonly<{ callId: string; name: string; arguments: string; output: string; failed: boolean }>;
 
 const functionCallSchema = z.object({
   type: z.literal('function_call'),
@@ -36,7 +37,10 @@ const outputText = (output: unknown): string => {
 };
 
 export const isToolFailure = (output: string, status: string | undefined): boolean =>
-  status === 'incomplete' || output.trim() === SDK_TOOL_ERROR || SDK_TOOL_TIMEOUT.test(output.trim());
+  status === 'incomplete' ||
+  isMarkedToolFailure(output) ||
+  output.trim() === SDK_TOOL_ERROR ||
+  SDK_TOOL_TIMEOUT.test(output.trim());
 
 export const toolExchangesOf = (items: ReadonlyArray<unknown>): ReadonlyArray<ToolExchange> => {
   const calls = new Map<string, z.infer<typeof functionCallSchema>>();
@@ -57,6 +61,7 @@ export const toolExchangesOf = (items: ReadonlyArray<unknown>): ReadonlyArray<To
     }
     const output = outputText(result.data.output);
     exchanges.push({
+      callId: matching.callId,
       name: matching.name,
       arguments: matching.arguments,
       output,
@@ -65,6 +70,19 @@ export const toolExchangesOf = (items: ReadonlyArray<unknown>): ReadonlyArray<To
   }
   return exchanges;
 };
+
+export const callIdsOf = (items: ReadonlyArray<unknown>): ReadonlySet<string> =>
+  new Set(
+    items.flatMap((item) => {
+      const call = functionCallSchema.safeParse(item);
+      return call.success ? [call.data.callId] : [];
+    }),
+  );
+
+export const exchangesAfter = (
+  items: ReadonlyArray<unknown>,
+  earlierCallIds: ReadonlySet<string>,
+): ReadonlyArray<ToolExchange> => toolExchangesOf(items).filter((exchange) => !earlierCallIds.has(exchange.callId));
 
 export type LoopDecision =
   | Readonly<{ kind: 'ok' }>

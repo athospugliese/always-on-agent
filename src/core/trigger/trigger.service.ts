@@ -56,7 +56,7 @@ export class TriggerService {
     try {
       await queued.changePriority({ priority });
     } catch (error: unknown) {
-      this.logger.debug(`priority not raised job=${jobId}: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(`priority not raised job=${jobId}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

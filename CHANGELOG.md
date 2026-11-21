@@ -24,6 +24,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Trava anti-loop na run: a mesma chamada de tool com o mesmo resultado leva um aviso ao modelo a partir da 3ª vez e corta a run na 5ª; oito chamadas de tool seguidas com erro também cortam. A run cortada grava uma nota na sessão, avisa no canal o motivo e deixa a conversa ativa. As decisões ficam em funções puras.
 - Resultado de tool acima de 40 KB chega ao modelo cortado no limite, com aviso para refazer a chamada com um filtro mais estreito. O corte vale para cada chamada ao modelo; a sessão guarda o resultado inteiro.
 - Prioridade no gatilho das runs: eventos de pessoa e `approval.decided` passam à frente de timers e rotinas no BullMQ, e a recuperação (sweep e retry) fica no meio. Uma mensagem de pessoa sobe a prioridade do gatilho de rotina que já estava na fila para a mesma conversa.
+- Checks 12 (orçamento pausa e `continue` libera) e 13 (loop cortado) no verify-cycle.
 
 ### Changed
 - Dreaming sai do fora de escopo da PoC e entra na fatia 8, que passa a se chamar "Sessão e memória em camadas".
@@ -33,7 +34,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Referências a fases no modelo de dados e na memória do projeto, vindas da fatia 6b, atualizadas para a numeração nova (Conversas = 10, Multiusuário = 14).
 - O modelo de cada run passa por um medidor que registra o uso de toda chamada. O resolver de modelo devolve uma instância do `OpenAIProvider` em vez do nome.
 - A app não sobe se `OPENAI_MODEL_FAST` ou `OPENAI_MODEL_STRONG` apontar para um modelo sem preço na tabela.
-- A hora vai no cabeçalho de cada evento da run, em UTC e no fuso local (`[2026-11-15T10:00:01.000Z · 15/11/2026, 07:00:01 America/Sao_Paulo]`), e a linha "Agora:" separada saiu da entrada. O texto que muda a cada run fica junto do evento a que pertence.
+- A hora vai no cabeçalho de cada evento da run, em UTC e no fuso local (`[2026-11-15T10:00:01.000Z · 15/11/2026, 07:00:01 America/Sao_Paulo]`), e a linha "Agora:" sai do topo da entrada para o fim, depois dos eventos. Um lote liberado horas depois continua sabendo a hora atual.
+- Tools das slices devolvem erros esperados com o prefixo `Erro: ` (`toolFailure`), para a trava de 8 erros seguidos enxergá-los, além das exceções e timeouts do SDK.
+- `run_usage` aceita um recibo por run (`UNIQUE (run_id)`): um retry depois do commit não conta o custo duas vezes.
+- O estado final da sessão (aprovação pendente, pausa ou ativa) sai de uma função pura e é gravado num único `UPDATE`. Uma retomada de aprovação que bate no orçamento aplica a ação aprovada uma vez e deixa a conversa `paused`, em vez de falhar em loop.
+- Uma pausa `monthly` sai sozinha no primeiro evento depois que o gasto do mês fica abaixo do teto. Decisões de aprovação que chegam com a conversa pausada são descartadas.
+- O comando `continue` só vale sozinho ou depois do slug ou do nome do agente ("não continue" não libera).
+- Ao cortar um loop de chamadas idênticas, mensagens repetidas na outbox saem uma vez só.
+- Valores abaixo de um centavo aparecem com 6 casas nos avisos de orçamento.
 
 ### Fixed
 - Teste de integração da preferência aprendida espera a resposta da segunda mensagem antes de terminar. Antes, a linha do pedido de aprovação na outbox satisfazia a espera cedo, e a run atrasada disputava o modelo roteirizado com o teste de follow-up, que falhava de forma intermitente desde as runs em paralelo da 6b.

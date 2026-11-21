@@ -6,7 +6,7 @@ import {
   type BudgetLimits,
 } from './budget.core';
 import type { GuardStop } from './guard-outcome.core';
-import { decideLoop, loopWarning, stoppedRunNote, toolExchangesOf } from './loop.core';
+import { callIdsOf, decideLoop, exchangesAfter, loopWarning, stoppedRunNote } from './loop.core';
 
 export type GuardVerdict =
   | Readonly<{ kind: 'proceed'; warning: string | null }>
@@ -17,7 +17,7 @@ export class RunGuard {
   private notices: ReadonlyArray<string> = [];
   private stopped: GuardStop | null = null;
   private stopNote: string | null = null;
-  private baseline: number | null = null;
+  private earlierCallIds: ReadonlySet<string> | null = null;
 
   constructor(
     private readonly meter: RunMeter,
@@ -30,8 +30,8 @@ export class RunGuard {
     if (this.stopNote !== null) {
       return { kind: 'stop', note: this.stopNote };
     }
-    this.baseline ??= input.length;
-    const loop = decideLoop(toolExchangesOf(input.slice(this.baseline)));
+    this.earlierCallIds ??= callIdsOf(input);
+    const loop = decideLoop(exchangesAfter(input, this.earlierCallIds));
     if (loop.kind === 'stop') {
       return this.halt({ kind: 'loop', loop }, stoppedRunNote(loop));
     }

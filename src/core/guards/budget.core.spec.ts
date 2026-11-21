@@ -4,6 +4,7 @@ import {
   budgetNoticeDrafts,
   crossedMonthlyWarning,
   decideModelCall,
+  formatUsd,
   hasContinueCommand,
   isContinueCommand,
   runBudgetNotices,
@@ -57,17 +58,22 @@ describe('startOfUtcMonth', () => {
 });
 
 describe('isContinueCommand', () => {
-  it('accepts continue alone or after the agent name', () => {
-    expect(isContinueCommand('continue')).toBe(true);
-    expect(isContinueCommand('  Continue! ')).toBe(true);
-    expect(isContinueCommand('/continue')).toBe(true);
-    expect(isContinueCommand('ferro continue')).toBe(true);
+  const names = ['ferro', 'Ferro Bô'];
+
+  it('accepts continue alone or after a name of the agent', () => {
+    expect(isContinueCommand('continue', names)).toBe(true);
+    expect(isContinueCommand('  Continue! ', names)).toBe(true);
+    expect(isContinueCommand('/continue', names)).toBe(true);
+    expect(isContinueCommand('ferro continue', names)).toBe(true);
+    expect(isContinueCommand('@Ferro Bô, continue', names)).toBe(true);
   });
 
   it('rejects sentences that only mention continue', () => {
-    expect(isContinueCommand('pode continue amanhã')).toBe(false);
-    expect(isContinueCommand('continue amanhã')).toBe(false);
-    expect(isContinueCommand('')).toBe(false);
+    expect(isContinueCommand('não continue', names)).toBe(false);
+    expect(isContinueCommand('pode continue', names)).toBe(false);
+    expect(isContinueCommand('continue amanhã', names)).toBe(false);
+    expect(isContinueCommand('arquivista continue', names)).toBe(false);
+    expect(isContinueCommand('', names)).toBe(false);
   });
 });
 
@@ -85,11 +91,11 @@ describe('hasContinueCommand', () => {
   });
 
   it('finds a continue message among pending events', () => {
-    expect(hasContinueCommand([event('message.received', { text: 'oi' }), event('message.received', { text: 'continue' })])).toBe(true);
+    expect(hasContinueCommand([event('message.received', { text: 'oi' }), event('message.received', { text: 'continue' })], [])).toBe(true);
   });
 
   it('ignores other kinds and malformed payloads', () => {
-    expect(hasContinueCommand([event('timer.due', { text: 'continue' }), event('message.received', { body: 'continue' })])).toBe(false);
+    expect(hasContinueCommand([event('timer.due', { text: 'continue' }), event('message.received', { body: 'continue' })], [])).toBe(false);
   });
 });
 
@@ -116,5 +122,14 @@ describe('budgetNoticeDrafts', () => {
       { channel: 'discord', kind: 'message', body: { address: 'chan', text: 'aviso' } },
     ]);
     expect(budgetNoticeDrafts(['aviso'], null)).toEqual([]);
+  });
+});
+
+describe('formatUsd', () => {
+  it('shows cents, and more digits below one cent so tiny budgets stay readable', () => {
+    expect(formatUsd(10)).toBe('US$ 10,00');
+    expect(formatUsd(0.25)).toBe('US$ 0,25');
+    expect(formatUsd(0.000187)).toBe('US$ 0,000187');
+    expect(formatUsd(0)).toBe('US$ 0,00');
   });
 });

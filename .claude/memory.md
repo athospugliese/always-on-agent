@@ -59,6 +59,12 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - Lote com duas pessoas na mesma conversa lê e escreve na memória da primeira. Só vale a partir do multiusuário real (fase 14).
 - `agent_versions.tool_config` é gravado e ainda não lido: a lista de webhooks continua global, então todo agente com `webhook_post` alcança todos os webhooks. Fecha com as classes de tool (fase 9).
 - Tracing do SDK: mitigado em 2026-11-21. O `@openai/agents` envia traces à OpenAI por padrão, com conteúdo (`traceIncludeSensitiveData ?? true`), salvo `NODE_ENV=test` ou `OPENAI_AGENTS_DISABLE_TRACING=1`. `src/core/agent/tracing-bootstrap.ts` remove os processadores (`setTraceProcessors([])`) e chama `setTracingDisabled(true)`; é o primeiro import de `main.ts`, `inject-event.ts` e `seed.ts`. O teste do bootstrap roda um processo filho com `NODE_ENV=production` e confere o tracing ligado sem o bootstrap e desligado com ele. `src/entrypoints.spec.ts` falha se um arquivo de `src/` que não seja spec, core ou module deixar de importar o bootstrap na primeira linha. Sem traces até a fatia 9a, que registra explicitamente um processador que grava no Postgres.
+- Orçamento mensal (6c): cada run lê o gasto do mês uma vez, no início. Com `RUN_CONCURRENCY` 5, conversas paralelas do mesmo agente podem passar do teto juntas, e o aviso de 80% pode sair duas vezes ou nenhuma.
+- Run morta no meio (`kill -9`) não grava recibo em `run_usage`: os tokens já gastos ficam fora do mensal.
+- Recibo ignora gravação de cache e preço de contexto longo (acima de 272 mil tokens), que o uso do SDK não separa.
+- Trava anti-loop conta só as chamadas feitas na run atual (por `callId`). Um loop que atravessa aprovações (uma chamada por run) não é visto.
+- O comando `continue` é lido do `payload.text` do `message.received`, que é tipo do core. Se uma slice nova trouxer mensagens com outro formato, o `continue` dela não é reconhecido.
+- Erros de tool só contam para a trava de 8 seguidos quando a tool devolve `toolFailure(...)` (prefixo `Erro: `) ou quando o SDK reporta exceção ou timeout. Tool nova precisa usar o helper.
 - `memory_write` em `instructions.md` sem approval: prompt injection persistente se a run ler conteúdo externo (digest). Na fatia 4, colocar `needsApproval` para `instructions.md`.
 - Timezone vem de `DEFAULT_TIMEZONE` (env). O `CLAUDE.md` pede timezone na memória do usuário: ler de `instructions.md`/notas com fallback no env (fazer junto com o digest).
 

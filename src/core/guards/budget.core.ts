@@ -12,6 +12,9 @@ export const MONTHLY_WARNING_RATIO = 0.8;
 
 export type PauseReason = 'response' | 'monthly';
 
+export const parsePauseReason = (raw: string | null): PauseReason | null =>
+  raw === 'response' || raw === 'monthly' ? raw : null;
+
 export type BudgetCheck = Readonly<{
   runSpentUsd: number;
   monthSpentBeforeUsd: number;
@@ -45,29 +48,41 @@ export const crossedMonthlyWarning = (monthSpentBeforeUsd: number, runCostUsd: n
 export const startOfUtcMonth = (now: Date): Date => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
 const CONTINUE_COMMAND = 'continue';
-const MAX_COMMAND_WORDS = 2;
 
-export const isContinueCommand = (text: string): boolean => {
-  const words = text
+const wordsOf = (text: string): ReadonlyArray<string> =>
+  text
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
     .split(/\s+/)
     .filter((word) => word.length > 0);
-  return words.length > 0 && words.length <= MAX_COMMAND_WORDS && words.at(-1) === CONTINUE_COMMAND;
+
+const sameWords = (left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean =>
+  left.length === right.length && left.every((word, index) => word === right[index]);
+
+export const isContinueCommand = (text: string, agentNames: ReadonlyArray<string>): boolean => {
+  const words = wordsOf(text);
+  if (words.at(-1) !== CONTINUE_COMMAND) {
+    return false;
+  }
+  const prefix = words.slice(0, -1);
+  return prefix.length === 0 || agentNames.some((name) => sameWords(wordsOf(name), prefix));
 };
 
 const messageTextSchema = z.object({ text: z.string() });
 
-export const hasContinueCommand = (events: ReadonlyArray<InboxEvent>): boolean =>
+export const hasContinueCommand = (events: ReadonlyArray<InboxEvent>, agentNames: ReadonlyArray<string>): boolean =>
   events.some((event) => {
     if (event.kind !== MESSAGE_RECEIVED) {
       return false;
     }
     const parsed = messageTextSchema.safeParse(event.payload);
-    return parsed.success && isContinueCommand(parsed.data.text);
+    return parsed.success && isContinueCommand(parsed.data.text, agentNames);
   });
 
-const formatUsd = (value: number): string => `US$ ${value.toFixed(2).replace('.', ',')}`;
+const CENT = 0.01;
+
+export const formatUsd = (value: number): string =>
+  `US$ ${value.toFixed(value > 0 && value < CENT ? 6 : 2).replace('.', ',')}`;
 
 export const autoReleaseNotice = (release: number, spentUsd: number, limits: BudgetLimits): string =>
   `Esta resposta já custou ${formatUsd(spentUsd)}, acima do teto de ${formatUsd(limits.perRunUsd)} por resposta. Sigo sozinho (liberação ${String(release)} de ${String(limits.autoReleases)}).`;

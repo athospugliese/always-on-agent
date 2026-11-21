@@ -11,8 +11,9 @@ import {
   type TimerScope,
 } from '../../core/scheduler/scheduler.core';
 import { describeDueAtError, resolveDueAt } from './timers.core';
+import { toolFailure } from '../../core/guards/tool-failure.core';
 
-const NO_CONTEXT = 'Contexto da run indisponível.';
+const NO_CONTEXT = toolFailure('Contexto da run indisponível.');
 
 const contextOf = runtimeOf;
 
@@ -42,11 +43,11 @@ export const timerFollowupTool = tool({
     }
     const dueAt = resolveDueAt({ inMinutes: in_minutes, at }, context.scope.now);
     if (!dueAt.ok) {
-      return describeDueAtError(dueAt.error);
+      return toolFailure(describeDueAtError(dueAt.error));
     }
     const planned = planFollowup({ note, dueAt: dueAt.value }, await scopeFor(context));
     if (!planned.ok) {
-      return describeTimerError(planned.error);
+      return toolFailure(describeTimerError(planned.error));
     }
     context.stageTimer({ kind: 'create', timer: planned.value });
     return confirm(planned.value, context);
@@ -72,7 +73,7 @@ export const timerScheduleTool = tool({
       await scopeFor(context),
     );
     if (!planned.ok) {
-      return describeTimerError(planned.error);
+      return toolFailure(describeTimerError(planned.error));
     }
     context.stageTimer({ kind: 'create', timer: planned.value });
     return confirm(planned.value, context);
@@ -106,7 +107,7 @@ export const timerCancelTool = tool({
     }
     const planned = planCancel(timer_id, await context.activeTimers());
     if (!planned.ok) {
-      return describeTimerError(planned.error);
+      return toolFailure(describeTimerError(planned.error));
     }
     context.stageTimer(planned.value);
     return `Timer ${timer_id} cancelado (vale ao fim da run).`;

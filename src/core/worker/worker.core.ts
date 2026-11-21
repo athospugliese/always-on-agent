@@ -160,3 +160,23 @@ export type AbortPlan = Readonly<{ kind: 'retry' }> | Readonly<{ kind: 'fail' }>
 
 export const planAbort = (attempts: number, maxAttempts: number): AbortPlan =>
   attempts < maxAttempts ? { kind: 'retry' } : { kind: 'fail' };
+
+export type SessionState =
+  | Readonly<{ status: 'active'; pendingState: null; pauseReason: null }>
+  | Readonly<{ status: 'awaiting_approval'; pendingState: string; pauseReason: null }>
+  | Readonly<{ status: 'paused'; pendingState: null; pauseReason: 'response' | 'monthly' }>;
+
+export const planSessionState = (run: Readonly<{
+  deferredState: string | null;
+  pause: 'response' | 'monthly' | null;
+  resuming: boolean;
+  clearsPause: boolean;
+}>): SessionState | null => {
+  if (run.deferredState !== null) {
+    return { status: 'awaiting_approval', pendingState: run.deferredState, pauseReason: null };
+  }
+  if (run.pause !== null) {
+    return { status: 'paused', pendingState: null, pauseReason: run.pause };
+  }
+  return run.resuming || run.clearsPause ? { status: 'active', pendingState: null, pauseReason: null } : null;
+};

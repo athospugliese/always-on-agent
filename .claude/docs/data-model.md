@@ -164,10 +164,11 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | pending_version | int default 0 | consumo atômico da aprovação |
 | created_at / updated_at | timestamptz | |
 
-- Uma sessão `active` ou `awaiting_approval` por par: `UNIQUE (agent_id, conversation_id) WHERE status <> 'closed'`.
+- Uma sessão aberta (`active`, `awaiting_approval` ou `paused`) por par: `UNIQUE (agent_id, conversation_id) WHERE status <> 'closed'`.
 - Um agente tem um transcript por conversa, não um global. O transcript canônico da conversa (`conversation_messages`) entra na fase 10.
 - `agentVersionId` no `pending_state`: a retomada usa a versão gravada. Se ela não existir mais, a aprovação é rejeitada com mensagem clara, em vez de falhar.
-- `paused`: a run anterior parou por orçamento, gravou uma nota de pausa na sessão e avisou no canal. Os eventos da conversa esperam, como em `awaiting_approval`, até chegar uma mensagem com o comando `continue`. Essa mensagem libera uma run, que recebe o lote inteiro e começa com o histórico da sessão, um teto por resposta novo e o orçamento mensal dispensado. Só a conversa pausada espera.
+- `paused`: a run anterior parou por orçamento, gravou uma nota de pausa na sessão e avisou no canal. Os eventos da conversa esperam, como em `awaiting_approval`, até chegar uma mensagem com o comando `continue` (sozinho ou depois do slug ou do nome do agente). Essa mensagem libera uma run, que recebe o lote inteiro e começa com o histórico da sessão, um teto por resposta novo e o orçamento mensal dispensado. Uma pausa `monthly` também sai sozinha no primeiro evento depois que o gasto do mês fica abaixo do teto (mês novo ou teto maior). Decisões de aprovação que chegam com a sessão pausada são descartadas. Só a conversa pausada espera.
+- O estado final da sessão (`status`, `pending_state` e `pause_reason`) é decidido por função pura (`planSessionState`) e gravado num único `UPDATE` na transação da run.
 - `CHECK ((pause_reason is null) = (status <> 'paused'))`.
 
 ## session_items
@@ -250,7 +251,9 @@ Um recibo por run, gravado na mesma transação dos efeitos da run (ou sozinho, 
 | outcome | text | `completed` / `deferred` / `paused` / `stopped` / `retry` / `failed` |
 | created_at | timestamptz | |
 
+- `UNIQUE (run_id)`: um recibo por run; a gravação usa `on conflict do nothing`, para um retry depois do commit não contar o custo duas vezes.
 - `INDEX (agent_id, created_at)`: soma do mês corrente (UTC) para o orçamento mensal.
+- Uma run morta no meio (`kill -9`) não deixa recibo: os tokens já gastos nela ficam fora da soma do mês.
 - A tabela de preço fica no core (`model-pricing.core.ts`), por modelo e em US$ por milhão de tokens. Um modelo sem preço na tabela impede a app de subir.
 - A gravação de cache (`cache write`) e o preço de contexto longo (acima de 272 mil tokens de entrada) não entram no cálculo: o uso do SDK não separa esses tokens.
 
