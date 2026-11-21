@@ -31,9 +31,9 @@ const noteTool = defineTool({
   approval: ({ path }) => path === 'instructions.md',
   describeApproval: ({ path, content }) => `Alterar **${path}** para:\n> ${content}`,
   execute: async ({ path, content }, { run: runContext, config }) => {
-    const known = await runContext.listMemory();
+    const known = await runContext.searchMemory('');
     runContext.stageMemory({ path, content });
-    return ok(`${path} gravado (${String(known.length)} antes, config ${String(config)}).`);
+    return ok(`${path} gravado (${String(known.memory.length)} antes, config ${String(config)}).`);
   },
 });
 

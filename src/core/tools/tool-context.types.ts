@@ -7,6 +7,10 @@ import type { MemoryAccessError } from '../routines/routines.errors';
 import type { Timer, TimerOp } from '../scheduler/scheduler.core';
 import type { RunId } from '../shared/ids';
 import type { Result } from '../shared/result';
+import type { MemoryHit } from '../memory/search.core';
+import type { SessionHit, SessionReadItem } from '../session/session-read.core';
+
+export type MemorySearchResult = Readonly<{ memory: ReadonlyArray<MemoryHit>; session: ReadonlyArray<SessionHit> }>;
 
 export type RunScope = Readonly<{
   event: EventScope;
@@ -23,7 +27,9 @@ export interface ToolRunContext {
   newId(): string;
   queue(draft: OutboxDraft): void;
   readMemory(path: string): Promise<string | null>;
-  listMemory(): Promise<ReadonlyArray<string>>;
+  searchMemory(query: string): Promise<MemorySearchResult>;
+  sessionRange(fromSeq: number, toSeq: number): Promise<ReadonlyArray<SessionReadItem>>;
+  toolOutput(callId: string): Promise<string | null>;
   checkWrite(): Result<MemoryScope, MemoryAccessError>;
   stageMemory(write: MemoryWrite): void;
   stageMemoryAfterDelivery(write: MemoryWrite): void;

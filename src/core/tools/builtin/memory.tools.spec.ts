@@ -3,7 +3,8 @@ import { fakeToolRunContext, FAKE_RUN_SCOPE, runTool } from '../../../testing/ru
 import { toolFailure } from '../../guards/tool-failure.core';
 import { PROFILE_OUTSIDE_PERSON } from '../../memory/profile.core';
 import type { MemoryAccess } from '../../routines/routine.core';
-import { memoryListTool, memoryReadTool, memoryWriteTool } from './memory.tools';
+import { memoryReadTool, memorySearchTool, memoryWriteTool } from './memory.tools';
+import { sessionReadTool } from './session.tools';
 
 describe('memory_read', () => {
   it('is a read tool that returns the file, including what the run already staged', async () => {
@@ -23,12 +24,56 @@ describe('memory_read', () => {
   });
 });
 
-describe('memory_list', () => {
-  it('lists the files, or says the memory is empty', async () => {
+describe('memory_search', () => {
+  it('is a read tool that returns metadata of the matching files and session items, not the whole content', async () => {
+    const context = fakeToolRunContext({
+      memory: { 'notes/crypto.md': '# Crypto\nmenos crypto no digest', 'notes/outro.md': 'nada a ver' },
+      session: [{ role: 'user', content: 'prefiro menos crypto' }],
+    });
+    expect(memorySearchTool).toMatchObject({ toolClass: 'read', keptInReadOnly: false });
+    const output = await runTool(memorySearchTool, { query: 'crypto' }, context);
+    expect(output).toContain('notes/crypto.md');
+    expect(output).toContain('bytes');
+    expect(output).toContain('sessão · item 1');
+    expect(output).not.toContain('notes/outro.md');
+  });
+
+  it('lists every file with an empty query, or says the memory is empty', async () => {
     const context = fakeToolRunContext({ memory: { 'notes/b.md': 'b', 'instructions.md': 'i' } });
-    expect(memoryListTool.toolClass).toBe('read');
-    expect(await runTool(memoryListTool, {}, context)).toBe('instructions.md\nnotes/b.md');
-    expect(await runTool(memoryListTool, {}, fakeToolRunContext())).toBe('Memória vazia.');
+    const output = await runTool(memorySearchTool, { query: '  ' }, context);
+    expect(output).toContain('instructions.md');
+    expect(output).toContain('notes/b.md');
+    expect(await runTool(memorySearchTool, { query: '' }, fakeToolRunContext())).toBe('Memória vazia.');
+  });
+});
+
+describe('session_read', () => {
+  const session = [
+    { role: 'user', content: 'primeira' },
+    { type: 'function_call', callId: 'c1', name: 'memory_read', arguments: '{}' },
+    { type: 'function_call_result', callId: 'c1', output: 'abcdefghij' },
+  ];
+
+  it('is a read tool that rereads items by position', async () => {
+    expect(sessionReadTool).toMatchObject({ toolClass: 'read' });
+    const output = await runTool(sessionReadTool, { from_seq: 1, to_seq: 2 }, fakeToolRunContext({ session }));
+    expect(output).toBe('[1] user: primeira\n[2] tool memory_read (call_id c1): {}');
+  });
+
+  it('reads the rest of a result by call id and offset', async () => {
+    const output = await runTool(sessionReadTool, { call_id: 'c1', offset: 4 }, fakeToolRunContext({ session }));
+    expect(output).toContain('efghij');
+    expect(output).toContain('Fim do resultado de c1 (10 bytes)');
+  });
+
+  it('prefers a result of the run in progress, which is not stored yet', async () => {
+    const context = fakeToolRunContext();
+    context.trackLiveItems([{ type: 'function_call_result', callId: 'c9', output: { type: 'text', text: 'ao vivo' } }]);
+    expect(await runTool(sessionReadTool, { call_id: 'c9' }, context)).toContain('ao vivo');
+  });
+
+  it('asks for a position or a call id', async () => {
+    expect(await runTool(sessionReadTool, {}, fakeToolRunContext())).toContain('Informe from_seq');
   });
 });
 

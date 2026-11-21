@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { AgentInputItem } from '@openai/agents';
-import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, between, desc, eq, ne, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { sessionItems, sessions } from '../db/schema';
 import { parsePauseReason, type PauseReason } from '../guards/budget.core';
 import type { SessionState } from '../worker/worker.core';
 import type { StoredSessionItem } from './window.core';
+import type { SessionHit, SessionReadItem } from './session-read.core';
 import type { EventScope, InboxKey } from '../inbox/inbox.types';
 import { sessionIdOf, type AgentId, type ConversationId, type SessionId } from '../shared/ids';
 
@@ -108,6 +109,48 @@ export class SessionRepository {
       coversThroughSeq: row.coversThroughSeq,
       item: row.item as AgentInputItem,
     }));
+  }
+
+  async readRange(sessionId: SessionId, fromSeq: number, toSeq: number): Promise<ReadonlyArray<SessionReadItem>> {
+    const rows = await this.db
+      .select({ seq: sessionItems.seq, kind: sessionItems.kind, item: sessionItems.item })
+      .from(sessionItems)
+      .where(and(eq(sessionItems.sessionId, sessionId), between(sessionItems.seq, fromSeq, toSeq)))
+      .orderBy(asc(sessionItems.seq));
+    return rows.map((row) => ({ seq: row.seq, kind: row.kind === 'summary' ? 'summary' : 'item', item: row.item }));
+  }
+
+  async resultOf(sessionId: SessionId, callId: string): Promise<unknown> {
+    const [row] = await this.db
+      .select({ item: sessionItems.item })
+      .from(sessionItems)
+      .where(
+        and(
+          eq(sessionItems.sessionId, sessionId),
+          sql`${sessionItems.item}->>'type' = 'function_call_result'`,
+          sql`${sessionItems.item}->>'callId' = ${callId}`,
+        ),
+      )
+      .limit(1);
+    return row?.item ?? null;
+  }
+
+  async search(sessionId: SessionId, query: string, limit: number): Promise<ReadonlyArray<SessionHit>> {
+    if (query === '') {
+      return [];
+    }
+    const tsQuery = sql`websearch_to_tsquery('simple', ${query})`;
+    const rows = await this.db
+      .select({
+        seq: sessionItems.seq,
+        createdAt: sessionItems.createdAt,
+        snippet: sql<string>`ts_headline('simple', ${sessionItems.item}::text, ${tsQuery}, 'MaxWords=25, MinWords=8, MaxFragments=1')`,
+      })
+      .from(sessionItems)
+      .where(and(eq(sessionItems.sessionId, sessionId), sql`${sessionItems.search} @@ ${tsQuery}`))
+      .orderBy(desc(sql`ts_rank(${sessionItems.search}, ${tsQuery})`))
+      .limit(limit);
+    return rows;
   }
 
   async appendSummary(

@@ -40,7 +40,7 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 | **tool** | Função exposta ao modelo; sempre nasce de `defineTool` | action, function |
 | **tool definition** | O que `defineTool` devolve e o `ToolRegistry` guarda: a tool do SDK pronta mais os metadados (classe, aprovação, destino, config) | tool config, tool spec (que é a entrada da factory) |
 | **tool class** | Onde o efeito da tool cai: `read` (só lê), `stage` (dentro do sistema, aplicado no commit da run) ou `external` (sai do sistema) | tool type, permission level |
-| **built-in tool** | Tool que serve um primitivo do core (`send`, `memory_read`, `memory_list`, `memory_write`); mora em `src/core/tools/builtin/` e continua declarada no agente | core tool, default tool |
+| **built-in tool** | Tool que serve um primitivo do core (`send`, `memory_read`, `memory_search`, `memory_write`, `session_read`); mora em `src/core/tools/builtin/` e continua declarada no agente | core tool, default tool |
 | **tool config** | Trecho de `agent_versions.tool_config` de uma tool, validado pelo schema dela (ex.: os webhooks que o agente pode usar) | settings, options |
 | **branded ID** | ID de entidade com tipo próprio (`AgentId`, `ConversationId`...), criado só pelos construtores de `src/core/shared/ids.ts` | typed id, opaque id |
 | **slice** | Feature em `src/features/<nome>` | module (genérico) |

@@ -34,7 +34,7 @@ import { buildAgentSpec } from './agent-spec.core';
 import { classifyRunError, errorReason } from './agent-errors';
 import { MeteredModel } from './metered-model';
 import { abortReasonOf } from './run-abort';
-import { toRunContext, type AgentRunContext, type SerializableRunContext } from './run-context';
+import { runtimeOf, toRunContext, type AgentRunContext, type SerializableRunContext } from './run-context';
 
 export const AGENT_MODEL = Symbol('AGENT_MODEL');
 
@@ -170,10 +170,10 @@ export class AgentService {
   }
 
   private windowFilter(historyLength: number): CallModelInputFilter {
-    return ({ modelData }) => ({
-      ...modelData,
-      input: [...shapeWindow(modelData.input, this.config.window, historyLength)],
-    });
+    return ({ modelData, context }) => {
+      runtimeOf({ context })?.trackLiveItems(modelData.input);
+      return { ...modelData, input: [...shapeWindow(modelData.input, this.config.window, historyLength)] };
+    };
   }
 
   private sdkMaxTurns(): number {

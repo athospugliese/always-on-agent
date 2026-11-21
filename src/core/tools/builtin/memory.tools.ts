@@ -6,6 +6,8 @@ import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../memory/profile.c
 import { describeMemoryAccessError } from '../../routines/routines.errors';
 import { err, ok } from '../../shared/result';
 import { defineTool } from '../define-tool';
+import { normalizeQuery, renderMemoryHits, renderSearch } from '../../memory/search.core';
+import { renderSessionHits } from '../../session/session-read.core';
 
 export const memoryReadTool = defineTool({
   name: 'memory_read',
@@ -24,16 +26,19 @@ export const memoryReadTool = defineTool({
   },
 });
 
-export const memoryListTool = defineTool({
-  name: 'memory_list',
-  description: 'Lista os arquivos da memória do usuário.',
-  instructions: 'memory_list mostra todos os arquivos.',
-  parameters: z.object({}),
+export const memorySearchTool = defineTool({
+  name: 'memory_search',
+  description:
+    'Busca por texto nas notas, na wiki e na sessão desta conversa. Devolve só metadados (caminho, título, data, tamanho e trecho); abra o que importar com memory_read ou session_read. Com query vazia, lista todos os arquivos da memória.',
+  instructions:
+    'Antes de responder sobre algo que pode já ter sido dito ou anotado, busque com memory_search e abra só o que os metadados indicarem.',
+  parameters: z.object({ query: z.string().describe('Palavras a buscar; vazio lista os arquivos.') }),
   toolClass: 'read',
   approval: 'never',
-  execute: async (_input, { run }) => {
-    const paths = await run.listMemory();
-    return ok(paths.length === 0 ? 'Memória vazia.' : paths.join('\n'));
+  execute: async ({ query }, { run }) => {
+    const found = await run.searchMemory(query);
+    const normalized = normalizeQuery(query);
+    return ok(renderSearch(normalized, [...renderMemoryHits(found.memory), ...renderSessionHits(found.session)]));
   },
 });
 

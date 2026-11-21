@@ -16,18 +16,29 @@ import { checkWriteAccess, readableScopes } from '../routines/routine.core';
 import type { MemoryAccessError } from '../routines/routines.errors';
 import { applyTimerOps, type Timer, type TimerOp } from '../scheduler/scheduler.core';
 import type { Result } from '../shared/result';
-import type { RunScope, ToolRunContext } from '../tools/tool-context.types';
+import type { MemorySearchResult, RunScope, ToolRunContext } from '../tools/tool-context.types';
+import { normalizeQuery, SEARCH_MAX_HITS, type MemoryHit } from '../memory/search.core';
+import { outputTextOf, type SessionHit, type SessionReadItem } from '../session/session-read.core';
+import { z } from 'zod';
+
+const resultOutputSchema = z.object({ type: z.literal('function_call_result'), callId: z.string(), output: z.unknown() });
 
 export interface MemoryStore {
   loadVersioned(scope: MemoryScope, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, VersionedFile>>;
-  listPaths(scope: MemoryScope): Promise<ReadonlyArray<string>>;
+  search(scopes: ReadonlyArray<MemoryScope>, query: string, limit: number): Promise<ReadonlyArray<MemoryHit>>;
+}
+
+export interface SessionStore {
+  range(fromSeq: number, toSeq: number): Promise<ReadonlyArray<SessionReadItem>>;
+  resultOf(callId: string): Promise<unknown>;
+  search(query: string, limit: number): Promise<ReadonlyArray<SessionHit>>;
 }
 
 export interface TimerStore {
   listActive(key: InboxKey): Promise<ReadonlyArray<Timer>>;
 }
 
-export type RunStores = Readonly<{ memory: MemoryStore; timers: TimerStore; newId: () => string }>;
+export type RunStores = Readonly<{ memory: MemoryStore; timers: TimerStore; session: SessionStore; newId: () => string }>;
 
 export class AgentRunContext implements ToolRunContext {
   private readonly drafts: OutboxDraft[] = [];
@@ -36,6 +47,7 @@ export class AgentRunContext implements ToolRunContext {
   private readonly timerOps: TimerOp[] = [];
   private readonly outputCuts: string[] = [];
   private readonly readVersions = new Map<string, MemoryVersion | null>();
+  private readonly liveResults = new Map<string, string>();
 
   constructor(
     readonly scope: RunScope,
@@ -105,12 +117,35 @@ export class AgentRunContext implements ToolRunContext {
     return mergeStaged(persisted, this.memoryWrites).get(path) ?? null;
   }
 
-  async listMemory(): Promise<ReadonlyArray<string>> {
-    const persisted: string[] = [];
-    for (const scope of this.readableScopes()) {
-      persisted.push(...(await this.stores.memory.listPaths(scope)));
+  async searchMemory(query: string): Promise<MemorySearchResult> {
+    const normalized = normalizeQuery(query);
+    const [memoryHits, sessionHits] = await Promise.all([
+      this.stores.memory.search(this.readableScopes(), normalized, SEARCH_MAX_HITS),
+      this.stores.session.search(normalized, SEARCH_MAX_HITS),
+    ]);
+    return { memory: memoryHits, session: sessionHits };
+  }
+
+  sessionRange(fromSeq: number, toSeq: number): Promise<ReadonlyArray<SessionReadItem>> {
+    return this.stores.session.range(fromSeq, toSeq);
+  }
+
+  async toolOutput(callId: string): Promise<string | null> {
+    const staged = this.liveResults.get(callId);
+    if (staged !== undefined) {
+      return staged;
     }
-    return [...new Set([...persisted, ...this.memoryWrites.map((write) => write.path)])].sort();
+    const stored = resultOutputSchema.safeParse(await this.stores.session.resultOf(callId));
+    return stored.success ? outputTextOf(stored.data.output) : null;
+  }
+
+  trackLiveItems(items: ReadonlyArray<unknown>): void {
+    for (const item of items) {
+      const result = resultOutputSchema.safeParse(item);
+      if (result.success) {
+        this.liveResults.set(result.data.callId, outputTextOf(result.data.output));
+      }
+    }
   }
 
   versioned(writes: ReadonlyArray<MemoryWrite>): ReadonlyArray<VersionedWrite> {

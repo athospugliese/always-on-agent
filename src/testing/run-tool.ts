@@ -1,4 +1,5 @@
-import { AgentRunContext, type MemoryStore, type TimerStore } from '../core/agent/run-context';
+import { z } from 'zod';
+import { AgentRunContext, type MemoryStore, type SessionStore, type TimerStore } from '../core/agent/run-context';
 import { writeScopeFor, type VersionedFile } from '../core/memory/memory.core';
 import { FULL_MEMORY_ACCESS } from '../core/routines/routine.core';
 import type { Timer } from '../core/scheduler/scheduler.core';
@@ -10,6 +11,7 @@ export type FakeRunState = Readonly<{
   scope: Partial<RunScope>;
   memory: Readonly<Record<string, string>>;
   timers: ReadonlyArray<Timer>;
+  session: ReadonlyArray<unknown>;
 }>;
 
 export type FakeToolRunContext = AgentRunContext;
@@ -45,9 +47,49 @@ const memoryStoreOf = (scope: RunScope, files: FakeRunState['memory']): MemorySt
             : [],
         ),
       ),
-    listPaths: (memoryScope) => Promise.resolve(holds(memoryScope.kind) ? Object.keys(files) : []),
+    search: (scopes, query) =>
+      Promise.resolve(
+        scopes.some((memoryScope) => holds(memoryScope.kind))
+          ? Object.entries(files)
+              .filter(([path, content]) => query === '' || `${path} ${content}`.includes(query))
+              .map(([path, content]) => ({
+                scope: writeScopeFor(scope.event).kind,
+                path,
+                title: null,
+                updatedAt: scope.now,
+                bytes: content.length,
+                snippet: query === '' ? '' : content.slice(0, 80),
+              }))
+          : [],
+      ),
   };
 };
+
+const resultSchema = z.object({ type: z.literal('function_call_result'), callId: z.string() });
+
+const sessionStoreOf = (items: FakeRunState['session']): SessionStore => ({
+  range: (fromSeq, toSeq) =>
+    Promise.resolve(
+      items.flatMap((item, index) =>
+        index + 1 >= fromSeq && index + 1 <= toSeq ? [{ seq: index + 1, kind: 'item' as const, item }] : [],
+      ),
+    ),
+  resultOf: (callId) =>
+    Promise.resolve(
+      items.find((item) => {
+        const result = resultSchema.safeParse(item);
+        return result.success && result.data.callId === callId;
+      }) ?? null,
+    ),
+  search: (query) =>
+    Promise.resolve(
+      items.flatMap((item, index) =>
+        query !== '' && JSON.stringify(item).includes(query)
+          ? [{ seq: index + 1, createdAt: FAKE_RUN_SCOPE.now, snippet: JSON.stringify(item).slice(0, 80) }]
+          : [],
+      ),
+    ),
+});
 
 const timerStoreOf = (timers: ReadonlyArray<Timer>): TimerStore => ({
   listActive: () => Promise.resolve(timers),
@@ -67,6 +109,7 @@ export const fakeToolRunContext = (overrides: Partial<FakeRunState> = {}): FakeT
   return new AgentRunContext(scope, {
     memory: memoryStoreOf(scope, overrides.memory ?? {}),
     timers: timerStoreOf(overrides.timers ?? []),
+    session: sessionStoreOf(overrides.session ?? []),
     newId: countingIds(),
   });
 };

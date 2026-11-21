@@ -32,7 +32,7 @@ describe('fakeToolRunContext', () => {
     expect(await context.readMemory('notes/b.md')).toBeNull();
     context.stageMemory({ path: 'notes/b.md', content: 'b' });
     context.stageMemoryAfterDelivery({ path: 'sent/recent.md', content: 'c' });
-    expect(await context.listMemory()).toEqual(['notes/a.md', 'notes/b.md']);
+    expect((await context.searchMemory('')).memory.map((hit) => hit.path)).toEqual(['notes/a.md']);
     expect(context.stagedMemory()).toEqual([{ path: 'notes/b.md', content: 'b' }]);
     expect(context.stagedAfterDelivery()).toEqual([{ path: 'sent/recent.md', content: 'c' }]);
   });

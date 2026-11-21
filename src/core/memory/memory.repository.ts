@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { memory } from '../db/schema';
-import type { MemoryScope, MemoryWrite, VersionedFile, VersionedWrite } from './memory.core';
+import type { MemoryScope, MemoryScopeKind, MemoryWrite, VersionedFile, VersionedWrite } from './memory.core';
+import { titleOf, type MemoryHit } from './search.core';
 import type { AgentId, PersonId } from '../shared/ids';
 
 const agentOf = (scope: MemoryScope): AgentId | null => (scope.kind === 'org' ? null : scope.agentId);
@@ -38,6 +39,37 @@ export class MemoryRepository {
       .where(matchesScope(scope))
       .orderBy(asc(memory.path));
     return rows.map((row) => row.path);
+  }
+
+  async search(scopes: ReadonlyArray<MemoryScope>, query: string, limit: number): Promise<ReadonlyArray<MemoryHit>> {
+    if (scopes.length === 0) {
+      return [];
+    }
+    const tsQuery = sql`websearch_to_tsquery('simple', ${query})`;
+    const inScopes = or(...scopes.map(matchesScope));
+    const rows = await this.db
+      .select({
+        scope: memory.scope,
+        path: memory.path,
+        content: memory.content,
+        updatedAt: memory.updatedAt,
+        snippet:
+          query === ''
+            ? sql<string>`''`
+            : sql<string>`ts_headline('simple', ${memory.content}, ${tsQuery}, 'MaxWords=25, MinWords=8, MaxFragments=1')`,
+      })
+      .from(memory)
+      .where(query === '' ? inScopes : and(inScopes, sql`${memory.search} @@ ${tsQuery}`))
+      .orderBy(query === '' ? asc(memory.path) : desc(sql`ts_rank(${memory.search}, ${tsQuery})`))
+      .limit(limit);
+    return rows.map((row) => ({
+      scope: row.scope as MemoryScopeKind,
+      path: row.path,
+      title: titleOf(row.content),
+      updatedAt: row.updatedAt,
+      bytes: Buffer.byteLength(row.content),
+      snippet: row.snippet,
+    }));
   }
 
   async loadVersioned(scope: MemoryScope, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, VersionedFile>> {

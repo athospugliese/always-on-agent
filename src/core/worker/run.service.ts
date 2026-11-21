@@ -684,7 +684,16 @@ export class RunService {
           memoryAccess: mode.routine?.memoryAccess ?? FULL_MEMORY_ACCESS,
           toolConfig: agent.version.toolConfig,
         },
-        { memory: this.memory, timers: this.timers, newId: randomUUID },
+        {
+          memory: this.memory,
+          timers: this.timers,
+          session: {
+            range: (fromSeq, toSeq) => this.sessions.readRange(sessionId, fromSeq, toSeq),
+            resultOf: (callId) => this.sessions.resultOf(sessionId, callId),
+            search: (query, limit) => this.sessions.search(sessionId, query, limit),
+          },
+          newId: randomUUID,
+        },
       ),
     };
   }

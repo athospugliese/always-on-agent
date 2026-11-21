@@ -6,6 +6,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ## [Unreleased]
 
 ### Added
+- Tool `session_read` (leitura): relê trechos da própria sessão por posição (até 20 itens) ou o resto de um resultado cortado na janela por `call_id` e deslocamento, inclusive da run em andamento.
+- Tool `memory_search` (leitura): busca full-text do Postgres nas notas, na wiki e na sessão da conversa e devolve só metadados (caminho, título, data, tamanho e trecho), com até 20 resultados e 8 KB. Com a busca vazia, lista os arquivos.
 - Compactação reversível da sessão: quando a janela estimada passa de 24 mil tokens, uma run de sistema com o modelo rápido grava um item de resumo que cobre tudo menos os 20 itens mais recentes, sem apagar nada, e acrescenta os fatos duradouros a `notes/fatos.md` com evidência e status. O resumo guarda decisões, pendências, tarefas abertas e preferências, cita os itens de origem e descarta saídas repetidas; o custo entra em `run_usage` com iniciador `system`.
 - A janela de cada run é montada por função pura a partir da sessão: último resumo mais os itens depois dele. Resultados de tool com mais de 3 turnos entram como marcador com o `call_id`, e um resultado acima de 40 KB é cortado só na janela, com o `call_id` e o deslocamento para ler o resto.
 - Teto do contexto injetado (`instructions.md` e `notes/index.md` de cada escopo): acima de 200 linhas ou 16 KB, o começo é cortado, o agente recebe um aviso para descer o detalhe para uma nota e o recibo ganha o corte `injectedContext`. Se a wiki do agente existir, entra só o link para `wiki/index.md`.
@@ -64,6 +66,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - A conferência das tools dos agentes na subida da app só registra o erro quando a consulta falha, em vez de derrubar a app.
 - As seções de tool do prompt saem na mesma ordem das tools (por unidade de código), sem depender do locale.
 - Registrar dois senders para o mesmo canal passa a falhar na subida da app, em vez de o segundo substituir o primeiro calado.
+
+### Removed
+- Tool `memory_list`: absorvida pelo `memory_search` com busca vazia. `ferro` e `arquivista` trocam o nome e ganham `session_read` (versão 3 no banco da app).
 
 ## [0.9.0] - 2026-11-21
 

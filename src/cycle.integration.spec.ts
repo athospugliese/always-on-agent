@@ -215,7 +215,8 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       [
         'send',
         'memory_read',
-        'memory_list',
+        'memory_search',
+        'session_read',
         'memory_write',
         'timer_followup',
         'timer_schedule',
@@ -605,7 +606,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
   it('warns on a repeated tool call and cuts the run on the fifth repeat', async () => {
     const conversationId = conversation();
-    const listCall = () => [functionCall('memory_list', {}, { callId: `call-${randomUUID()}` })];
+    const listCall = () => [functionCall('memory_search', { query: '' }, { callId: `call-${randomUUID()}` })];
     const callsBefore = model.calls.length;
     model.enqueue(listCall(), listCall(), listCall(), listCall(), listCall());
     await inbox.enqueue(message(conversationId, `loop-${conversationId}`, 'liste a memória até achar algo'));
@@ -617,10 +618,10 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(JSON.stringify(runCalls[2]?.request.input)).not.toContain('Aviso do sistema');
     const texts = await textsOf(conversationId);
     expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain('`memory_list` se repetiu 5 vezes');
+    expect(texts[0]).toContain('`memory_search` se repetiu 5 vezes');
     const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
     expect(receipt?.outcome).toBe('stopped');
-    expect(receipt?.cuts).toEqual([{ kind: 'repeatedCall', detail: 'memory_list' }]);
+    expect(receipt?.cuts).toEqual([{ kind: 'repeatedCall', detail: 'memory_search' }]);
     expect((await sessionOf(conversationId))?.status).toBe('active');
     const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? sessionIdOf('')));
@@ -679,6 +680,40 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await db
       .delete(memory)
       .where(and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'agent'), inArray(memory.path, ['notes/fatos.md', 'notes/index.md'])));
+  });
+
+  it('searches notes and the session with Postgres full-text and rereads an old item by position', async () => {
+    const conversationId = conversation();
+    const sessionId = sessionIdOf(randomUUID());
+    const path = `notes/busca-${conversationId.slice(0, 8)}.md`;
+    await db.insert(sessions).values({ id: sessionId, orgId, agentId: mainAgentId, conversationId, status: 'active' });
+    await db.insert(sessionItems).values([
+      { sessionId, seq: 1, item: { role: 'user', content: 'o servidor zeppelin caiu ontem' } },
+      { sessionId, seq: 2, item: { role: 'assistant', content: [{ type: 'output_text', text: 'anotado' }] } },
+    ]);
+    await app.get(MemoryRepository).writeGuarded(
+      db,
+      { kind: 'agent', orgId, agentId: mainAgentId },
+      { path, content: '# Zeppelin\nservidor de build zeppelin', expected: { kind: 'absent' } },
+      randomUUID,
+    );
+    const callsBefore = model.calls.length;
+    model.enqueue(
+      [functionCall('memory_search', { query: 'zeppelin' }, { callId: `call-${randomUUID()}` })],
+      [functionCall('session_read', { from_seq: 1, to_seq: 1 }, { callId: `call-${randomUUID()}` })],
+      [assistantMessage('ok')],
+    );
+    try {
+      await inbox.enqueue(message(conversationId, `sr-${conversationId}`, 'o que houve com o zeppelin?'));
+      await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+      const afterSearch = JSON.stringify(model.calls[callsBefore + 1]?.request.input);
+      expect(afterSearch).toContain(`memória agent · ${path} · \\"Zeppelin\\"`);
+      expect(afterSearch).toContain('sessão · item 1');
+      const afterRead = JSON.stringify(model.calls[callsBefore + 2]?.request.input);
+      expect(afterRead).toContain('[1] user: o servidor zeppelin caiu ontem');
+    } finally {
+      await db.delete(memory).where(eq(memory.path, path));
+    }
   });
 
   it('cuts a tool result above 40 KB in the window, keeps it whole in the session and says where to read the rest', async () => {
