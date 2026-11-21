@@ -18,29 +18,19 @@ export type RunFailureKind =
 export type StagedEffects = Readonly<{
   drafts: ReadonlyArray<OutboxDraft>;
   memoryWrites: ReadonlyArray<MemoryWrite>;
+  deliveryWrites: ReadonlyArray<MemoryWrite>;
   timerOps: ReadonlyArray<TimerOp>;
 }>;
 
 export type RunOutcome =
   | Readonly<{ kind: 'deferred'; state: string; requests: ReadonlyArray<ApprovalRequest>; effects: StagedEffects }>
-  | Readonly<{
-      kind: 'completed';
-      drafts: ReadonlyArray<OutboxDraft>;
-      memoryWrites: ReadonlyArray<MemoryWrite>;
-      timerOps: ReadonlyArray<TimerOp>;
-    }>
+  | (Readonly<{ kind: 'completed' }> & StagedEffects)
   | Readonly<{ kind: 'failed'; failure: RunFailureKind; reason: string }>
   | Readonly<{ kind: 'aborted'; reason: 'duration' | 'stop' }>;
 
 export type RunPlan =
   | Readonly<{ kind: 'defer'; state: string; requests: ReadonlyArray<ApprovalRequest>; effects: StagedEffects }>
-  | Readonly<{
-      kind: 'commit';
-      drafts: ReadonlyArray<OutboxDraft>;
-      memoryWrites: ReadonlyArray<MemoryWrite>;
-      timerOps: ReadonlyArray<TimerOp>;
-      note: string | null;
-    }>
+  | (Readonly<{ kind: 'commit'; note: string | null }> & StagedEffects)
   | Readonly<{ kind: 'retry'; reason: string }>
   | Readonly<{ kind: 'fail'; reason: string }>
   | Readonly<{ kind: 'abort'; reason: 'duration' | 'stop' }>;
@@ -67,16 +57,33 @@ export const planRunOutcome = (outcome: RunOutcome, attempts: number, maxAttempt
         kind: 'defer',
         state: outcome.state,
         requests: outcome.requests,
-        effects: { ...outcome.effects, memoryWrites: latestWrites(outcome.effects.memoryWrites) },
+        effects: {
+          ...outcome.effects,
+          memoryWrites: latestWrites(outcome.effects.memoryWrites),
+          deliveryWrites: latestWrites(outcome.effects.deliveryWrites),
+        },
       };
     case 'completed':
-      return { kind: 'commit', drafts: outcome.drafts, memoryWrites: latestWrites(outcome.memoryWrites),
-        timerOps: outcome.timerOps, note: null };
+      return {
+        kind: 'commit',
+        drafts: outcome.drafts,
+        memoryWrites: latestWrites(outcome.memoryWrites),
+        deliveryWrites: latestWrites(outcome.deliveryWrites),
+        timerOps: outcome.timerOps,
+        note: null,
+      };
     case 'aborted':
       return { kind: 'abort', reason: outcome.reason };
     case 'failed':
       if (outcome.failure === 'modelRefusal' || outcome.failure === 'guardrail') {
-        return { kind: 'commit', drafts: [], memoryWrites: [], timerOps: [], note: `${outcome.failure}: ${outcome.reason}` };
+        return {
+          kind: 'commit',
+          drafts: [],
+          memoryWrites: [],
+          deliveryWrites: [],
+          timerOps: [],
+          note: `${outcome.failure}: ${outcome.reason}`,
+        };
       }
       return retryable(outcome.failure, attempts, maxAttempts)
         ? { kind: 'retry', reason: `${outcome.failure}: ${outcome.reason}` }

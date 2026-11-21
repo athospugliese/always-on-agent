@@ -49,9 +49,17 @@ export const memoryWriteTool = tool({
   name: 'memory_write',
   description:
     'Grava (substitui) um arquivo da memória: instructions.md, profile.md (frontmatter com o fuso da pessoa, ex.: "timezone: America/Sao_Paulo") ou notes/<nome>.md. Vale ao fim da run. Alterar instructions.md pede aprovação do usuário.',
-  parameters: z.object({ path: z.string(), content: z.string() }),
+  parameters: z.object({
+    path: z.string(),
+    content: z.string(),
+    after_delivery: z
+      .boolean()
+      .nullable()
+      .default(null)
+      .describe('true = a escrita só vale se as mensagens desta run forem entregues (ex.: marcador do que foi reportado).'),
+  }),
   needsApproval: (_runContext, { path }) => Promise.resolve(path === INSTRUCTIONS_PATH),
-  execute: ({ path, content }, runContext): string => {
+  execute: ({ path, content, after_delivery: afterDelivery }, runContext): string => {
     const context = contextOf(runContext);
     if (context === undefined) {
       return NO_CONTEXT;
@@ -63,6 +71,10 @@ export const memoryWriteTool = tool({
     const planned = planMemoryWrite(path, content);
     if (!planned.ok) {
       return toolFailure(describeMemoryError(planned.error));
+    }
+    if (afterDelivery === true) {
+      context.stageMemoryAfterDelivery(planned.value);
+      return `${path} gravado quando as mensagens desta run forem entregues.`;
     }
     context.stageMemory(planned.value);
     return `${path} gravado.`;

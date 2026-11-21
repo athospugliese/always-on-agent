@@ -21,6 +21,7 @@ import {
   memory,
   orgs,
   outbox,
+  pendingMemoryWrites,
   people,
   routines,
   runUsage,
@@ -32,6 +33,7 @@ import { RUN_PRIORITY, runJobId } from './core/inbox/inbox.core';
 import { InboxService } from './core/inbox/inbox.service';
 import { RUNS_QUEUE, TriggerService } from './core/trigger/trigger.service';
 import { OrgRepository } from './core/org/org.repository';
+import { ChannelRegistry } from './core/registry/channel.registry';
 import { ChatModule } from './features/chat/chat.module';
 import { MemoryModule } from './features/memory/memory.module';
 import { TimersModule } from './features/timers/timers.module';
@@ -175,6 +177,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       await db.delete(sessions).where(inArray(sessions.id, sessionIds));
     }
     await db.delete(outbox).where(eq(outbox.orgId, orgId));
+    await db.delete(pendingMemoryWrites).where(eq(pendingMemoryWrites.orgId, orgId));
     await db.delete(runUsage).where(eq(runUsage.orgId, orgId));
     await db.delete(memory).where(eq(memory.orgId, orgId));
     await db.delete(timers).where(eq(timers.orgId, orgId));
@@ -801,6 +804,69 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const [receipt] = await db.select().from(runUsage).where(eq(runUsage.routineId, routine.id));
     expect(receipt).toMatchObject({ outcome: 'paused', initiatorKind: 'routine' });
     expect(receipt?.cuts).toEqual([{ kind: 'duration', detail: 'pausa' }]);
+  });
+
+  type ProbeOutcome = 'ok' | 'fail';
+  const probe: { release: (outcome: ProbeOutcome) => void; register: () => void } = {
+    release: () => undefined,
+    register() {
+      app.get(ChannelRegistry).register({
+        channel: 'probe',
+        send: () =>
+          new Promise((resolve) => {
+            probe.release = (outcome) => {
+              resolve(
+                outcome === 'ok'
+                  ? { ok: true as const, value: undefined }
+                  : { ok: false as const, error: { kind: 'permanent' as const, reason: 'canal recusou' } },
+              );
+            };
+          }),
+      });
+    },
+  };
+
+  const probeMessage = (conversationId: string, sourceId: string, text: string) => ({
+    ...message(conversationId, sourceId, text),
+    payload: { channelId: 'probe-chan', text, replyChannel: 'probe' },
+  });
+
+  const markedTurns = (path: string) => [
+    [functionCall('memory_write', { path, content: 'reportado', after_delivery: true }, { callId: `call-${randomUUID()}` })],
+    [functionCall('send', { text: 'resumo do dia' }, { callId: `call-${randomUUID()}` })],
+    [assistantMessage('ok')],
+  ];
+
+  it('applies a delivery-dependent write only after the message is sent', async () => {
+    probe.register();
+    const conversationId = conversation();
+    const path = `notes/marcador-${conversationId.slice(0, 8)}.md`;
+    model.enqueue(...markedTurns(path));
+    await inbox.enqueue(probeMessage(conversationId, `mark-${conversationId}`, 'mande o resumo'));
+    await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path))).length === 1);
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    expect(await db.select().from(memory).where(eq(memory.path, path))).toHaveLength(0);
+
+    probe.release('ok');
+    await waitFor(async () => (await db.select().from(memory).where(eq(memory.path, path))).length === 1);
+    const [pendingRow] = await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path));
+    expect(pendingRow?.status).toBe('applied');
+    expect((await outboxOf(conversationId))[0]?.status).toBe('sent');
+  });
+
+  it('discards a delivery-dependent write when the delivery fails for good', async () => {
+    probe.register();
+    const conversationId = conversation();
+    const path = `notes/marcador-${conversationId.slice(0, 8)}.md`;
+    model.enqueue(...markedTurns(path));
+    await inbox.enqueue(probeMessage(conversationId, `markfail-${conversationId}`, 'mande o resumo'));
+    await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path))).length === 1);
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+
+    probe.release('fail');
+    await waitFor(async () => (await outboxOf(conversationId))[0]?.status === 'failed');
+    await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path)))[0]?.status === 'discarded');
+    expect(await db.select().from(memory).where(eq(memory.path, path))).toHaveLength(0);
   });
 
   it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {

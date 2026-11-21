@@ -58,6 +58,8 @@ import {
 } from '../routines/routine.core';
 import { RoutineRepository } from '../routines/routine.repository';
 import { PersonTimezoneService } from '../memory/person-timezone.service';
+import { deliveryWritesTarget } from '../memory/pending-writes.core';
+import { PendingWritesRepository } from '../memory/pending-writes.repository';
 import { priceOf } from '../usage/model-pricing.core';
 import { RunMeter } from '../usage/run-meter';
 import { RunUsageRepository } from '../usage/run-usage.repository';
@@ -137,6 +139,7 @@ export class RunService {
     private readonly usage: RunUsageRepository,
     private readonly routines: RoutineRepository,
     private readonly timezones: PersonTimezoneService,
+    private readonly pendingWrites: PendingWritesRepository,
   ) {}
 
   async processInbox(key: InboxKey): Promise<void> {
@@ -608,6 +611,11 @@ export class RunService {
         avatarUrl: frame.agent.identity.avatarUrl,
       });
       await this.memory.upsert(tx, context.writeScope(), effects.memoryWrites, randomUUID);
+      if (deliveryWritesTarget(effects.drafts.length) === 'pending') {
+        await this.pendingWrites.insert(tx, runId, context.writeScope(), effects.deliveryWrites, randomUUID);
+      } else {
+        await this.memory.upsert(tx, context.writeScope(), effects.deliveryWrites, randomUUID);
+      }
       await this.timers.applyOps(tx, scope, effects.timerOps);
       if (deferral !== null) {
         await this.approvals.insert(tx, scope, sessionId, deferral.approvals);

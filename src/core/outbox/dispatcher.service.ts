@@ -1,5 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { APP_CONFIG } from '../config/config.module';
+import { DB, type Database } from '../db/db.module';
+import { MemoryRepository } from '../memory/memory.repository';
+import { groupByScope, planDeliveryEffect } from '../memory/pending-writes.core';
+import { PendingWritesRepository } from '../memory/pending-writes.repository';
 import type { AppConfig } from '../config/config.core';
 import { ChannelRegistry, type Delivery, type DeliveryError } from '../registry/channel.registry';
 import { assertNever } from '../shared/assert-never';
@@ -15,8 +20,11 @@ export class DispatcherService {
   private readonly logger = new Logger(DispatcherService.name);
 
   constructor(
+    @Inject(DB) private readonly db: Database,
     private readonly repository: OutboxRepository,
     private readonly channels: ChannelRegistry,
+    private readonly pendingWrites: PendingWritesRepository,
+    private readonly memory: MemoryRepository,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -48,19 +56,46 @@ export class DispatcherService {
     return sender.sendApprovalRequest(delivery, message.approvalId);
   }
 
+  private async settle(message: OutboxMessage, delivery: 'sent' | 'failed'): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const pending = await this.pendingWrites.lockPending(tx, message.runId);
+      const fenced =
+        delivery === 'sent'
+          ? await this.repository.markSent(tx, message.id, message.attempts)
+          : await this.repository.markFailed(tx, message.id, message.attempts);
+      const unsent = pending.length === 0 ? 0 : await this.repository.unsentCount(tx, message.runId);
+      const effect = planDeliveryEffect(delivery, fenced, pending.length, unsent);
+      switch (effect.kind) {
+        case 'none':
+          return;
+        case 'apply':
+          for (const group of groupByScope(pending)) {
+            await this.memory.upsert(tx, group.scope, group.writes, randomUUID);
+          }
+          await this.pendingWrites.settle(tx, pending.map((entry) => entry.id), 'applied');
+          this.logger.log(`delivery effects applied run=${message.runId} writes=${String(pending.length)}`);
+          return;
+        case 'discard':
+          await this.pendingWrites.settle(tx, pending.map((entry) => entry.id), 'discarded');
+          this.logger.warn(`delivery effects discarded run=${message.runId} writes=${String(pending.length)}`);
+          return;
+      }
+    });
+  }
+
   private async deliver(message: OutboxMessage): Promise<void> {
     const outcome = await this.send(message);
     const plan = planDelivery(outcome, message.attempts, this.config.outboxMaxAttempts);
     switch (plan.kind) {
       case 'markSent':
-        await this.repository.markSent(message.id, message.attempts);
+        await this.settle(message, 'sent');
         this.logger.log(`outbox sent id=${message.id} channel=${message.channel}`);
         return;
       case 'retryLater':
         this.logger.warn(`outbox retry id=${message.id} attempts=${String(message.attempts)} reason=${plan.reason}`);
         return;
       case 'markFailed':
-        await this.repository.markFailed(message.id, message.attempts);
+        await this.settle(message, 'failed');
         this.logger.error(`outbox failed id=${message.id} reason=${plan.reason}`);
         return;
       default:

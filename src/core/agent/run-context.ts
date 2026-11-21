@@ -35,6 +35,7 @@ export type RunStores = Readonly<{ memory: MemoryStore; timers: TimerStore; newI
 export class AgentRunContext {
   private readonly drafts: OutboxDraft[] = [];
   private readonly memoryWrites: MemoryWrite[] = [];
+  private readonly deliveryWrites: MemoryWrite[] = [];
   private readonly timerOps: TimerOp[] = [];
 
   constructor(
@@ -80,6 +81,14 @@ export class AgentRunContext {
 
   stagedMemory(): ReadonlyArray<MemoryWrite> {
     return [...this.memoryWrites];
+  }
+
+  stageMemoryAfterDelivery(write: MemoryWrite): void {
+    this.deliveryWrites.push(write);
+  }
+
+  stagedAfterDelivery(): ReadonlyArray<MemoryWrite> {
+    return [...this.deliveryWrites];
   }
 
   async readMemory(path: string): Promise<string | null> {

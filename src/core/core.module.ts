@@ -8,6 +8,7 @@ import { RunUsageRepository } from './usage/run-usage.repository';
 import { RoutineImportService } from './routines/routine-import.service';
 import { RoutineRepository } from './routines/routine.repository';
 import { PersonTimezoneService } from './memory/person-timezone.service';
+import { PendingWritesRepository } from './memory/pending-writes.repository';
 import { OrgRepository } from './org/org.repository';
 import { APP_CONFIG, ConfigModule } from './config/config.module';
 import type { AppConfig } from './config/config.core';
@@ -73,6 +74,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
     RunUsageRepository,
     RoutineRepository,
     RoutineImportService,
+    PendingWritesRepository,
     PersonTimezoneService,
     TimerRepository,
     SchedulerService,

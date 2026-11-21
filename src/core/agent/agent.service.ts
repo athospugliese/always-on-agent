@@ -124,6 +124,7 @@ export class AgentService {
     const effects = {
       drafts: context.queuedDrafts(),
       memoryWrites: context.stagedMemory(),
+      deliveryWrites: context.stagedAfterDelivery(),
       timerOps: context.stagedTimers(),
     };
     const requests = (result.interruptions ?? [])
