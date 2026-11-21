@@ -1,6 +1,8 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Global, Inject, Module, type OnApplicationBootstrap } from '@nestjs/common';
-import { AGENT_MODEL, AgentService } from './agent/agent.service';
+import { AGENT_MODEL, AgentService, type AgentModelResolver } from './agent/agent.service';
+import { AgentRepository } from './agents/agent.repository';
+import { OrgRepository } from './org/org.repository';
 import { APP_CONFIG, ConfigModule } from './config/config.module';
 import type { AppConfig } from './config/config.core';
 import { DbModule } from './db/db.module';
@@ -22,7 +24,7 @@ import { OUTBOX_QUEUE, RUNS_QUEUE, TIMERS_QUEUE, TriggerService } from './trigge
 import { RunProcessor } from './worker/run.processor';
 import { RunService } from './worker/run.service';
 import { SweepService } from './worker/sweep.service';
-import { UserLockService } from './worker/user-lock.service';
+import { RunLockService } from './worker/run-lock.service';
 
 const DISPATCH_INTERVAL_MS = 2_000;
 
@@ -41,8 +43,15 @@ const DISPATCH_INTERVAL_MS = 2_000;
     BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }),
   ],
   providers: [
-    { provide: AGENT_MODEL, inject: [APP_CONFIG], useFactory: (config: AppConfig) => config.modelFast },
+    {
+      provide: AGENT_MODEL,
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig): AgentModelResolver => (alias) =>
+        alias === 'strong' ? config.modelStrong : config.modelFast,
+    },
     AgentService,
+    AgentRepository,
+    OrgRepository,
     ToolRegistry,
     EventRouter,
     ChannelRegistry,
@@ -58,12 +67,12 @@ const DISPATCH_INTERVAL_MS = 2_000;
     SchedulerProcessor,
     DispatcherService,
     DispatcherProcessor,
-    UserLockService,
+    RunLockService,
     RunService,
     SweepService,
     RunProcessor,
   ],
-  exports: [InboxService, ToolRegistry, EventRouter, ChannelRegistry],
+  exports: [InboxService, ToolRegistry, EventRouter, ChannelRegistry, AgentRepository, OrgRepository, ApprovalRepository],
 })
 export class CoreModule implements OnApplicationBootstrap {
   constructor(

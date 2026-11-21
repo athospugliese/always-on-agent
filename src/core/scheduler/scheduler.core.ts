@@ -1,4 +1,4 @@
-import type { NewEvent, ReplyTarget } from '../inbox/inbox.types';
+import { CURRENT_SCHEMA_VERSION, type EventScope, type NewEvent, type ReplyTarget } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
 import { describeRecurrenceError, nextOccurrence, parseRecurrence, validateTimezone } from './recurrence.core';
 
@@ -13,7 +13,7 @@ export type TimerPayload = Readonly<{ note: string; replyTo: ReplyTarget | null 
 
 export type Timer = Readonly<{
   id: string;
-  userId: string;
+  scope: EventScope;
   kind: TimerKind;
   dueAt: Date;
   rrule: string | null;
@@ -58,10 +58,11 @@ export const planTimerFire = (timer: Timer, now: Date): TimerFire => {
     replyTo: timer.payload.replyTo,
   };
   const event: NewEvent = {
-    userId: timer.userId,
+    scope: timer.scope,
     source: TIMER_SOURCE,
     sourceId: timerSourceId(timer),
     kind: TIMER_DUE,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     payload,
   };
   if (timer.kind === 'followup' || timer.rrule === null || timer.timezone === null) {
@@ -90,7 +91,7 @@ export type ScheduleRequest = Readonly<{ note: string; rrule: string; timezone: 
 
 export type TimerScope = Readonly<{
   id: string;
-  userId: string;
+  scope: EventScope;
   now: Date;
   replyTo: ReplyTarget | null;
   activeCount: number;
@@ -117,7 +118,7 @@ export const planFollowup = (request: FollowupRequest, scope: TimerScope): Resul
   }
   return ok({
     id: scope.id,
-    userId: scope.userId,
+    scope: scope.scope,
     kind: 'followup',
     dueAt: request.dueAt,
     rrule: null,
@@ -146,7 +147,7 @@ export const planSchedule = (request: ScheduleRequest, scope: TimerScope): Resul
   }
   return ok({
     id: scope.id,
-    userId: scope.userId,
+    scope: scope.scope,
     kind: 'schedule',
     dueAt: first.value,
     rrule: request.rrule.replace(/^RRULE:/i, ''),

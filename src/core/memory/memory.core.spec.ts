@@ -44,10 +44,32 @@ describe('mergeStaged and latestWrites', () => {
 });
 
 describe('buildMemoryPreamble', () => {
-  it('renders startup files in a fixed order with placeholders', () => {
-    const preamble = buildMemoryPreamble(new Map([['notes/index.md', '- notes/crypto.md: preferências']]));
-    expect(preamble).toBe(
-      'Memória carregada no início da run:\n\n### instructions.md\n(vazio)\n\n### notes/index.md\n- notes/crypto.md: preferências',
+  it('reports an empty memory when no scope has content', () => {
+    expect(buildMemoryPreamble([{ kind: 'agent', files: new Map() }])).toBe(
+      'Memória carregada no início da run: (vazia)',
     );
+  });
+
+  it('orders scopes from the most general to the most specific', () => {
+    const preamble = buildMemoryPreamble([
+      { kind: 'person', files: new Map([['instructions.md', 'responda em inglês']]) },
+      { kind: 'org', files: new Map([['instructions.md', 'responda em português']]) },
+      { kind: 'agent', files: new Map([['notes/index.md', '- notes/crypto.md']]) },
+    ]);
+    const sections = preamble.split('\n\n').slice(1);
+    expect(sections).toEqual([
+      'Em caso de conflito, a mais específica vence: pessoa vence agente, que vence organização.',
+      '### Memória da organização — instructions.md\nresponda em português',
+      '### Memória do agente — notes/index.md\n- notes/crypto.md',
+      '### Memória da pessoa com este agente — instructions.md\nresponda em inglês',
+    ]);
+  });
+
+  it('skips files with no content', () => {
+    const preamble = buildMemoryPreamble([
+      { kind: 'agent', files: new Map([['instructions.md', '   '], ['notes/index.md', 'x']]) },
+    ]);
+    expect(preamble).not.toContain('instructions.md');
+    expect(preamble).toContain('notes/index.md');
   });
 });

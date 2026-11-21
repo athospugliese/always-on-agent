@@ -49,7 +49,7 @@ recebe evento(s) → trabalha dentro de uma **sessão** (transcript de mensagens
    - Fontes (webhooks, timers, jobs, mensagens) gravam numa inbox durável. Nunca chamam o agente direto (gera runs concorrentes e perde eventos).
    - Handler HTTP responde rápido. Checagens pesadas (ex.: prompt injection) ficam na run.
    - A inbox é a fonte da verdade: após um crash, outro worker retenta.
-   - Só **1 worker ativo por inbox**. Uma inbox por usuário para começar.
+   - Só **1 worker ativo por inbox**. Uma inbox por **agente e conversa** (`(agent_id, conversation_id)`), desde a fatia 6b.
    - Status por evento e dedupe pelo ID da origem.
    - Eventos pendentes entram em lote numa run só (várias mensagens rápidas geram uma resposta).
    - Eventos que chegam durante a run: ficam para a próxima run (padrão escolhido), entram na atual ou interrompem.
@@ -112,14 +112,15 @@ recebe evento(s) → trabalha dentro de uma **sessão** (transcript de mensagens
 
 ## Regras de arquitetura
 
-- O handler grava o evento no Postgres (`source_id` UNIQUE) e então faz
-  `queue.add('run', { userId }, { jobId: \`run-${userId}\` })`. O jobId fixo junta gatilhos repetidos (o BullMQ proíbe `:` em jobId).
-- O processor pega `pg_advisory_lock` do usuário, lê **todos** os eventos pendentes, executa uma run e marca os eventos.
-- Um sweep periódico re-enfileira usuários com eventos pendentes antigos (defesa contra perda no Redis).
+- O handler grava o evento no Postgres (`UNIQUE (agent_id, source, source_id)`) e então faz
+  `queue.add('run', { agentId, conversationId }, { jobId: \`run-${agentId}-${conversationId}\` })`. O jobId fixo junta gatilhos repetidos (o BullMQ proíbe `:` em jobId).
+- O processor pega `pg_try_advisory_lock(hashtextextended('<agentId>:<conversationId>', 0))`, lê **todos** os eventos pendentes daquele par, executa uma run e marca os eventos.
+- A mesma mensagem pode virar um evento para mais de um agente: o dedupe é por agente, e o roteamento escolhe os agentes por função pura (nome do agente no texto → agente padrão, hoje global em `DISCORD_DEFAULT_AGENT` → ignorar).
+- Um sweep periódico re-enfileira as inboxes com eventos pendentes antigos (defesa contra perda no Redis).
 - Timers: a tabela `timers` é a fonte da verdade. Jobs atrasados / `upsertJobScheduler` do BullMQ só disparam.
   Quando um timer vence, ele **insere um evento na inbox**; nunca executa o agente direto.
-- Sessão no nosso storage. Não usar estado de servidor da OpenAI (`previous_response_id`, conversations) como sessão.
-- Deferred approval: tools com `needsApproval`. Interrupção → serializar `result.state` (RunState) na sessão
+- Sessão por `(agent_id, conversation_id)`, no nosso storage. Não usar estado de servidor da OpenAI (`previous_response_id`, conversations) como sessão.
+- Deferred approval: tools com `needsApproval`. Interrupção → serializar `result.state` (RunState) e a `agent_version_id` na sessão
   → encerrar a run → resposta do usuário chega como evento → `RunState.fromString` → approve/reject → retomar.
 - Prompt caching (OpenAI, automático para prefixos de 1024 tokens ou mais): conteúdo estável primeiro (instruções, tools), volátil no fim (memória que muda, eventos).
 

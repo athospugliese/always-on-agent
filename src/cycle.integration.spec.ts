@@ -6,10 +6,25 @@ import { assistantMessage, functionCall, modelError, ScriptedModel } from '@open
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGENT_MODEL } from './core/agent/agent.service';
+import { AgentRepository } from './core/agents/agent.repository';
 import { CoreModule } from './core/core.module';
 import { DB, type Database } from './core/db/db.module';
-import { approvals, events, memory, outbox, sessionItems, sessions, timers } from './core/db/schema';
+import {
+  agentActiveVersions,
+  agentVersions,
+  agents,
+  approvals,
+  events,
+  memory,
+  orgs,
+  outbox,
+  people,
+  sessionItems,
+  sessions,
+  timers,
+} from './core/db/schema';
 import { InboxService } from './core/inbox/inbox.service';
+import { OrgRepository } from './core/org/org.repository';
 import { ChatModule } from './features/chat/chat.module';
 import { MemoryModule } from './features/memory/memory.module';
 import { TimersModule } from './features/timers/timers.module';
@@ -41,33 +56,74 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     channel: 'webhook',
     configure: () => undefined,
     names: () => ['anuncios'],
-    send: (address: string, text: string) => {
-      posted.push({ address, text });
+    send: (delivery: Readonly<{ address: string; text: string }>) => {
+      posted.push({ address: delivery.address, text: delivery.text });
       return Promise.resolve({ ok: true as const, value: undefined });
     },
   };
-  const userIds: string[] = [];
+  const conversations: string[] = [];
+  const orgId = randomUUID();
+  const personId = randomUUID();
   let app: INestApplicationContext;
   let db: Database;
   let inbox: InboxService;
+  let mainAgentId: string;
+  let otherAgentId: string;
 
-  const message = (userId: string, sourceId: string, text: string) => ({
-    userId,
+  const conversation = (): string => {
+    const id = randomUUID();
+    conversations.push(id);
+    return id;
+  };
+
+  const scopeOf = (conversationId: string, agentId?: string) => ({
+    orgId,
+    agentId: agentId ?? mainAgentId,
+    conversationId,
+    personId,
+  });
+
+  const message = (conversationId: string, sourceId: string, text: string, agentId?: string) => ({
+    scope: scopeOf(conversationId, agentId),
     source: 'discord',
     sourceId,
     kind: 'message.received',
-    payload: { channelId: 'chan-test', text },
+    schemaVersion: 2,
+    payload: { channelId: 'chan-test', text, replyChannel: 'discord' },
   });
 
-  const eventsOf = (userId: string) => db.select().from(events).where(eq(events.userId, userId));
-  const outboxOf = (userId: string) => db.select().from(outbox).where(eq(outbox.userId, userId));
+  const eventsOf = (conversationId: string) =>
+    db.select().from(events).where(eq(events.conversationId, conversationId));
+  const outboxOf = (conversationId: string) =>
+    db.select().from(outbox).where(eq(outbox.conversationId, conversationId));
+
+  const seedAgent = async (slug: string, instructions: string, toolNames: ReadonlyArray<string>) => {
+    const agentId = randomUUID();
+    const versionId = randomUUID();
+    await db.transaction(async (tx) => {
+      await app.get(AgentRepository).insertAgent(
+        tx,
+        {
+          id: agentId,
+          orgId,
+          slug,
+          displayName: slug,
+          avatarUrl: null,
+          homeConversationId: randomUUID(),
+          version: { instructions, model: 'fast', toolNames, toolConfig: {} },
+        },
+        versionId,
+      );
+    });
+    return agentId;
+  };
 
   beforeAll(async () => {
     process.env.RUN_TRIGGER_DELAY_MS = '500';
     process.env.DISCORD_WEBHOOKS = '';
     const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, MemoryModule, TimersModule, WebhooksModule] })
       .overrideProvider(AGENT_MODEL)
-      .useValue(model)
+      .useValue(() => model)
       .overrideProvider(WebhookSender)
       .useValue(fakeWebhook)
       .compile();
@@ -75,213 +131,295 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     app = await moduleRef.init();
     db = app.get(DB);
     inbox = app.get(InboxService);
+    await db.transaction(async (tx) => {
+      await app.get(OrgRepository).ensureOrg(tx, orgId, 'Org de teste');
+      await app.get(OrgRepository).ensurePerson(tx, { id: personId, orgId, displayName: 'Teste' });
+    });
+    mainAgentId = await seedAgent('tester', 'Você é o agente de teste.', [
+      'send',
+      'memory_read',
+      'memory_list',
+      'memory_write',
+      'timer_followup',
+      'timer_schedule',
+      'timer_list',
+      'timer_cancel',
+      'webhook_post',
+    ]);
+    otherAgentId = await seedAgent('tester-two', 'Você é o segundo agente de teste.', ['send']);
   });
 
   afterAll(async () => {
-    const owned = await db.select({ id: sessions.id }).from(sessions).where(inArray(sessions.userId, userIds));
+    const owned = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(inArray(sessions.conversationId, conversations));
     const sessionIds = owned.map((row) => row.id);
     if (sessionIds.length > 0) {
       await db.delete(approvals).where(inArray(approvals.sessionId, sessionIds));
       await db.delete(sessionItems).where(inArray(sessionItems.sessionId, sessionIds));
       await db.delete(sessions).where(inArray(sessions.id, sessionIds));
     }
-    await db.delete(outbox).where(inArray(outbox.userId, userIds));
-    await db.delete(memory).where(inArray(memory.userId, userIds));
-    await db.delete(timers).where(inArray(timers.userId, userIds));
-    await db.delete(events).where(inArray(events.userId, userIds));
+    await db.delete(outbox).where(eq(outbox.orgId, orgId));
+    await db.delete(memory).where(eq(memory.orgId, orgId));
+    await db.delete(timers).where(eq(timers.orgId, orgId));
+    await db.delete(events).where(eq(events.orgId, orgId));
+    for (const agentId of [mainAgentId, otherAgentId]) {
+      await db.delete(agentActiveVersions).where(eq(agentActiveVersions.agentId, agentId));
+      await db.delete(agentVersions).where(eq(agentVersions.agentId, agentId));
+      await db.delete(agents).where(eq(agents.id, agentId));
+    }
+    await db.delete(people).where(eq(people.orgId, orgId));
+    await db.delete(orgs).where(eq(orgs.id, orgId));
     await app.close();
   });
 
   it('turns a message into one outbox row and persists the session', async () => {
-    const userId = randomUUID();
-    userIds.push(userId);
+    const conversationId = conversation();
     model.enqueue(...replyTurn('olá!'));
-    expect(await inbox.enqueue(message(userId, `m-${userId}`, 'oi'))).toBe('enqueued');
-    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
-    const rows = await outboxOf(userId);
+    expect(await inbox.enqueue(message(conversationId, `m-${conversationId}`, 'oi'))).toBe('enqueued');
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    const rows = await outboxOf(conversationId);
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.body).toEqual({ address: 'chan-test', text: 'olá!' });
-    const [session] = await db.select().from(sessions).where(eq(sessions.userId, userId));
+    expect(rows[0]?.body).toEqual({
+      address: 'chan-test',
+      text: 'olá!',
+      identity: { name: 'tester', avatarUrl: null },
+    });
+    const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? ''));
     expect(items.length).toBeGreaterThanOrEqual(3);
   });
 
   it('ignores a duplicate source id', async () => {
-    const userId = randomUUID();
-    userIds.push(userId);
+    const conversationId = conversation();
     model.enqueue(...replyTurn('uma vez'));
-    expect(await inbox.enqueue(message(userId, `dup-${userId}`, 'oi'))).toBe('enqueued');
-    expect(await inbox.enqueue(message(userId, `dup-${userId}`, 'oi'))).toBe('duplicate');
-    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
-    expect(await eventsOf(userId)).toHaveLength(1);
-    expect(await outboxOf(userId)).toHaveLength(1);
+    expect(await inbox.enqueue(message(conversationId, `dup-${conversationId}`, 'oi'))).toBe('enqueued');
+    expect(await inbox.enqueue(message(conversationId, `dup-${conversationId}`, 'oi'))).toBe('duplicate');
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    expect(await eventsOf(conversationId)).toHaveLength(1);
+    expect(await outboxOf(conversationId)).toHaveLength(1);
   });
 
   it('answers a burst of messages in a single run', async () => {
-    const userId = randomUUID();
-    userIds.push(userId);
+    const conversationId = conversation();
     model.enqueue(...replyTurn('respondo as três'));
-    await Promise.all(['a', 'b', 'c'].map((text) => inbox.enqueue(message(userId, `${text}-${userId}`, text))));
-    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
-    const runIds = new Set((await eventsOf(userId)).map((event) => event.runId));
+    await Promise.all(['a', 'b', 'c'].map((text) => inbox.enqueue(message(conversationId, `${text}-${conversationId}`, text))));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    const runIds = new Set((await eventsOf(conversationId)).map((event) => event.runId));
     expect(runIds.size).toBe(1);
-    expect(await outboxOf(userId)).toHaveLength(1);
+    expect(await outboxOf(conversationId)).toHaveLength(1);
     const lastInput = JSON.stringify(model.lastCall?.request.input);
     expect(lastInput).toContain('respondo as três');
   });
 
-  const decide = (userId: string, approvalId: string, verdict: 'approved' | 'rejected', clickId: string) =>
+  const decide = (
+    conversationId: string,
+    approvalId: string,
+    verdict: 'approved' | 'rejected',
+    clickId: string,
+  ) =>
     inbox.enqueue({
-      userId,
+      scope: scopeOf(conversationId),
       source: 'discord',
       sourceId: `interaction:${clickId}`,
       kind: 'approval.decided',
+      schemaVersion: 2,
       payload: { approvalId, verdict, decidedBy: 'owner', replyTo: { channel: 'discord', address: 'chan-test' } },
     });
 
-  const sessionOf = async (userId: string) =>
-    (await db.select().from(sessions).where(eq(sessions.userId, userId)))[0];
+  const sessionOf = async (conversationId: string) =>
+    (await db.select().from(sessions).where(eq(sessions.conversationId, conversationId)))[0];
 
   it('persists a learned preference and loads it in the next run', async () => {
-    const userId = randomUUID();
-    userIds.push(userId);
+    const conversationId = conversation();
     model.enqueue(
       [functionCall('memory_write', { path: 'instructions.md', content: 'Responder sempre em inglês.' }, { callId: `call-${randomUUID()}` })],
       ...replyTurn('ok, anotado'),
     );
-    await inbox.enqueue(message(userId, `pref-${userId}`, 'sempre responda em inglês'));
-    await waitFor(async () => (await sessionOf(userId))?.status === 'awaiting_approval');
-    expect(await db.select().from(memory).where(eq(memory.userId, userId))).toHaveLength(0);
-    const [request] = await db.select().from(approvals).where(eq(approvals.userId, userId));
-    await decide(userId, request?.id ?? '', 'approved', `pref-ok-${userId}`);
-    await waitFor(async () => (await sessionOf(userId))?.status === 'active');
-    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
-    const stored = await db.select().from(memory).where(eq(memory.userId, userId));
+    await inbox.enqueue(message(conversationId, `pref-${conversationId}`, 'sempre responda em inglês'));
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'awaiting_approval');
+    expect(await db.select().from(memory).where(eq(memory.agentId, mainAgentId))).toHaveLength(0);
+    const [request] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
+    await decide(conversationId, request?.id ?? '', 'approved', `pref-ok-${conversationId}`);
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'active');
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    const stored = await db.select().from(memory).where(eq(memory.agentId, mainAgentId));
     expect(stored).toEqual([expect.objectContaining({ path: 'instructions.md', content: 'Responder sempre em inglês.' })]);
 
     model.enqueue(...replyTurn('hello'));
-    await inbox.enqueue(message(userId, `next-${userId}`, 'oi'));
-    await waitFor(async () => (await outboxOf(userId)).length === 2);
+    await inbox.enqueue(message(conversationId, `next-${conversationId}`, 'oi'));
+    await waitFor(async () => (await outboxOf(conversationId)).length === 2);
     expect(JSON.stringify(model.lastCall?.request.input)).toContain('Responder sempre em inglês.');
-    const [session] = await db.select().from(sessions).where(eq(sessions.userId, userId));
+    const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? ''));
     expect(JSON.stringify(items.map((row) => row.item))).not.toContain('Memória carregada');
   });
 
   it('fires a follow-up once as a timer.due event that starts a new run', async () => {
-    const userId = randomUUID();
-    userIds.push(userId);
+    const conversationId = conversation();
     model.enqueue(
       [functionCall('timer_followup', { note: 'perguntar do deploy', in_minutes: 5, at: null }, { callId: `call-${randomUUID()}` })],
       ...replyTurn('combinado, te pergunto em 5 min'),
     );
-    await inbox.enqueue(message(userId, `fu-${userId}`, 'me lembre do deploy em 5 min'));
-    await waitFor(async () => (await outboxOf(userId)).length === 1);
-    const [timer] = await db.select().from(timers).where(eq(timers.userId, userId));
+    await inbox.enqueue(message(conversationId, `fu-${conversationId}`, 'me lembre do deploy em 5 min'));
+    await waitFor(async () => (await outboxOf(conversationId)).length === 1);
+    const [timer] = await db.select().from(timers).where(eq(timers.conversationId, conversationId));
     expect(timer).toMatchObject({ kind: 'followup', status: 'active' });
 
-    await db.update(timers).set({ dueAt: new Date(Date.now() - 1_000) }).where(eq(timers.userId, userId));
+    await db.update(timers).set({ dueAt: new Date(Date.now() - 1_000) }).where(eq(timers.conversationId, conversationId));
     model.enqueue(...replyTurn('e o deploy?'));
     const scheduler = app.get(SchedulerService);
     await scheduler.tick(new Date());
     await scheduler.tick(new Date());
-    await waitFor(async () => (await outboxOf(userId)).length === 2);
+    await waitFor(async () => (await outboxOf(conversationId)).length === 2);
 
-    const timerEvents = (await eventsOf(userId)).filter((event) => event.kind === 'timer.due');
+    const timerEvents = (await eventsOf(conversationId)).filter((event) => event.kind === 'timer.due');
     expect(timerEvents).toHaveLength(1);
-    const [fired] = await db.select().from(timers).where(eq(timers.userId, userId));
+    const [fired] = await db.select().from(timers).where(eq(timers.conversationId, conversationId));
     expect(fired?.status).toBe('done');
-    const replies = (await outboxOf(userId)).map((row) => (row.body as { text: string; address: string }));
-    expect(replies).toContainEqual({ address: 'chan-test', text: 'e o deploy?' });
+    const replies = (await outboxOf(conversationId)).map((row) => (row.body as { text: string }).text);
+    expect(replies).toContain('e o deploy?');
   });
 
   it('defers a webhook post, holds other events, resumes once on approval and ignores replays', async () => {
-    const userId = randomUUID();
-    userIds.push(userId);
+    const conversationId = conversation();
     model.enqueue([
       functionCall('webhook_post', { webhook: 'anuncios', content: 'Deploy feito ✅' }, { callId: `call-${randomUUID()}` }),
     ]);
-    await inbox.enqueue(message(userId, `wh-${userId}`, 'anuncie o deploy'));
-    await waitFor(async () => (await sessionOf(userId))?.status === 'awaiting_approval');
-    const [pending] = await db.select().from(approvals).where(eq(approvals.userId, userId));
+    await inbox.enqueue(message(conversationId, `wh-${conversationId}`, 'anuncie o deploy'));
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'awaiting_approval');
+    const [pending] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
     expect(pending).toMatchObject({ toolName: 'webhook_post', status: 'pending' });
-    const requests = (await outboxOf(userId)).filter((row) => row.kind === 'approval_request');
+    const requests = (await outboxOf(conversationId)).filter((row) => row.kind === 'approval_request');
     expect(requests).toHaveLength(1);
     expect(requests[0]?.body).toMatchObject({ approvalId: pending?.id, address: 'chan-test' });
 
-    await inbox.enqueue(message(userId, `wait-${userId}`, 'e aí?'));
+    await inbox.enqueue(message(conversationId, `wait-${conversationId}`, 'e aí?'));
     await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect((await eventsOf(userId)).find((event) => event.sourceId === `wait-${userId}`)?.status).toBe('pending');
+    expect((await eventsOf(conversationId)).find((event) => event.sourceId === `wait-${conversationId}`)?.status).toBe('pending');
 
     model.enqueue(...replyTurn('postado no anuncios'), ...replyTurn('tudo certo por aqui'));
-    await decide(userId, pending?.id ?? '', 'approved', `ok-${userId}`);
-    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
+    await decide(conversationId, pending?.id ?? '', 'approved', `ok-${conversationId}`);
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
     await waitFor(() => Promise.resolve(posted.some((post) => post.text === 'Deploy feito ✅')));
-    expect((await sessionOf(userId))?.status).toBe('active');
-    const [approved] = await db.select().from(approvals).where(eq(approvals.userId, userId));
+    expect((await sessionOf(conversationId))?.status).toBe('active');
+    const [approved] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
     expect(approved?.status).toBe('approved');
 
-    await decide(userId, pending?.id ?? '', 'approved', `replay-${userId}`);
-    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
+    await decide(conversationId, pending?.id ?? '', 'approved', `replay-${conversationId}`);
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
     expect(posted.filter((post) => post.text === 'Deploy feito ✅')).toHaveLength(1);
   });
 
   it('tells the model a rejected action was refused and does not execute it', async () => {
-    const userId = randomUUID();
-    userIds.push(userId);
+    const conversationId = conversation();
     model.enqueue([
       functionCall('webhook_post', { webhook: 'anuncios', content: 'NÃO POSTAR' }, { callId: `call-${randomUUID()}` }),
     ]);
-    await inbox.enqueue(message(userId, `rj-${userId}`, 'anuncie algo'));
-    await waitFor(async () => (await sessionOf(userId))?.status === 'awaiting_approval');
-    const [pending] = await db.select().from(approvals).where(eq(approvals.userId, userId));
+    await inbox.enqueue(message(conversationId, `rj-${conversationId}`, 'anuncie algo'));
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'awaiting_approval');
+    const [pending] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
     model.enqueue(...replyTurn('ok, não postei'));
-    await decide(userId, pending?.id ?? '', 'rejected', `no-${userId}`);
-    await waitFor(async () => (await sessionOf(userId))?.status === 'active');
-    await waitFor(async () => (await outboxOf(userId)).some((row) => (row.body as { text: string }).text === 'ok, não postei'));
+    await decide(conversationId, pending?.id ?? '', 'rejected', `no-${conversationId}`);
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'active');
+    await waitFor(async () => (await outboxOf(conversationId)).some((row) => (row.body as { text: string }).text === 'ok, não postei'));
     expect(posted.some((post) => post.text === 'NÃO POSTAR')).toBe(false);
     expect(JSON.stringify(model.lastCall?.request.input)).toContain('rejeitou');
   });
 
   it('retries a resumed run that crashed and executes the approved action exactly once', async () => {
-    const userId = randomUUID();
-    userIds.push(userId);
+    const conversationId = conversation();
     model.enqueue([
       functionCall('webhook_post', { webhook: 'anuncios', content: 'post resiliente' }, { callId: `call-${randomUUID()}` }),
     ]);
-    await inbox.enqueue(message(userId, `rs-${userId}`, 'anuncie'));
-    await waitFor(async () => (await sessionOf(userId))?.status === 'awaiting_approval');
-    const [pending] = await db.select().from(approvals).where(eq(approvals.userId, userId));
+    await inbox.enqueue(message(conversationId, `rs-${conversationId}`, 'anuncie'));
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'awaiting_approval');
+    const [pending] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
 
     model.enqueue(modelError(new Error('connection reset')), ...replyTurn('postado depois do retry'));
-    await decide(userId, pending?.id ?? '', 'approved', `rs-ok-${userId}`);
-    await waitFor(async () => (await sessionOf(userId))?.status === 'active', 30_000);
-    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
+    await decide(conversationId, pending?.id ?? '', 'approved', `rs-ok-${conversationId}`);
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'active', 30_000);
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
     await waitFor(() => Promise.resolve(posted.some((post) => post.text === 'post resiliente')));
     expect(posted.filter((post) => post.text === 'post resiliente')).toHaveLength(1);
-    const decided = (await eventsOf(userId)).find((event) => event.kind === 'approval.decided');
+    const decided = (await eventsOf(conversationId)).find((event) => event.kind === 'approval.decided');
     expect(decided?.attempts).toBe(2);
   });
 
   it('recovers events orphaned by a dead worker and answers once', async () => {
-    const userId = randomUUID();
-    userIds.push(userId);
+    const conversationId = conversation();
     await db.insert(events).values({
       id: randomUUID(),
-      userId,
+      orgId,
+      agentId: mainAgentId,
+      conversationId,
+      personId,
       source: 'discord',
-      sourceId: `orphan-${userId}`,
+      sourceId: `orphan-${conversationId}`,
       kind: 'message.received',
-      payload: { channelId: 'chan-test', text: 'oi de novo' },
+      payload: { channelId: 'chan-test', text: 'oi de novo', replyChannel: 'discord' },
       status: 'processing',
       attempts: 1,
       runId: randomUUID(),
     });
     model.enqueue(...replyTurn('voltei'));
     await app.get(SweepService).sweep(new Date());
-    await waitFor(async () => (await eventsOf(userId)).every((event) => event.status === 'done'));
-    const [event] = await eventsOf(userId);
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    const [event] = await eventsOf(conversationId);
     expect(event?.attempts).toBe(2);
-    expect(await outboxOf(userId)).toHaveLength(1);
+    expect(await outboxOf(conversationId)).toHaveLength(1);
+  });
+
+  it('keeps session and memory separate for two agents in the same channel', async () => {
+    const conversationId = conversation();
+    model.enqueue(
+      [
+        functionCall(
+          'memory_write',
+          { path: 'notes/segredo.md', content: 'só o tester sabe' },
+          { callId: `call-${randomUUID()}` },
+        ),
+      ],
+      ...replyTurn('anotei'),
+    );
+    await inbox.enqueue(message(conversationId, `a1-${conversationId}`, 'anota um segredo'));
+    await waitFor(async () => (await outboxOf(conversationId)).length === 1);
+
+    model.enqueue(...replyTurn('não sei de nada'));
+    await inbox.enqueue(message(conversationId, `b1-${conversationId}`, 'o que você sabe?', otherAgentId));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+
+    const openSessions = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.conversationId, conversationId));
+    expect(new Set(openSessions.map((row) => row.agentId)).size).toBe(2);
+
+    const mine = await db.select().from(memory).where(eq(memory.agentId, mainAgentId));
+    const theirs = await db.select().from(memory).where(eq(memory.agentId, otherAgentId));
+    expect(mine.map((row) => row.path)).toContain('notes/segredo.md');
+    expect(theirs).toHaveLength(0);
+    expect(JSON.stringify(model.lastCall?.request.input)).not.toContain('só o tester sabe');
+  });
+
+  it('holds only the conversation that waits for an approval', async () => {
+    const waiting = conversation();
+    const free = conversation();
+    model.enqueue([
+      functionCall('webhook_post', { webhook: 'anuncios', content: 'trava' }, { callId: `call-${randomUUID()}` }),
+    ]);
+    await inbox.enqueue(message(waiting, `hold-${waiting}`, 'anuncie'));
+    await waitFor(async () => (await sessionOf(waiting))?.status === 'awaiting_approval');
+
+    model.enqueue(...replyTurn('sigo livre'));
+    await inbox.enqueue(message(free, `free-${free}`, 'e aqui?'));
+    await waitFor(async () => (await outboxOf(free)).length === 1);
+    expect((await sessionOf(waiting))?.status).toBe('awaiting_approval');
+
+    const [pending] = await db.select().from(approvals).where(eq(approvals.conversationId, waiting));
+    model.enqueue(...replyTurn('postado'));
+    await decide(waiting, pending?.id ?? '', 'approved', `hold-ok-${waiting}`);
+    await waitFor(async () => (await sessionOf(waiting))?.status === 'active');
   });
 });

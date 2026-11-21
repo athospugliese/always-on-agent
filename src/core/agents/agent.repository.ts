@@ -1,0 +1,178 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, asc, eq } from 'drizzle-orm';
+import { DB, type Database, type Executor } from '../db/db.module';
+import { agentActiveVersions, agentVersions, agents } from '../db/schema';
+import { err, ok, type Result } from '../shared/result';
+import type {
+  AgentIdentity,
+  AgentLookupError,
+  AgentVersion,
+  ModelAlias,
+  ResolvedAgent,
+} from './agents.core';
+
+type AgentRow = typeof agents.$inferSelect;
+type VersionRow = typeof agentVersions.$inferSelect;
+
+const toIdentity = (row: AgentRow): AgentIdentity => ({
+  id: row.id,
+  orgId: row.orgId,
+  slug: row.slug,
+  displayName: row.displayName,
+  avatarUrl: row.avatarUrl,
+  homeConversationId: row.homeConversationId,
+  status: row.status === 'disabled' ? 'disabled' : 'active',
+});
+
+const toVersion = (row: VersionRow): AgentVersion => ({
+  id: row.id,
+  agentId: row.agentId,
+  version: row.version,
+  instructions: row.instructions,
+  model: row.model as ModelAlias,
+  toolNames: row.toolNames,
+  toolConfig: row.toolConfig as Readonly<Record<string, unknown>>,
+});
+
+export type NewAgentVersion = Readonly<{
+  instructions: string;
+  model: ModelAlias;
+  toolNames: ReadonlyArray<string>;
+  toolConfig: Readonly<Record<string, unknown>>;
+}>;
+
+export type NewAgent = Readonly<{
+  id: string;
+  orgId: string;
+  slug: string;
+  displayName: string;
+  avatarUrl: string | null;
+  homeConversationId: string;
+  version: NewAgentVersion;
+}>;
+
+@Injectable()
+export class AgentRepository {
+  constructor(@Inject(DB) private readonly db: Database) {}
+
+  async listActive(orgId: string): Promise<ReadonlyArray<AgentIdentity>> {
+    const rows = await this.db
+      .select()
+      .from(agents)
+      .where(and(eq(agents.orgId, orgId), eq(agents.status, 'active')))
+      .orderBy(asc(agents.slug));
+    return rows.map(toIdentity);
+  }
+
+  async findBySlug(orgId: string, slug: string): Promise<AgentIdentity | null> {
+    const [row] = await this.db
+      .select()
+      .from(agents)
+      .where(and(eq(agents.orgId, orgId), eq(agents.slug, slug)))
+      .limit(1);
+    return row === undefined ? null : toIdentity(row);
+  }
+
+  async resolve(agentId: string): Promise<Result<ResolvedAgent, AgentLookupError>> {
+    const [row] = await this.db
+      .select({ agent: agents, version: agentVersions })
+      .from(agents)
+      .leftJoin(agentActiveVersions, eq(agentActiveVersions.agentId, agents.id))
+      .leftJoin(agentVersions, eq(agentVersions.id, agentActiveVersions.agentVersionId))
+      .where(eq(agents.id, agentId))
+      .limit(1);
+    if (row === undefined) {
+      return err({ kind: 'agentNotFound', agentId });
+    }
+    const identity = toIdentity(row.agent);
+    if (identity.status === 'disabled') {
+      return err({ kind: 'agentDisabled', slug: identity.slug });
+    }
+    if (row.version === null) {
+      return err({ kind: 'noActiveVersion', slug: identity.slug });
+    }
+    return ok({ identity, version: toVersion(row.version) });
+  }
+
+  async resolveVersion(
+    agentId: string,
+    agentVersionId: string,
+  ): Promise<Result<ResolvedAgent, AgentLookupError>> {
+    const [row] = await this.db
+      .select({ agent: agents, version: agentVersions })
+      .from(agentVersions)
+      .innerJoin(agents, eq(agents.id, agentVersions.agentId))
+      .where(and(eq(agentVersions.id, agentVersionId), eq(agentVersions.agentId, agentId)))
+      .limit(1);
+    if (row === undefined) {
+      return err({ kind: 'versionGone', agentVersionId });
+    }
+    const identity = toIdentity(row.agent);
+    return identity.status === 'disabled'
+      ? err({ kind: 'agentDisabled', slug: identity.slug })
+      : ok({ identity, version: toVersion(row.version) });
+  }
+
+  async insertAgent(executor: Executor, agent: NewAgent, versionId: string): Promise<AgentIdentity> {
+    const [inserted] = await executor
+      .insert(agents)
+      .values({
+        id: agent.id,
+        orgId: agent.orgId,
+        slug: agent.slug,
+        displayName: agent.displayName,
+        avatarUrl: agent.avatarUrl,
+        homeConversationId: agent.homeConversationId,
+      })
+      .returning();
+    if (inserted === undefined) {
+      throw new Error(`Could not insert agent ${agent.slug}`);
+    }
+    await this.insertVersion(executor, agent.id, versionId, 1, agent.version);
+    await executor
+      .insert(agentActiveVersions)
+      .values({ agentId: agent.id, agentVersionId: versionId });
+    return toIdentity(inserted);
+  }
+
+  async nextVersionNumber(agentId: string): Promise<number> {
+    const rows = await this.db
+      .select({ version: agentVersions.version })
+      .from(agentVersions)
+      .where(eq(agentVersions.agentId, agentId));
+    return rows.reduce((highest, row) => Math.max(highest, row.version), 0) + 1;
+  }
+
+  async insertVersion(
+    executor: Executor,
+    agentId: string,
+    versionId: string,
+    version: number,
+    definition: NewAgentVersion,
+  ): Promise<void> {
+    await executor.insert(agentVersions).values({
+      id: versionId,
+      agentId,
+      version,
+      instructions: definition.instructions,
+      model: definition.model,
+      toolNames: [...definition.toolNames],
+      toolConfig: definition.toolConfig,
+    });
+  }
+
+  async setActiveVersion(executor: Executor, agentId: string, agentVersionId: string): Promise<void> {
+    await executor
+      .insert(agentActiveVersions)
+      .values({ agentId, agentVersionId })
+      .onConflictDoUpdate({ target: agentActiveVersions.agentId, set: { agentVersionId } });
+  }
+
+  async updateIdentity(
+    executor: Executor,
+    agentId: string,
+    fields: Readonly<{ displayName: string; avatarUrl: string | null }>,
+  ): Promise<void> {
+    await executor.update(agents).set(fields).where(eq(agents.id, agentId));
+  }
+}

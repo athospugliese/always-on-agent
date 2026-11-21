@@ -18,7 +18,8 @@ export type Executor = Database | Transaction;
     {
       provide: PG_POOL,
       inject: [APP_CONFIG],
-      useFactory: (config: AppConfig) => new Pool({ connectionString: config.databaseUrl }),
+      useFactory: (config: AppConfig) =>
+        new Pool({ connectionString: config.databaseUrl, max: config.dbPoolMax }),
     },
     { provide: DB, inject: [PG_POOL], useFactory: (pool: Pool): Database => drizzle(pool, { schema }) },
   ],

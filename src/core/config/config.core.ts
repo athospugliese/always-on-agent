@@ -20,6 +20,8 @@ const envSchema = z.object({
   RUN_TRIGGER_DELAY_MS: z.coerce.number().int().nonnegative().default(1_000),
   STALE_PENDING_MS: z.coerce.number().int().positive().default(10_000),
   STALE_PROCESSING_MS: z.coerce.number().int().positive().default(300_000),
+  RUN_CONCURRENCY: z.coerce.number().int().positive().default(5),
+  DB_POOL_MAX: z.coerce.number().int().positive().default(20),
 });
 
 const parseReplyTarget = (raw: string | undefined): Readonly<{ channel: string; address: string }> | null => {
@@ -45,6 +47,8 @@ export type AppConfig = Readonly<{
   defaultReplyTo: Readonly<{ channel: string; address: string }> | null;
   stalePendingMs: number;
   staleProcessingMs: number;
+  runConcurrency: number;
+  dbPoolMax: number;
 }>;
 
 export type ConfigError = Readonly<{ kind: 'invalidEnv'; issues: ReadonlyArray<string> }>;
@@ -74,5 +78,7 @@ export const parseConfig = (env: Readonly<Record<string, string | undefined>>): 
     defaultReplyTo: parseReplyTarget(values.DEFAULT_REPLY_TARGET),
     stalePendingMs: values.STALE_PENDING_MS,
     staleProcessingMs: values.STALE_PROCESSING_MS,
+    runConcurrency: values.RUN_CONCURRENCY,
+    dbPoolMax: values.DB_POOL_MAX,
   });
 };

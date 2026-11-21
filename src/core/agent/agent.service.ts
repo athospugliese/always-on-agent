@@ -1,18 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Agent, run, RunContext, RunState, type AgentInputItem, type Model, type RunToolApprovalItem } from '@openai/agents';
+import type { ModelAlias, ResolvedAgent } from '../agents/agents.core';
 import { parseToolArguments, type ApprovalRequest, type ApprovalVerdict } from '../approval/approval.core';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { ToolRegistry } from '../registry/tool.registry';
 import type { PostgresSession } from '../session/postgres-session';
 import type { RunOutcome } from '../worker/worker.core';
-import { BASE_INSTRUCTIONS, buildInstructions } from './agent.core';
+import { buildInstructions } from './agent.core';
 import { classifyRunError, errorReason } from './agent-errors';
 import { toRunContext, type AgentRunContext, type SerializableRunContext } from './run-context';
 
 export const AGENT_MODEL = Symbol('AGENT_MODEL');
 
-export type AgentModel = string | Model;
+export type AgentModelResolver = (alias: ModelAlias) => string | Model;
 
 export const REJECTION_MESSAGE = 'O usuário rejeitou esta ação (ou o pedido expirou). Não tente de novo sem um novo pedido dele.';
 
@@ -31,16 +32,17 @@ export class AgentService {
   constructor(
     private readonly tools: ToolRegistry,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    @Inject(AGENT_MODEL) private readonly model: AgentModel,
+    @Inject(AGENT_MODEL) private readonly resolveModel: AgentModelResolver,
   ) {}
 
   async execute(
+    resolved: ResolvedAgent,
     preamble: string,
     input: string,
     session: PostgresSession,
     context: AgentRunContext,
   ): Promise<RunOutcome> {
-    const agent = this.buildAgent();
+    const agent = this.buildAgent(resolved);
     try {
       session.excludeFromHistory(preamble);
       const items: AgentInputItem[] = [
@@ -55,12 +57,13 @@ export class AgentService {
   }
 
   async resume(
+    resolved: ResolvedAgent,
     savedState: string,
     verdicts: ReadonlyMap<string, ApprovalVerdict>,
     session: PostgresSession,
     context: AgentRunContext,
   ): Promise<RunOutcome> {
-    const agent = this.buildAgent();
+    const agent = this.buildAgent(resolved);
     try {
       const state = await RunState.fromStringWithContext(agent, savedState, new RunContext(toRunContext(context)), {
         contextStrategy: 'replace',
@@ -80,12 +83,12 @@ export class AgentService {
     }
   }
 
-  private buildAgent(): Agent<SerializableRunContext> {
-    const contributions = this.tools.list();
+  private buildAgent(resolved: ResolvedAgent): Agent<SerializableRunContext> {
+    const contributions = this.tools.select(resolved.version.toolNames);
     return new Agent<SerializableRunContext>({
-      name: 'always-on',
-      instructions: buildInstructions(BASE_INSTRUCTIONS, contributions),
-      model: this.model,
+      name: resolved.identity.slug,
+      instructions: buildInstructions(resolved.version.instructions, contributions),
+      model: this.resolveModel(resolved.version.model),
       tools: contributions.flatMap((contribution) => [...contribution.tools]),
     });
   }

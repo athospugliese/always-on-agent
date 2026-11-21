@@ -4,34 +4,48 @@ import type { AgentInputItem } from '@openai/agents';
 import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { sessionItems, sessions } from '../db/schema';
+import type { EventScope, InboxKey } from '../inbox/inbox.types';
 
 @Injectable()
 export class SessionRepository {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async openFor(userId: string): Promise<string> {
+  async openFor(scope: EventScope): Promise<string> {
     await this.db
       .insert(sessions)
-      .values({ id: randomUUID(), userId, status: 'active' })
-      .onConflictDoNothing({ target: sessions.userId, where: sql`${sessions.status} <> 'closed'` });
+      .values({
+        id: randomUUID(),
+        orgId: scope.orgId,
+        agentId: scope.agentId,
+        conversationId: scope.conversationId,
+        status: 'active',
+      })
+      .onConflictDoNothing({
+        target: [sessions.agentId, sessions.conversationId],
+        where: sql`${sessions.status} <> 'closed'`,
+      });
     const [open] = await this.db
       .select({ id: sessions.id })
       .from(sessions)
-      .where(and(eq(sessions.userId, userId), ne(sessions.status, 'closed')))
+      .where(and(this.matchesKey(scope), ne(sessions.status, 'closed')))
       .limit(1);
     if (!open) {
-      throw new Error(`No open session for user ${userId}`);
+      throw new Error(`No open session for agent ${scope.agentId} conversation ${scope.conversationId}`);
     }
     return open.id;
   }
 
-  async openStateFor(userId: string): Promise<Readonly<{ id: string; pendingState: string | null }>> {
-    const id = await this.openFor(userId);
+  async openStateFor(scope: EventScope): Promise<Readonly<{ id: string; pendingState: string | null }>> {
+    const id = await this.openFor(scope);
     const [row] = await this.db
       .select({ status: sessions.status, pendingState: sessions.pendingState })
       .from(sessions)
       .where(eq(sessions.id, id));
     return { id, pendingState: row?.status === 'awaiting_approval' ? (row.pendingState ?? null) : null };
+  }
+
+  private matchesKey(key: InboxKey) {
+    return and(eq(sessions.agentId, key.agentId), eq(sessions.conversationId, key.conversationId));
   }
 
   async setPending(executor: Executor, sessionId: string, pendingState: string | null): Promise<void> {

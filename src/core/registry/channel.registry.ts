@@ -3,15 +3,19 @@ import type { Result } from '../shared/result';
 
 export type DeliveryError = Readonly<{ kind: 'transient' | 'permanent'; reason: string }>;
 
+export type DeliveryIdentity = Readonly<{ name: string; avatarUrl: string | null }>;
+
+export type Delivery = Readonly<{
+  address: string;
+  text: string;
+  idempotencyKey: string;
+  identity: DeliveryIdentity | null;
+}>;
+
 export interface ChannelSender {
   readonly channel: string;
-  send(address: string, text: string, idempotencyKey: string): Promise<Result<void, DeliveryError>>;
-  sendApprovalRequest?(
-    address: string,
-    text: string,
-    approvalId: string,
-    idempotencyKey: string,
-  ): Promise<Result<void, DeliveryError>>;
+  send(delivery: Delivery): Promise<Result<void, DeliveryError>>;
+  sendApprovalRequest?(delivery: Delivery, approvalId: string): Promise<Result<void, DeliveryError>>;
 }
 
 @Injectable()

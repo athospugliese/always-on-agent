@@ -8,6 +8,7 @@ export const MAX_MESSAGE_LENGTH = 2000;
 const messagePayload = z.object({
   channelId: z.string().min(1),
   text: z.string(),
+  replyChannel: z.string().min(1).optional(),
 });
 
 export const describeMessage = (event: InboxEvent): Result<EventInput, EventDescribeError> => {
@@ -21,6 +22,6 @@ export const describeMessage = (event: InboxEvent): Result<EventInput, EventDesc
   }
   return ok({
     text: `o usuário escreveu: ${JSON.stringify(parsed.data.text)}`,
-    replyTo: { channel: event.source, address: parsed.data.channelId },
+    replyTo: { channel: parsed.data.replyChannel ?? event.source, address: parsed.data.channelId },
   });
 };

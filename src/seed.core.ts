@@ -1,6 +1,6 @@
 import { INSTRUCTIONS_PATH, NOTES_INDEX_PATH } from './core/memory/memory.core';
 import { err, ok, type Result } from './core/shared/result';
-import { userIdForDiscordUser } from './features/discord/discord.core';
+import { personIdForDiscordUser } from './features/discord/discord.core';
 
 export type SeedFile = Readonly<{ path: string; content: string }>;
 
@@ -9,8 +9,11 @@ export const BASELINE_MEMORY: ReadonlyArray<SeedFile> = [
   { path: NOTES_INDEX_PATH, content: '# Índice de notas\n' },
 ];
 
-export type SeedOwner = Readonly<{ discordUserId: string; userId: string }>;
+export const DEFAULT_ORG_NAME = 'Org padrão';
+export const OWNER_DISPLAY_NAME = 'Dono';
+export const AGENTS_DIRECTORY = 'agents';
 
+export type SeedOwner = Readonly<{ discordUserId: string; personId: string }>;
 export type SeedError = Readonly<{ kind: 'missingOwner'; message: string }>;
 
 const argumentValue = (argv: ReadonlyArray<string>, name: string): string | undefined => {
@@ -24,12 +27,22 @@ export const resolveOwner = (
 ): Result<SeedOwner, SeedError> => {
   const discordUserId = (argumentValue(argv, 'owner') ?? env.DISCORD_OWNER_ID ?? '').trim();
   return discordUserId === ''
-    ? err({
-        kind: 'missingOwner',
-        message: 'Set DISCORD_OWNER_ID in .env or pass --owner=<discord user id>.',
-      })
-    : ok({ discordUserId, userId: userIdForDiscordUser(discordUserId) });
+    ? err({ kind: 'missingOwner', message: 'Set DISCORD_OWNER_ID in .env or pass --owner=<discord user id>.' })
+    : ok({ discordUserId, personId: personIdForDiscordUser(discordUserId) });
 };
 
 export const describeSeeded = (file: SeedFile, created: ReadonlyArray<string>): string =>
   `memory ${file.path}: ${created.includes(file.path) ? 'created' : 'already present'}`;
+
+export type AgentSeedOutcome = 'created' | 'newVersion' | 'unchanged';
+
+export const describeAgentSeed = (slug: string, outcome: AgentSeedOutcome): string => {
+  switch (outcome) {
+    case 'created':
+      return `agent ${slug}: created with version 1`;
+    case 'newVersion':
+      return `agent ${slug}: definition changed, new version activated`;
+    case 'unchanged':
+      return `agent ${slug}: already up to date`;
+  }
+};

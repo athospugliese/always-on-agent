@@ -18,7 +18,7 @@ const contextOf = runtimeOf;
 
 const scopeFor = async (context: AgentRunContext): Promise<TimerScope> => ({
   id: context.newId(),
-  userId: context.userId,
+  scope: context.eventScope,
   now: context.scope.now,
   replyTo: context.replyTo,
   activeCount: (await context.activeTimers()).length,

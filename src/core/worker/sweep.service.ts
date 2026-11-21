@@ -5,7 +5,7 @@ import { DB, type Database } from '../db/db.module';
 import { ApprovalRepository } from '../approval/approval.repository';
 import { InboxRepository } from '../inbox/inbox.repository';
 import { TriggerService } from '../trigger/trigger.service';
-import { UserLockService } from './user-lock.service';
+import { RunLockService } from './run-lock.service';
 
 @Injectable()
 export class SweepService {
@@ -16,33 +16,35 @@ export class SweepService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly inbox: InboxRepository,
     private readonly approvals: ApprovalRepository,
-    private readonly locks: UserLockService,
+    private readonly locks: RunLockService,
     private readonly trigger: TriggerService,
   ) {}
 
   async sweep(now: Date): Promise<void> {
     await this.releaseOrphanedEvents();
-    for (const userId of await this.approvals.expireDue(now)) {
-      this.logger.warn(`approvals expired user=${userId}`);
-      await this.trigger.triggerRun(userId);
+    for (const key of await this.approvals.expireDue(now)) {
+      this.logger.warn(`approvals expired agent=${key.agentId} conversation=${key.conversationId}`);
+      await this.trigger.triggerRun(key);
     }
     const cutoff = new Date(now.getTime() - this.config.stalePendingMs);
-    const users = await this.inbox.usersWithPendingOlderThan(cutoff);
-    for (const userId of users) {
-      await this.trigger.triggerRun(userId);
+    const stale = await this.inbox.keysWithPendingOlderThan(cutoff);
+    for (const key of stale) {
+      await this.trigger.triggerRun(key);
     }
-    if (users.length > 0) {
-      this.logger.log(`sweep retriggered users=${String(users.length)}`);
+    if (stale.length > 0) {
+      this.logger.log(`sweep retriggered inboxes=${String(stale.length)}`);
     }
     await this.trigger.triggerDispatch();
   }
 
   private async releaseOrphanedEvents(): Promise<void> {
-    for (const userId of await this.inbox.usersWithProcessing()) {
-      const released = await this.locks.withUserLock(userId, () => this.inbox.releaseOrphaned(this.db, userId));
+    for (const key of await this.inbox.keysWithProcessing()) {
+      const released = await this.locks.withRunLock(key, () => this.inbox.releaseOrphaned(this.db, key));
       if (released.ok && released.value > 0) {
-        this.logger.warn(`sweep released orphaned events user=${userId} count=${String(released.value)}`);
-        await this.trigger.triggerRun(userId);
+        this.logger.warn(
+          `sweep released orphaned events agent=${key.agentId} conversation=${key.conversationId} count=${String(released.value)}`,
+        );
+        await this.trigger.triggerRun(key);
       }
     }
   }
