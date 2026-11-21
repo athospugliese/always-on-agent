@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AgentService, type RunOptions } from '../agent/agent.service';
 import { AgentRunContext } from '../agent/run-context';
-import { AgentRepository } from '../agents/agent.repository';
+import { AgentDirectory } from '../agents/agent.directory';
 import { modelNameFor, scopeForAgent, type AgentIdentity, type ResolvedAgent } from '../agents/agents.core';
-import { describeAgentLookupError } from '../agents/agents.errors';
+import { agentBehind, describeAgentLookupError, isAgentInactive } from '../agents/agents.errors';
 import {
   APPROVAL_DECIDED,
   APPROVAL_TTL_MS,
@@ -126,7 +126,7 @@ export class RunService {
     private readonly memory: MemoryRepository,
     private readonly timers: TimerRepository,
     private readonly approvals: ApprovalRepository,
-    private readonly agents: AgentRepository,
+    private readonly agents: AgentDirectory,
     private readonly router: EventRouter,
     private readonly agent: AgentService,
     private readonly locks: RunLockService,
@@ -140,27 +140,40 @@ export class RunService {
   ) {}
 
   async processInbox(key: InboxKey): Promise<void> {
-    const resolved = await this.agents.resolve(key.agentId);
-    if (!resolved.ok) {
-      this.logger.error(`run skipped agent=${key.agentId}: ${describeAgentLookupError(resolved.error)}`);
+    const lookup = await this.agents.resolve(key.agentId);
+    const agent = agentBehind(lookup);
+    if (!lookup.ok && isAgentInactive(lookup.error)) {
+      this.logger.log(
+        `run held agent=${key.agentId} conversation=${key.conversationId}: ${describeAgentLookupError(lookup.error)}`,
+      );
       return;
     }
-    if (isPaused(await this.controls.controlsFor(resolved.value.identity.orgId, key.agentId))) {
-      this.logger.log(`run held agent=${resolved.value.identity.slug} conversation=${key.conversationId}: paused`);
+    if (!lookup.ok) {
+      this.logger.error(
+        `${agent === null ? 'run skipped' : 'agent misconfigured'} agent=${key.agentId}: ${describeAgentLookupError(lookup.error)}`,
+      );
+    }
+    if (agent === null) {
       return;
     }
-    const locked = await this.locks.withRunLock(key, () => this.drainInbox(key, resolved.value));
+    if (isPaused(await this.controls.controlsFor(agent.identity.orgId, key.agentId))) {
+      this.logger.log(`run held agent=${agent.identity.slug} conversation=${key.conversationId}: paused`);
+      return;
+    }
+    const locked = await this.locks.withRunLock(key, () => this.drainInbox(key, agent));
     if (!locked.ok) {
       this.logger.log(`run skipped agent=${key.agentId} conversation=${key.conversationId}: lock held`);
     }
   }
 
-  private async drainInbox(key: InboxKey, active: ResolvedAgent): Promise<void> {
-    for (;;) {
+  private async drainInbox(key: InboxKey, first: ResolvedAgent): Promise<void> {
+    let active: ResolvedAgent | null = first;
+    while (active !== null) {
       const result = await this.runOnce(key, active);
       if (result !== 'committed' && result !== 'failed') {
         return;
       }
+      active = agentBehind(await this.agents.resolve(key.agentId));
     }
   }
 

@@ -2,6 +2,7 @@
 slug: ferro
 display_name: Ferrobô
 avatar_url: null
+description: "Agente geral do espaço: responde mensagens, guarda preferências e notas, cria lembretes e horários recorrentes e posta em webhooks. Chame quando o pedido envolver lembrete ou horário, ou quando não for assunto de outro agente."
 model: fast
 tools:
   - send

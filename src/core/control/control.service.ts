@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AgentRepository } from '../agents/agent.repository';
+import { AgentDirectory } from '../agents/agent.directory';
+import { agentBehind } from '../agents/agents.errors';
 import { DB, type Database, type Transaction } from '../db/db.module';
 import { assertNever } from '../shared/assert-never';
 import { inboxKeyOf, RUN_PRIORITY } from '../inbox/inbox.core';
@@ -24,7 +25,7 @@ export class ControlService {
     @Inject(DB) private readonly db: Database,
     @Inject(CONTROL_CLASSIFIER) private readonly classifier: ControlClassifier,
     private readonly inbox: InboxRepository,
-    private readonly agents: AgentRepository,
+    private readonly agents: AgentDirectory,
     private readonly controls: ControlRepository,
     private readonly stops: StopRequestRepository,
     private readonly outbox: OutboxRepository,
@@ -38,10 +39,9 @@ export class ControlService {
       return;
     }
     const roster = await this.agents.listActive(event.scope.orgId);
-    const names = roster.map((agent) => ({ slug: agent.slug, displayName: agent.displayName }));
     const text = messageTextOf(event);
-    const byRules = classifyByRules(text, names);
-    const byModel = byRules === null ? await this.classifier.classify(text, names) : null;
+    const byRules = classifyByRules(text, roster);
+    const byModel = byRules === null ? await this.classifier.classify(text, roster) : null;
     const decision = decideControl(byRules, byModel);
     const effect = planControl(decision, event.scope.agentId, (slug) => roster.find((agent) => agent.slug === slug)?.id ?? null);
     await this.apply(event, decision.intent, effect);
@@ -88,11 +88,11 @@ export class ControlService {
   }
 
   private async releaseHome(event: InboxEvent): Promise<void> {
-    const agent = await this.agents.resolve(event.scope.agentId);
-    if (!agent.ok) {
+    const agent = agentBehind(await this.agents.resolve(event.scope.agentId));
+    if (agent === null) {
       return;
     }
-    const home = agent.value.identity.homeConversationId;
+    const home = agent.identity.homeConversationId;
     if (home === event.scope.conversationId || !(await this.sessions.isPaused(event.scope.agentId, home))) {
       return;
     }
@@ -145,7 +145,7 @@ export class ControlService {
   }
 
   private async agentName(agentId: AgentId): Promise<string> {
-    const resolved = await this.agents.resolve(agentId);
-    return resolved.ok ? resolved.value.identity.displayName : 'o agente';
+    const agent = agentBehind(await this.agents.resolve(agentId));
+    return agent === null ? 'o agente' : agent.identity.displayName;
   }
 }

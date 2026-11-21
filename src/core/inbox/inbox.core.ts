@@ -1,4 +1,4 @@
-import type { AgentIdentity } from '../agents/agents.core';
+import type { AgentCard } from '../agents/agents.core';
 import { APPROVAL_DECIDED } from '../approval/approval.core';
 import { collectResults, err, ok, type Result } from '../shared/result';
 import {
@@ -41,7 +41,7 @@ export const personOfBatch = (events: ReadonlyArray<InboxEvent>): PersonId | nul
 
 export const eventOfIncoming = (
   message: IncomingMessage,
-  agent: AgentIdentity,
+  agent: AgentCard,
   linkedPersonId: PersonId | null,
 ): NewEvent => message.toEvent(agent, linkedPersonId ?? message.fallbackPersonId);
 

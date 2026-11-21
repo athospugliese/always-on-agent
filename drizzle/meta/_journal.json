@@ -99,6 +99,13 @@
       "when": 1795270990254,
       "tag": "0013_review_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795288787100,
+      "tag": "0014_agent_card_and_archive",
+      "breakpoints": true
     }
   ]
 }

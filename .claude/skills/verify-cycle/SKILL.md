@@ -95,6 +95,12 @@ Os nomes de tabela e de endpoint abaixo seguem o `CLAUDE.md`. Ajuste se o códig
 20. **Rotina que tenta escrita fora do escopo pede aprovação**
     - Rotina com `allowed_tools: [send]` que chama `timer_followup`.
     - Espere: a sessão fica `awaiting_approval` com o pedido para `timer_followup`; aprovado, o timer é criado.
+21. **Agente novo só com arquivo; arquivado some do roteamento**
+    - Crie `agents/<slug>.md` com a ficha e rode `npm run build && npm run seed`, sem mudar código.
+    - Espere: `agent <slug>: created with version 1`; uma mensagem que cita o nome dele gera a run e a resposta com a identidade dele.
+    - Rode `npm run agent:status -- --agent=<slug> --status=archived` e mande outra mensagem citando o nome.
+    - Espere: o roteamento não escolhe o agente (cai no padrão ou é ignorada), nenhuma run dele começa e `npm run seed` recusa o arquivo.
+    - Testes de integração: `imports an agent file idempotently and versions only what changes the behaviour` e `keeps an archived agent out of routing, timers and runs until it is activated again`.
 
 ## Relatório
 

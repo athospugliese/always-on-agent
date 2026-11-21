@@ -2,6 +2,7 @@
 slug: arquivista
 display_name: Arquivista
 avatar_url: null
+description: "Guarda e recupera as notas do espaço. Chame para anotar algo ou para consultar o que já foi registrado; não cria lembretes nem horários."
 model: fast
 tools:
   - send

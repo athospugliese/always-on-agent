@@ -1,6 +1,7 @@
 import { INSTRUCTIONS_PATH, NOTES_INDEX_PATH } from './core/memory/memory.core';
+import type { AgentImportResult } from './core/agents/agents.core';
 import { err, ok, type Result } from './core/shared/result';
-import { personIdForDiscordUser } from './features/discord/discord.core';
+import { parseDiscordConfig, personIdForDiscordUser } from './features/discord/discord.core';
 import type { PersonId } from './core/shared/ids';
 
 export type SeedFile = Readonly<{ path: string; content: string }>;
@@ -33,18 +34,26 @@ export const resolveOwner = (
     : ok({ discordUserId, personId: personIdForDiscordUser(discordUserId) });
 };
 
+export const resolveAgentSlug = (
+  env: Readonly<Record<string, string | undefined>>,
+  argv: ReadonlyArray<string>,
+): string => argumentValue(argv, 'agent')?.trim() || parseDiscordConfig(env).defaultAgentSlug;
+
 export const describeSeeded = (file: SeedFile, created: ReadonlyArray<string>): string =>
   `memory ${file.path}: ${created.includes(file.path) ? 'created' : 'already present'}`;
 
-export type AgentSeedOutcome = 'created' | 'newVersion' | 'unchanged';
-
-export const describeAgentSeed = (slug: string, outcome: AgentSeedOutcome): string => {
+export const describeAgentSeed = ({ slug, outcome, version }: AgentImportResult): string => {
   switch (outcome) {
     case 'created':
-      return `agent ${slug}: created with version 1`;
+      return `agent ${slug}: created with version ${String(version)}`;
     case 'newVersion':
-      return `agent ${slug}: definition changed, new version activated`;
+      return `agent ${slug}: definition changed, version ${String(version)} activated`;
+    case 'identityUpdated':
+      return `agent ${slug}: name or avatar updated, still on version ${String(version)}`;
     case 'unchanged':
       return `agent ${slug}: already up to date`;
   }
 };
+
+export const describeAgentWithoutFile = (slug: string): string =>
+  `agent ${slug}: aviso: existe no banco e não tem arquivo em ${AGENTS_DIRECTORY}/. Nada foi arquivado. Para aposentar: npm run agent:status -- --agent=${slug} --status=archived`;

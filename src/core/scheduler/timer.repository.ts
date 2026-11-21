@@ -87,7 +87,15 @@ export class TimerRepository {
       .from(timers)
       .innerJoin(agents, eq(agents.id, timers.agentId))
       .innerJoin(orgs, eq(orgs.id, agents.orgId))
-      .where(and(eq(timers.status, 'active'), lte(timers.dueAt, now), eq(agents.paused, false), eq(orgs.paused, false)))
+      .where(
+        and(
+          eq(timers.status, 'active'),
+          lte(timers.dueAt, now),
+          eq(agents.status, 'active'),
+          eq(agents.paused, false),
+          eq(orgs.paused, false),
+        ),
+      )
       .orderBy(asc(timers.dueAt))
       .limit(limit)
       .for('update', { of: timers, skipLocked: true });

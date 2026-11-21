@@ -104,6 +104,50 @@ Campos da spec:
 
 Built-ins (`send`, `memory_read`, `memory_list`, `memory_write`) moram em `src/core/tools/builtin/` porque servem primitivos do core. Continuam declarados em `agents/<slug>.md`: a lista de tools do agente é o controle de permissão, nada é injetado sozinho.
 
+## Agentes
+
+Agente é dado, não código. Detalhe em `.claude/docs/agents.md`.
+
+Criar um agente:
+
+1. Escrever `agents/<slug>.md`: frontmatter + o prompt no corpo.
+2. `npm run build && npm run seed`. O seed cria o agente com a versão 1; rodar de novo não muda nada.
+3. Testar sem Discord: `npm run inject -- --agent=<slug> --text="oi"`, ou por menção ao nome no texto.
+
+```md
+---
+slug: arquivista
+display_name: Arquivista
+avatar_url: null
+description: "Guarda e recupera as notas do espaço. Chame para anotar algo ou para consultar o que já foi registrado."
+model: fast
+tools:
+  - send
+  - memory_read
+tool_config: {}
+---
+
+Você é o Arquivista...
+```
+
+| Campo | Regra |
+|---|---|
+| `slug` | Obrigatório. `[a-z0-9-]`, único na org. É o nome usado no roteamento e no `--agent` |
+| `display_name` | Obrigatório. Nome mostrado no canal |
+| `avatar_url` | Opcional |
+| `description` | Obrigatório. A **ficha**: uma linha, até 400 caracteres, dizendo o que o agente faz e quando chamá-lo. É o que o roteamento e a delegação leem; não entra no prompt do próprio agente |
+| `model` | Obrigatório. `fast` ou `strong` |
+| `tools` | Obrigatório, pelo menos uma. Nomes do `ToolRegistry`; nome que não existe falha o seed. Sem `send`, o seed avisa |
+| `tool_config` | Opcional. Um trecho por tool, no schema `config` dela |
+| corpo | Obrigatório. O prompt base |
+
+- Mudar ficha, prompt, modelo, tools ou `tool_config` cria uma versão nova. Mudar só `display_name` ou `avatar_url` atualiza o agente sem versão.
+- Ciclo de vida: `npm run agent:status -- --agent=<slug> --status=<active|disabled|archived>`. `disabled` é desligar para voltar; `archived` é aposentar. Agente nunca é apagado.
+- Apagar o `.md` não arquiva: o seed só avisa. Um slug arquivado é recusado pelo seed até ser reativado.
+- Ler agentes no código: só pelo `AgentDirectory` (`src/core/agents`). `listActive` devolve as fichas dos agentes ativos.
+
+Proibido: lista de agentes em código ou env, `switch` por slug, registry ou cache de agentes em memória, e usar o repositório de agentes fora de `src/core/agents/`.
+
 ## Registro no module
 
 ```ts
@@ -160,6 +204,7 @@ export class TimersModule implements OnModuleInit {
 - Timestamps ou dados voláteis em `instructions` (quebra o prompt caching).
 - I/O, `Date.now()`, `Math.random()` ou import de Nest/ORM dentro de `.core.ts`, `.types.ts` ou `.errors.ts`.
 - Lançar exceção para erro esperado em vez de retornar `Result`.
+- Lista de agentes em código ou env, `switch` por slug, ou cache de agentes em memória. Agente é linha no banco, criada pelo `.md` + seed.
 - Comentários no código.
 
 ## Procedimento: criar uma tool
@@ -168,7 +213,7 @@ export class TimersModule implements OnModuleInit {
 2. Escrever a decisão como função pura no `.core.ts` (`plan…` devolvendo `Result`), com teste sem mock.
 3. Definir a tool com `defineTool`: schema zod, `toolClass`, `approval`, e `describeApproval` se pedir aprovação. Se manda para fora, `destinationOf`.
 4. Se a tool precisa de configuração por agente, declarar `config` (schema zod do trecho) e ler `config` no `execute`. O trecho vai em `tool_config: { <nome da tool>: {...} }` no `agents/<slug>.md`. Nunca segredo.
-5. Acrescentar a tool à lista exportada da slice (`<SLICE>_TOOLS`), que o module registra e o `npm run seed` usa para validar os agentes. Slice nova: incluir a lista no catálogo do `src/seed.ts`.
+5. Acrescentar a tool à lista exportada da slice (`<SLICE>_TOOLS`), que o module registra e o `npm run seed` usa para validar os agentes. Slice nova com tool: importar o module dela no `ToolSlicesModule` (`src/tool-slices.module.ts`), que a app, o seed e o inject compartilham.
 6. Testar pela factory, sem o SDK:
 
 ```ts
@@ -191,7 +236,7 @@ it('cancels an active timer', async () => {
 1. Confirmar o nome e quais **tipos de evento** a slice consome e emite.
 2. Criar `src/features/<nome>/` com o module e o que mais ela precisar (tools, core, sender).
 3. Tools pelo procedimento acima.
-4. Registrar no `onModuleInit` (`ToolRegistry`, `EventRouter`, `ChannelRegistry`) e importar o module no `AppModule`.
+4. Registrar no `onModuleInit` (`ToolRegistry`, `EventRouter`, `ChannelRegistry`) e importar o module no `AppModule`, ou no `ToolSlicesModule` se a slice registra tools.
 5. Se faltar algo no `index.ts` de um módulo do core, acrescentar o export lá (só contrato: tipo, constante, função pura ou serviço injetável; nunca repositório).
 6. Testes: core puro sem mocks; tools via `runTool`; o ciclo completo no teste de integração quando a slice muda o fluxo da run.
 7. Atualizar `.claude/memory.md` (roadmap/log) e o `CHANGELOG.md`.
@@ -207,3 +252,4 @@ it('cancels an active timer', async () => {
 | Feature recebe eventos de fora | fonte que chama o `InboxService` |
 | Fluxo longo de vários passos | vários arquivos na pasta + progresso de tarefa na memória |
 | Duas slices precisam conversar | evento na inbox |
+| Um agente novo, ou um agente com outro prompt ou outras tools | `agents/<slug>.md` + `npm run seed`, sem código |

@@ -1,7 +1,7 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
-import { AgentRepository } from '../agents/agent.repository';
-import { ToolRegistry } from './tool.registry';
-import { agentToolsFinding, REPLY_TOOL_NAME } from './tools.core';
+import { ToolRegistry } from '../tools/tool.registry';
+import { agentToolsFinding, REPLY_TOOL_NAME } from '../tools/tools.core';
+import { AgentRepository } from './agent.repository';
 
 @Injectable()
 export class AgentToolsAudit implements OnApplicationBootstrap {

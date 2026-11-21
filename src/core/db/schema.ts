@@ -87,7 +87,7 @@ export const agents = pgTable(
   },
   (table) => [
     uniqueIndex('agents_org_slug_key').on(table.orgId, table.slug),
-    check('agents_status_check', sql`${table.status} in ('active', 'disabled')`),
+    check('agents_status_check', sql`${table.status} in ('active', 'disabled', 'archived')`),
   ],
 );
 
@@ -99,6 +99,7 @@ export const agentVersions = pgTable(
       .notNull()
       .references(() => agents.id),
     version: integer('version').notNull(),
+    description: text('description').notNull(),
     instructions: text('instructions').notNull(),
     model: text('model').notNull(),
     toolNames: text('tool_names').array().notNull(),

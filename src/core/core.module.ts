@@ -2,7 +2,6 @@ import { BullModule } from '@nestjs/bullmq';
 import { OpenAIProvider } from '@openai/agents';
 import { Global, Inject, Module, type OnApplicationBootstrap, type OnModuleInit } from '@nestjs/common';
 import { AGENT_MODEL, AgentService, type AgentModelResolver } from './agent/agent.service';
-import { AgentRepository } from './agents/agent.repository';
 import { modelNameFor } from './agents/agents.core';
 import { RunUsageRepository } from './usage/run-usage.repository';
 import { describeDeliveryFailure, OUTBOX_FAILED } from './outbox/delivery-failure.core';
@@ -27,11 +26,10 @@ import { MemoryRepository } from './memory/memory.repository';
 import { DispatcherProcessor } from './outbox/dispatcher.processor';
 import { DispatcherService } from './outbox/dispatcher.service';
 import { OutboxRepository } from './outbox/outbox.repository';
-import { ChannelRegistry } from './outbox/channel.registry';
 import { EventRouter } from './inbox/event.router';
-import { AgentToolsAudit } from './tools/agent-tools.audit';
-import { BUILTIN_TOOLS } from './tools/builtin';
-import { ToolRegistry } from './tools/tool.registry';
+import { AgentsAuditModule } from './agents/agents-audit.module';
+import { AgentsModule } from './agents/agents.module';
+import { RegistriesModule } from './registries.module';
 import { SessionRepository } from './session/session.repository';
 import { SchedulerProcessor } from './scheduler/scheduler.processor';
 import { SchedulerService } from './scheduler/scheduler.service';
@@ -49,6 +47,9 @@ const DISPATCH_INTERVAL_MS = 2_000;
   imports: [
     ConfigModule,
     DbModule,
+    RegistriesModule,
+    AgentsModule,
+    AgentsAuditModule,
     BullModule.forRootAsync({
       inject: [APP_CONFIG],
       useFactory: (config: AppConfig) => ({
@@ -80,12 +81,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
     ControlRepository,
     StopRequestRepository,
     AgentService,
-    AgentRepository,
     OrgRepository,
-    ToolRegistry,
-    AgentToolsAudit,
-    EventRouter,
-    ChannelRegistry,
     InboxRepository,
     InboxService,
     TriggerService,
@@ -111,9 +107,8 @@ const DISPATCH_INTERVAL_MS = 2_000;
   ],
   exports: [
     InboxService,
-    ToolRegistry,
-    EventRouter,
-    ChannelRegistry,
+    RegistriesModule,
+    AgentsModule,
     RoutineRepository,
     PersonTimezoneService,
   ],
@@ -123,13 +118,11 @@ export class CoreModule implements OnModuleInit, OnApplicationBootstrap {
     private readonly trigger: TriggerService,
     private readonly sweeper: SweepService,
     private readonly router: EventRouter,
-    private readonly tools: ToolRegistry,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   onModuleInit(): void {
     this.router.register({ kind: OUTBOX_FAILED, describe: describeDeliveryFailure });
-    this.tools.register(...BUILTIN_TOOLS);
   }
 
   async onApplicationBootstrap(): Promise<void> {

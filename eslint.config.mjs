@@ -41,6 +41,11 @@ const pureFiles = ['src/**/*.core.ts', 'src/**/*.errors.ts', 'src/**/*.types.ts'
 
 const pureMessage = 'Core must be pure: no I/O or framework imports.';
 
+const agentRepositoryOnlyInsideAgents = {
+  group: ['**/agents/agent.repository'],
+  message: 'Read agents through AgentDirectory and write through the services of core/agents.',
+};
+
 const frameworkModules = ['@nestjs/*', 'bullmq', 'ioredis', 'drizzle-orm', 'drizzle-orm/*', 'pg', 'node:*', 'fs', 'http', 'https'];
 
 const sdkModules = ['@openai/agents', '@openai/agents-*'];
@@ -99,9 +104,17 @@ export default defineConfig(
     },
   },
   {
+    files: ['src/**/*.ts'],
+    ignores: ['src/core/agents/**'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [agentRepositoryOnlyInsideAgents] }] },
+  },
+  {
     files: [...pureFiles, 'src/core/shared/**/*.ts'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [{ group: [...frameworkModules, ...sdkModules], message: pureMessage }] }],
+      'no-restricted-imports': [
+        'error',
+        { patterns: [{ group: [...frameworkModules, ...sdkModules], message: pureMessage }, agentRepositoryOnlyInsideAgents] },
+      ],
       'no-restricted-syntax': ['error', ...pureSyntax, ...noBrandedIdCast],
     },
   },
@@ -120,6 +133,7 @@ export default defineConfig(
           patterns: [
             { group: frameworkModules, message: pureMessage },
             { group: sdkModules, allowTypeImports: true, message: 'Only types may come from the SDK in a contract file.' },
+            agentRepositoryOnlyInsideAgents,
           ],
         },
       ],

@@ -9,7 +9,12 @@ import { assistantMessage, functionCall, modelError, ScriptedModel } from '@open
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGENT_MODEL } from './core/agent/agent.service';
-import { AgentRepository } from './core/agents/agent.repository';
+import { AgentDirectory } from './core/agents/agent.directory';
+import { AgentImportService } from './core/agents/agent-import.service';
+import { serializeAgentDefinition } from './core/agents/agent-definition.core';
+import { AgentLifecycleService } from './core/agents/agent-lifecycle.service';
+import { routeToAgent } from './core/agents/agents.core';
+import { describeAgentImportError } from './core/agents/agents.errors';
 import { CoreModule } from './core/core.module';
 import { DB, type Database } from './core/db/db.module';
 import {
@@ -40,6 +45,8 @@ import { TimersModule } from './features/timers/timers.module';
 import { WebhooksModule } from './features/webhooks/webhooks.module';
 import { WebhookSender } from './features/webhooks/webhooks.sender';
 import { SchedulerService } from './core/scheduler/scheduler.service';
+import { TimerRepository } from './core/scheduler/timer.repository';
+import { InboxRepository } from './core/inbox/inbox.repository';
 import { HeartbeatService } from './core/routines/heartbeat.service';
 import { CONTROL_CLASSIFIER } from './core/control/control-classifier';
 import type { ControlClassification } from './core/control/control.core';
@@ -51,7 +58,6 @@ import { APP_CONFIG } from './core/config/config.module';
 import type { AppConfig } from './core/config/config.core';
 import { costOf, priceOf } from './core/usage/model-pricing.core';
 import {
-  agentIdOf,
   agentVersionIdOf,
   approvalIdOf,
   conversationIdOf,
@@ -147,25 +153,28 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     toolNames: ReadonlyArray<string>,
     toolConfig: Readonly<Record<string, unknown>> = {},
   ) => {
-    const agentId = agentIdOf(randomUUID());
-    const versionId = agentVersionIdOf(randomUUID());
-    await db.transaction(async (tx) => {
-      await app.get(AgentRepository).insertAgent(
-        tx,
-        {
-          id: agentId,
-          orgId,
-          slug,
-          displayName: slug,
-          avatarUrl: null,
-          homeConversationId: conversationIdOf(randomUUID()),
-          version: { instructions, model: 'fast', toolNames, toolConfig },
-        },
-        versionId,
-      );
-    });
-    seededAgents.push(agentId);
-    return agentId;
+    const imported = await app.get(AgentImportService).importFile(
+      serializeAgentDefinition({
+        slug,
+        displayName: slug,
+        avatarUrl: null,
+        description: `Agente de teste ${slug}.`,
+        model: 'fast',
+        toolNames,
+        toolConfig,
+        instructions,
+      }),
+      orgId,
+    );
+    if (!imported.ok) {
+      throw new Error(describeAgentImportError(imported.error));
+    }
+    const found = await app.get(AgentDirectory).findBySlug(orgId, slug);
+    if (!found.ok) {
+      throw new Error(`agent ${slug} was not imported`);
+    }
+    seededAgents.push(found.value.id);
+    return found.value.id;
   };
 
   beforeAll(async () => {
@@ -1288,8 +1297,114 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect((await outboxOf(conversationId)).filter((row) => row.channel === 'webhook')).toHaveLength(0);
   });
 
+  it('imports an agent file idempotently and versions only what changes the behaviour', async () => {
+    const slug = `imported-${randomUUID().slice(0, 8)}`;
+    const importer = app.get(AgentImportService);
+    const file = (overrides: Readonly<{ displayName?: string; instructions?: string; toolNames?: ReadonlyArray<string> }>) =>
+      serializeAgentDefinition({
+        slug,
+        displayName: overrides.displayName ?? 'Importado',
+        avatarUrl: null,
+        description: 'Agente importado no teste.',
+        model: 'fast',
+        toolNames: overrides.toolNames ?? ['send'],
+        toolConfig: {},
+        instructions: overrides.instructions ?? 'Primeira versão.',
+      });
+
+    expect(await importer.importFile(file({}), orgId)).toEqual({
+      ok: true,
+      value: { slug, outcome: 'created', version: 1, warnings: [] },
+    });
+    const created = await app.get(AgentDirectory).findBySlug(orgId, slug);
+    if (!created.ok) {
+      throw new Error('agent was not created');
+    }
+    seededAgents.push(created.value.id);
+    expect(await importer.importFile(file({}), orgId)).toMatchObject({ value: { outcome: 'unchanged', version: 1 } });
+    expect(await importer.importFile(file({ displayName: 'Renomeado' }), orgId)).toMatchObject({
+      value: { outcome: 'identityUpdated', version: 1 },
+    });
+    expect(await importer.importFile(file({ displayName: 'Renomeado', instructions: 'Segunda versão.' }), orgId)).toMatchObject({
+      value: { outcome: 'newVersion', version: 2 },
+    });
+
+    const resolved = await app.get(AgentDirectory).resolve(created.value.id);
+    expect(resolved).toMatchObject({
+      ok: true,
+      value: { identity: { displayName: 'Renomeado' }, version: { version: 2, instructions: 'Segunda versão.' } },
+    });
+    expect(await db.select().from(agentVersions).where(eq(agentVersions.agentId, created.value.id))).toHaveLength(2);
+    expect(await importer.importFile(file({ toolNames: ['send', 'sned'] }), orgId)).toEqual({
+      ok: false,
+      error: { kind: 'tools', error: { kind: 'unknownTools', toolNames: ['sned'] } },
+    });
+    expect(await importer.withoutFile(orgId, [])).toContain(slug);
+    expect(await importer.withoutFile(orgId, [slug])).not.toContain(slug);
+  });
+
+  it('keeps an archived agent out of routing, timers and runs until it is activated again', async () => {
+    const slug = `retired-${randomUUID().slice(0, 8)}`;
+    const agentId = await seedAgent(slug, 'Agente que vai ser arquivado.', ['send']);
+    const directory = app.get(AgentDirectory);
+    const lifecycle = app.get(AgentLifecycleService);
+    const conversationId = conversation();
+    const timerId = timerIdOf(randomUUID());
+    const dueNow = () => db.transaction((tx) => app.get(TimerRepository).lockDue(tx, new Date(), 1_000));
+
+    expect(await lifecycle.setStatus(orgId, slug, 'archived', new Date())).toEqual({
+      ok: true,
+      value: { slug, from: 'active', to: 'archived' },
+    });
+    expect(await lifecycle.setStatus(orgId, slug, 'archived', new Date())).toMatchObject({ value: { from: 'archived' } });
+
+    expect((await directory.listActive(orgId)).map((card) => card.slug)).not.toContain(slug);
+    expect(routeToAgent(`${slug}, oi`, await directory.listActive(orgId), 'no-default')).toEqual({
+      kind: 'ignore',
+      reason: 'noAgent',
+    });
+    expect(await directory.resolve(agentId)).toEqual({ ok: false, error: { kind: 'agentArchived', slug } });
+    expect(await directory.findBySlug(orgId, slug)).toMatchObject({ ok: true, value: { status: 'archived' } });
+    expect(await seedAgent(slug, 'Tentativa de reimportar.', ['send']).catch((error: unknown) => String(error))).toContain(
+      'está arquivado',
+    );
+
+    const routineOfRetired = ['---', `slug: r-${slug}`, `agent: ${slug}`, 'schedule: FREQ=DAILY;BYHOUR=8;BYMINUTE=0;BYSECOND=0', 'reply_to: discord:chan-retired', '---', '', 'Rotina de agente arquivado.', ''].join('\n');
+    expect(await app.get(RoutineImportService).importFile(routineOfRetired, orgId, personId, new Date())).toEqual({
+      ok: true,
+      value: { slug: `r-${slug}`, outcome: 'skippedInactiveAgent' },
+    });
+    expect(await app.get(RoutineRepository).findBySlug(orgId, `r-${slug}`)).toBeNull();
+
+    await db.insert(timers).values({
+      id: timerId,
+      orgId,
+      agentId,
+      conversationId,
+      kind: 'followup',
+      dueAt: new Date(Date.now() - 60_000),
+      payload: { note: 'não deve disparar', replyTo: { channel: 'discord', address: 'chan-test' } },
+    });
+    expect((await dueNow()).map((timer) => timer.id)).not.toContain(timerId);
+    await db.delete(timers).where(eq(timers.id, timerId));
+
+    await inbox.enqueue(message(conversationId, `retired-${conversationId}`, 'oi', agentId));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.classifiedAt !== null));
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect((await eventsOf(conversationId)).map((event) => event.status)).toEqual(['pending']);
+    const staleKeys = await app.get(InboxRepository).keysWithPendingOlderThan(new Date(Date.now() + 60_000));
+    expect(staleKeys.map((key) => key.agentId)).not.toContain(agentId);
+
+    model.enqueue(...replyTurn('voltei'));
+    expect(await lifecycle.setStatus(orgId, slug, 'active', new Date())).toMatchObject({ value: { from: 'archived', to: 'active' } });
+    await app.get(TriggerService).triggerRun({ agentId, conversationId });
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    expect(await outboxOf(conversationId)).toHaveLength(1);
+  });
+
   it('fails the run once, without retry, when the agent version names a tool that does not exist', async () => {
-    const brokenAgentId = await seedAgent(`broken-${randomUUID().slice(0, 8)}`, 'Agente com tool errada.', ['send', 'sned']);
+    const brokenAgentId = await seedAgent(`broken-${randomUUID().slice(0, 8)}`, 'Agente com tool errada.', ['send']);
+    await db.update(agentVersions).set({ toolNames: ['send', 'sned'] }).where(eq(agentVersions.agentId, brokenAgentId));
     const conversationId = conversation();
     await inbox.enqueue(message(conversationId, `broken-${conversationId}`, 'oi', brokenAgentId));
     await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'failed'));

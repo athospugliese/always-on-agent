@@ -30,7 +30,8 @@ export class ControlRepository {
         orgChangedAt: orgs.controlsChangedAt,
       })
       .from(agents)
-      .innerJoin(orgs, eq(orgs.id, agents.orgId));
+      .innerJoin(orgs, eq(orgs.id, agents.orgId))
+      .where(eq(agents.status, 'active'));
     return new Map(
       rows.map((row) => [
         row.id,

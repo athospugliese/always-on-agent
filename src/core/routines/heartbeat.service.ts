@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AgentRepository } from '../agents/agent.repository';
+import { AgentDirectory } from '../agents/agent.directory';
+import { agentBehind } from '../agents/agents.errors';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { ControlRepository } from '../control/control.repository';
@@ -23,7 +24,7 @@ export class HeartbeatService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly routines: RoutineRepository,
     private readonly usage: RunUsageRepository,
-    private readonly agents: AgentRepository,
+    private readonly agents: AgentDirectory,
     private readonly outbox: OutboxRepository,
     private readonly timezones: PersonTimezoneService,
     private readonly trigger: TriggerService,
@@ -77,10 +78,11 @@ export class HeartbeatService {
 
   private async alert(routine: Routine, occurrence: Date, timezone: string): Promise<boolean> {
     const target = routine.alertTo ?? this.config.defaultReplyTo;
-    const agent = await this.agents.resolve(routine.agentId);
-    const identity = agent.ok
-      ? { name: agent.value.identity.displayName, avatarUrl: agent.value.identity.avatarUrl }
-      : { name: routine.slug, avatarUrl: null };
+    const agent = agentBehind(await this.agents.resolve(routine.agentId));
+    const identity =
+      agent === null
+        ? { name: routine.slug, avatarUrl: null }
+        : { name: agent.identity.displayName, avatarUrl: agent.identity.avatarUrl };
     const recorded = await this.db.transaction(async (tx) => {
       const fresh = await this.routines.recordAlert(tx, routine.id, occurrence);
       if (fresh && target !== null) {
