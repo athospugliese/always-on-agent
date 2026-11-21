@@ -82,7 +82,13 @@ describe('deferral', () => {
       callIds: ['c1'],
       replyTo: { channel: 'discord', address: 'chan' },
       agentVersionId: 'version-1',
+      routineId: null,
     });
+  });
+
+  it('reads pending state written before routines existed', () => {
+    const legacy = JSON.stringify({ state: 'S', callIds: [], replyTo: null, agentVersionId: 'v1' });
+    expect(decodePendingState(legacy)?.routineId).toBeNull();
   });
 
   it('rejects malformed pending state', () => {

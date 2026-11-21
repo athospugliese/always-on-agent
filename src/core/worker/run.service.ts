@@ -43,6 +43,14 @@ import {
 } from '../guards/budget.core';
 import { distinctDrafts, planGuardOutcome } from '../guards/guard-outcome.core';
 import { RunGuard } from '../guards/run-guard';
+import {
+  FULL_MEMORY_ACCESS,
+  readableScopes,
+  routineBudgetLimits,
+  type MemoryAccess,
+  type Routine,
+} from '../routines/routine.core';
+import { RoutineRepository } from '../routines/routine.repository';
 import { priceOf } from '../usage/model-pricing.core';
 import { RunMeter } from '../usage/run-meter';
 import { RunUsageRepository } from '../usage/run-usage.repository';
@@ -81,6 +89,7 @@ type RunFrame = Readonly<{
   clearsPause: boolean;
   meter: RunMeter;
   guard: RunGuard;
+  routine: Routine | null;
   startedAt: Date;
 }>;
 
@@ -116,6 +125,7 @@ export class RunService {
     private readonly locks: RunLockService,
     private readonly trigger: TriggerService,
     private readonly usage: RunUsageRepository,
+    private readonly routines: RoutineRepository,
   ) {}
 
   async processInbox(key: InboxKey): Promise<void> {
@@ -216,13 +226,16 @@ export class RunService {
     const now = new Date();
     const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
     const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(now));
+    const occurrence = routineOccurrenceOf(claimed);
+    const routine = occurrence === null ? null : await this.routines.findById(occurrence.routineId);
     const frame = this.frame(scope, active, runId, sessionId, claimed, input.value.replyTo, now, {
       resuming: false,
       ...release,
       monthSpentBeforeUsd: monthSpent,
+      routine,
     });
     return this.executeGuarded(frame, async () => {
-      const preamble = buildMemoryPreamble(await this.loadMemory(scope));
+      const preamble = buildMemoryPreamble(await this.loadMemory(scope, frame.context.scope.memoryAccess));
       return this.agent.execute(
         active,
         preamble,
@@ -235,9 +248,9 @@ export class RunService {
     });
   }
 
-  private async loadMemory(scope: EventScope): Promise<ReadonlyArray<ScopedMemory>> {
+  private async loadMemory(scope: EventScope, access: MemoryAccess): Promise<ReadonlyArray<ScopedMemory>> {
     const scoped: ScopedMemory[] = [];
-    for (const memoryScope of readScopesFor(scope)) {
+    for (const memoryScope of readableScopes(readScopesFor(scope), access)) {
       scoped.push({ kind: memoryScope.kind, files: await this.memory.load(memoryScope, STARTUP_PATHS) });
     }
     return scoped;
@@ -290,6 +303,7 @@ export class RunService {
       resuming: true,
       ...SAME_PAUSE,
       monthSpentBeforeUsd: monthSpent,
+      routine: pending.routineId === null ? null : await this.routines.findById(pending.routineId),
     });
     return this.executeGuarded(frame, () =>
       this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter, frame.guard),
@@ -367,9 +381,10 @@ export class RunService {
     claimed: ReadonlyArray<InboxEvent>,
     replyTo: ReplyTarget | null,
     now: Date,
-    mode: PauseRelease & Readonly<{ resuming: boolean; monthSpentBeforeUsd: number }>,
+    mode: PauseRelease & Readonly<{ resuming: boolean; monthSpentBeforeUsd: number; routine: Routine | null }>,
   ): RunFrame {
     const meter = this.meterFor(agent);
+    const limits = routineBudgetLimits(this.config.budget, mode.routine);
     return {
       scope,
       agent,
@@ -379,7 +394,8 @@ export class RunService {
       resuming: mode.resuming,
       clearsPause: mode.clearsPause,
       meter,
-      guard: new RunGuard(meter, this.config.budget, mode.monthSpentBeforeUsd, mode.monthlyWaived),
+      guard: new RunGuard(meter, limits, mode.monthSpentBeforeUsd, mode.monthlyWaived),
+      routine: mode.routine,
       startedAt: now,
       session: new PostgresSession(sessionId, this.sessions),
       context: new AgentRunContext(
@@ -389,6 +405,7 @@ export class RunService {
           now,
           timezone: this.config.defaultTimezone,
           replyTo: replyTo ?? this.config.defaultReplyTo,
+          memoryAccess: mode.routine?.memoryAccess ?? FULL_MEMORY_ACCESS,
         },
         { memory: this.memory, timers: this.timers, newId: randomUUID },
       ),
@@ -456,6 +473,7 @@ export class RunService {
           APPROVAL_TTL_MS,
           approvalMessage,
           frame.agent.version.id,
+          frame.routine?.id ?? null,
         );
         await this.commit(
           frame,

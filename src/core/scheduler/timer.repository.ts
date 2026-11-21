@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, lte } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { timers } from '../db/schema';
 import type { EventScope, InboxKey } from '../inbox/inbox.types';
@@ -21,6 +21,7 @@ const toTimer = (row: TimerRow): Timer => ({
   timezone: row.timezone,
   payload: row.payload as TimerPayload,
   createdAt: row.createdAt,
+  routineId: row.routineId,
 });
 
 @Injectable()
@@ -71,6 +72,7 @@ export class TimerRepository {
                 eq(timers.agentId, scope.agentId),
                 eq(timers.conversationId, scope.conversationId),
                 eq(timers.status, 'active'),
+                isNull(timers.routineId),
               ),
             );
           break;

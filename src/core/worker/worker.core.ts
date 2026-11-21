@@ -100,6 +100,7 @@ const pendingStateSchema = z.object({
   callIds: z.array(z.string()),
   replyTo: z.object({ channel: z.string(), address: z.string() }).nullable(),
   agentVersionId: z.string().min(1),
+  routineId: z.string().nullable().default(null),
 });
 
 export type PendingState = Readonly<{
@@ -107,6 +108,7 @@ export type PendingState = Readonly<{
   callIds: ReadonlyArray<string>;
   replyTo: ReplyTarget | null;
   agentVersionId: string;
+  routineId: string | null;
 }>;
 
 export const encodePendingState = (pending: PendingState): string => JSON.stringify(pending);
@@ -129,6 +131,7 @@ export const planDeferral = (
   ttlMs: number,
   describe: (request: ApprovalRequest) => string,
   agentVersionId: string,
+  routineId: string | null = null,
 ): DeferralPlan => {
   const approvals = requests.map((request, index) => ({
     id: ids[index] ?? `${request.callId}-approval`,
@@ -152,6 +155,7 @@ export const planDeferral = (
       callIds: requests.map((request) => request.callId),
       replyTo,
       agentVersionId,
+      routineId,
     }),
   };
 };

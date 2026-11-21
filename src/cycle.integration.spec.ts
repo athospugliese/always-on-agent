@@ -22,6 +22,7 @@ import {
   orgs,
   outbox,
   people,
+  routines,
   runUsage,
   sessionItems,
   sessions,
@@ -37,6 +38,8 @@ import { TimersModule } from './features/timers/timers.module';
 import { WebhooksModule } from './features/webhooks/webhooks.module';
 import { WebhookSender } from './features/webhooks/webhooks.sender';
 import { SchedulerService } from './core/scheduler/scheduler.service';
+import { RoutineImportService } from './core/routines/routine-import.service';
+import { RoutineRepository } from './core/routines/routine.repository';
 import { SweepService } from './core/worker/sweep.service';
 import { APP_CONFIG } from './core/config/config.module';
 import type { AppConfig } from './core/config/config.core';
@@ -175,6 +178,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await db.delete(runUsage).where(eq(runUsage.orgId, orgId));
     await db.delete(memory).where(eq(memory.orgId, orgId));
     await db.delete(timers).where(eq(timers.orgId, orgId));
+    await db.delete(routines).where(eq(routines.orgId, orgId));
     await db.delete(events).where(eq(events.orgId, orgId));
     for (const agentId of [mainAgentId, otherAgentId]) {
       await db.delete(agentActiveVersions).where(eq(agentActiveVersions.agentId, agentId));
@@ -687,6 +691,54 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       await runs.resume();
     }
     await waitFor(async () => (await outboxOf(personConversation)).length === 1);
+  });
+
+  it('runs a routine imported from its file with its message, memory access and initiator', async () => {
+    const slug = `rotina-${randomUUID().slice(0, 8)}`;
+    const raw = [
+      '---',
+      `slug: ${slug}`,
+      'agent: tester',
+      'schedule: FREQ=DAILY;BYHOUR=8;BYMINUTE=0;BYSECOND=0',
+      'reply_to: discord:chan-routine',
+      'memory:',
+      '  person: read_only',
+      'allowed_tools: [send]',
+      '---',
+      '',
+      'Revise as notas e avise só se houver pendência.',
+      '',
+    ].join('\n');
+    const importer = new RoutineImportService(app.get<AppConfig>(APP_CONFIG), app.get(AgentRepository), app.get(RoutineRepository));
+    expect(await importer.importFile(raw, orgId, personId, new Date())).toMatchObject({ ok: true, value: { outcome: 'created' } });
+    expect(await importer.importFile(raw, orgId, personId, new Date())).toMatchObject({ ok: true, value: { outcome: 'unchanged' } });
+    const routine = await app.get(RoutineRepository).findBySlug(orgId, slug);
+    const conversationId = routine?.conversationId ?? '';
+    conversations.push(conversationId);
+    const [timer] = await db.select().from(timers).where(eq(timers.routineId, routine?.id ?? ''));
+    expect(timer).toMatchObject({ kind: 'schedule', status: 'active', personId });
+
+    const callsBefore = model.calls.length;
+    model.enqueue(
+      [functionCall('memory_write', { path: 'notes/rotina.md', content: 'tentativa' }, { callId: `call-${randomUUID()}` })],
+      ...replyTurn('nada pendente hoje'),
+    );
+    await db.update(timers).set({ dueAt: new Date(Date.now() - 1_000) }).where(eq(timers.id, timer?.id ?? ''));
+    await app.get(SchedulerService).tick(new Date());
+    await waitFor(async () => (await outboxOf(conversationId)).length === 1);
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+
+    const runInput = JSON.stringify(model.calls.slice(callsBefore).map((call) => call.request.input));
+    expect(runInput).toContain('Revise as notas e avise só se houver pendência.');
+    expect(runInput).toContain('não permite gravar na memória do escopo person');
+    expect(await db.select().from(memory).where(eq(memory.path, 'notes/rotina.md'))).toHaveLength(0);
+    expect((await outboxOf(conversationId))[0]?.body).toMatchObject({ address: 'chan-routine', text: 'nada pendente hoje' });
+    const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(receipt).toMatchObject({ initiatorKind: 'routine', initiatorId: routine?.id, routineId: routine?.id, outcome: 'sent' });
+    expect(receipt?.occurrenceDueAt).not.toBeNull();
+    const [advanced] = await db.select().from(timers).where(eq(timers.id, timer?.id ?? ''));
+    expect(advanced?.status).toBe('active');
+    expect(advanced?.dueAt.getTime()).toBeGreaterThan(Date.now());
   });
 
   it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {

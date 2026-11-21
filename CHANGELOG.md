@@ -8,9 +8,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ### Added
 - Desenho e migration da fatia 7: tabelas `routines`, `routine_alerts`, `stop_requests` e `pending_memory_writes`; flags `paused` e `read_only` em `orgs` e `agents`; `routine_id` nos timers; `outbox.failed`, status `cancelled` e classificação de controle nos eventos; `notify_on_failure` na outbox.
 - O registro de cada run em `run_usage` ganha iniciador (`person`, `routine`, `handoff`, `system`), rotina e ocorrência de origem, e a lista do que foi cortado.
+- Rotinas declaradas em `routines/<slug>.md` (frontmatter + mensagem inicial no corpo), importadas pelo `npm run seed` de forma idempotente (hash do arquivo). O import cria ou atualiza o timer de schedule da rotina, e uma rotina desativada cancela o timer.
+- O `timer.due` de uma rotina leva o ID dela, e o disparo usa a mensagem e o destino atuais da rotina. A run aplica o teto de gasto e o acesso à memória declarados: escopo `none` some da leitura, e `memory_write` num escopo sem `read_write` devolve erro ao modelo.
+- A aprovação pendente guarda a rotina da run, para a retomada manter o mesmo escopo.
+- Rotina de exemplo desativada (`routines/revisao-semanal.md`).
 
 ### Changed
 - O desfecho `completed` do registro de run se divide em `sent` (a run enfileirou mensagem) e `silent` (terminou sem mensagem). As linhas antigas foram migradas pelo que existe na outbox.
+- O agente não cancela pelo `timer_cancel` o timer de uma rotina; ele é gerido pelo import.
+- O parser de frontmatter (agentes e rotinas) virou um helper compartilhado do core.
 
 ## [0.8.0] - 2026-11-21
 

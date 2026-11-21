@@ -8,6 +8,7 @@ import {
   validateReadPath,
 } from '../../core/memory/memory.core';
 import { toolFailure } from '../../core/guards/tool-failure.core';
+import { describeMemoryAccessError } from '../../core/routines/routine.core';
 
 const contextOf = runtimeOf;
 
@@ -54,6 +55,10 @@ export const memoryWriteTool = tool({
     const context = contextOf(runContext);
     if (context === undefined) {
       return NO_CONTEXT;
+    }
+    const access = context.checkWrite();
+    if (!access.ok) {
+      return toolFailure(describeMemoryAccessError(access.error));
     }
     const planned = planMemoryWrite(path, content);
     if (!planned.ok) {

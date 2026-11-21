@@ -1,0 +1,49 @@
+import type { BudgetLimits } from '../guards/budget.core';
+import type { MemoryScope, MemoryScopeKind } from '../memory/memory.core';
+import type { ReplyTarget } from '../inbox/inbox.types';
+import { err, ok, type Result } from '../shared/result';
+
+export type MemoryAccessLevel = 'none' | 'read_only' | 'read_write';
+
+export const MEMORY_ACCESS_LEVELS: ReadonlyArray<MemoryAccessLevel> = ['none', 'read_only', 'read_write'];
+
+export type MemoryAccess = Readonly<Record<MemoryScopeKind, MemoryAccessLevel>>;
+
+export const FULL_MEMORY_ACCESS: MemoryAccess = { org: 'read_write', agent: 'read_write', person: 'read_write' };
+
+export type RequiredFile = Readonly<{ scope: MemoryScopeKind; path: string }>;
+
+export type Routine = Readonly<{
+  id: string;
+  orgId: string;
+  agentId: string;
+  slug: string;
+  conversationId: string;
+  ownerPersonId: string;
+  rrule: string;
+  timezone: string | null;
+  initialMessage: string;
+  replyTo: ReplyTarget;
+  alertTo: ReplyTarget | null;
+  budgetUsd: number | null;
+  maxDurationMs: number | null;
+  memoryAccess: MemoryAccess;
+  requiredFiles: ReadonlyArray<RequiredFile>;
+  allowedTools: ReadonlyArray<string>;
+  allowedDestinations: ReadonlyArray<string>;
+  status: 'active' | 'disabled';
+}>;
+
+export const readableScopes = (scopes: ReadonlyArray<MemoryScope>, access: MemoryAccess): ReadonlyArray<MemoryScope> =>
+  scopes.filter((scope) => access[scope.kind] !== 'none');
+
+export type MemoryAccessError = Readonly<{ kind: 'writeDenied'; scope: MemoryScopeKind; level: MemoryAccessLevel }>;
+
+export const checkWriteAccess = (scope: MemoryScope, access: MemoryAccess): Result<MemoryScope, MemoryAccessError> =>
+  access[scope.kind] === 'read_write' ? ok(scope) : err({ kind: 'writeDenied', scope: scope.kind, level: access[scope.kind] });
+
+export const describeMemoryAccessError = (error: MemoryAccessError): string =>
+  `A rotina desta run não permite gravar na memória do escopo ${error.scope} (acesso ${error.level}).`;
+
+export const routineBudgetLimits = (limits: BudgetLimits, routine: Pick<Routine, 'budgetUsd'> | null): BudgetLimits =>
+  routine?.budgetUsd == null ? limits : { ...limits, perRunUsd: routine.budgetUsd };

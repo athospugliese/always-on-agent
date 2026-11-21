@@ -5,6 +5,7 @@ import { AGENT_MODEL, AgentService, type AgentModelResolver } from './agent/agen
 import { AgentRepository } from './agents/agent.repository';
 import { modelNameFor } from './agents/agents.core';
 import { RunUsageRepository } from './usage/run-usage.repository';
+import { RoutineRepository } from './routines/routine.repository';
 import { OrgRepository } from './org/org.repository';
 import { APP_CONFIG, ConfigModule } from './config/config.module';
 import type { AppConfig } from './config/config.core';
@@ -68,6 +69,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
     MemoryRepository,
     ApprovalRepository,
     RunUsageRepository,
+    RoutineRepository,
     TimerRepository,
     SchedulerService,
     SchedulerProcessor,
@@ -78,7 +80,16 @@ const DISPATCH_INTERVAL_MS = 2_000;
     SweepService,
     RunProcessor,
   ],
-  exports: [InboxService, ToolRegistry, EventRouter, ChannelRegistry, AgentRepository, OrgRepository, ApprovalRepository],
+  exports: [
+    InboxService,
+    ToolRegistry,
+    EventRouter,
+    ChannelRegistry,
+    AgentRepository,
+    OrgRepository,
+    ApprovalRepository,
+    RoutineRepository,
+  ],
 })
 export class CoreModule implements OnApplicationBootstrap {
   constructor(

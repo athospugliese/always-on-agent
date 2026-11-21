@@ -35,6 +35,7 @@ const timerDuePayload = z.object({
   dueAt: z.string(),
   note: z.string(),
   replyTo: z.object({ channel: z.string(), address: z.string() }).nullable(),
+  routineId: z.string().optional(),
 });
 
 export const describeTimerDue = (event: InboxEvent): Result<EventInput, EventDescribeError> => {
@@ -46,7 +47,10 @@ export const describeTimerDue = (event: InboxEvent): Result<EventInput, EventDes
       reason: parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '),
     });
   }
-  const { timerId, timerKind, dueAt, note, replyTo } = parsed.data;
+  const { timerId, timerKind, dueAt, note, replyTo, routineId } = parsed.data;
+  if (routineId !== undefined) {
+    return ok({ text: `rotina agendada para ${dueAt}. Mensagem da rotina: ${JSON.stringify(note)}`, replyTo });
+  }
   return ok({
     text: `${timerKind} ${timerId} venceu (previsto para ${dueAt}). Nota que você deixou: ${JSON.stringify(note)}`,
     replyTo,

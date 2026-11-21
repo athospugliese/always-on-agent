@@ -1,10 +1,13 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { DB, type Database } from '../db/db.module';
+import { APP_CONFIG } from '../config/config.module';
+import type { AppConfig } from '../config/config.core';
+import { DB, type Database, type Executor } from '../db/db.module';
 import { inboxKeyOf, RUN_PRIORITY } from '../inbox/inbox.core';
 import { InboxRepository } from '../inbox/inbox.repository';
 import { TriggerService } from '../trigger/trigger.service';
-import { planTimerFire, type Timer } from './scheduler.core';
+import { RoutineRepository } from '../routines/routine.repository';
+import { planTimerFire, type RoutineFire, type Timer } from './scheduler.core';
 import { TimerRepository } from './timer.repository';
 
 const BATCH_SIZE = 50;
@@ -15,7 +18,9 @@ export class SchedulerService {
 
   constructor(
     @Inject(DB) private readonly db: Database,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly timers: TimerRepository,
+    private readonly routines: RoutineRepository,
     private readonly inbox: InboxRepository,
     private readonly trigger: TriggerService,
   ) {}
@@ -25,8 +30,8 @@ export class SchedulerService {
       const due = await this.timers.lockDue(tx, now, BATCH_SIZE);
       const results: Array<Readonly<{ timer: Timer; inserted: boolean; nextDueAt: Date | null }>> = [];
       for (const timer of due) {
-        const fire = planTimerFire(timer, now);
-        const inserted = await this.inbox.insert(fire.event, randomUUID(), tx);
+        const fire = planTimerFire(timer, now, await this.routineFor(tx, timer));
+        const inserted = fire.event === null ? false : await this.inbox.insert(fire.event, randomUUID(), tx);
         await this.timers.applyUpdate(tx, timer.id, fire.update);
         results.push({ timer, inserted, nextDueAt: fire.update.kind === 'advance' ? fire.update.dueAt : null });
         this.logger.log(
@@ -52,5 +57,21 @@ export class SchedulerService {
       }
     }
     return fired.length;
+  }
+
+  private async routineFor(executor: Executor, timer: Timer): Promise<RoutineFire | null> {
+    if (timer.routineId === null) {
+      return null;
+    }
+    const routine = await this.routines.findById(timer.routineId, executor);
+    return routine === null
+      ? null
+      : {
+          id: routine.id,
+          initialMessage: routine.initialMessage,
+          replyTo: routine.replyTo,
+          timezone: routine.timezone ?? this.config.defaultTimezone,
+          active: routine.status === 'active',
+        };
   }
 }

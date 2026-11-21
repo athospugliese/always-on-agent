@@ -19,6 +19,8 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 | **conversation** | Onde o trabalho acontece: canal, thread ou DM; `conversation_id` nos events | channel (que é o meio), room |
 | **scope** | Alcance de um arquivo de memória: `org`, `agent` ou `person` | level, tier |
 | **routing** | Escolha do agente que recebe uma mensagem, por função pura | dispatch (que é a outbox) |
+| **routine** | Rotina agendada de um agente, declarada em `routines/<slug>.md` (`routines`), com schedule, fuso, mensagem inicial, tetos e escopo | job, cron, automation |
+| **initiator** | Quem originou a run: `person`, `routine`, `handoff` ou `system` (`run_usage.initiator_kind`) | author, trigger |
 | **timer** | Disparo futuro: `followup` (uma vez) ou `schedule` (recorrente) | cron, reminder |
 | **scheduler** | Processo que transforma timers vencidos em events | cron |
 | **approval** | Pedido diferido de autorização para uma tool | confirmation |

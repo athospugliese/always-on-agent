@@ -20,6 +20,7 @@ export type Timer = Readonly<{
   timezone: string | null;
   payload: TimerPayload;
   createdAt: Date;
+  routineId: string | null;
 }>;
 
 export type TimerOp = Readonly<{ kind: 'create'; timer: Timer }> | Readonly<{ kind: 'cancel'; timerId: string }>;
@@ -29,7 +30,15 @@ export type TimerUpdate =
   | Readonly<{ kind: 'advance'; dueAt: Date }>
   | Readonly<{ kind: 'cancelled'; reason: string }>;
 
-export type TimerFire = Readonly<{ event: NewEvent; update: TimerUpdate }>;
+export type TimerFire = Readonly<{ event: NewEvent | null; update: TimerUpdate }>;
+
+export type RoutineFire = Readonly<{
+  id: string;
+  initialMessage: string;
+  replyTo: ReplyTarget;
+  timezone: string;
+  active: boolean;
+}>;
 
 export type TimerDuePayload = Readonly<{
   timerId: string;
@@ -37,6 +46,7 @@ export type TimerDuePayload = Readonly<{
   dueAt: string;
   note: string;
   replyTo: ReplyTarget | null;
+  routineId?: string;
 }>;
 
 export type TimerError =
@@ -49,14 +59,19 @@ export type TimerError =
 
 export const timerSourceId = (timer: Pick<Timer, 'id' | 'dueAt'>): string => `${timer.id}:${timer.dueAt.toISOString()}`;
 
-export const planTimerFire = (timer: Timer, now: Date): TimerFire => {
+export const planTimerFire = (timer: Timer, now: Date, routine: RoutineFire | null = null): TimerFire => {
+  if (timer.routineId !== null && (routine === null || !routine.active)) {
+    return { event: null, update: { kind: 'cancelled', reason: 'rotina desativada ou removida' } };
+  }
   const payload: TimerDuePayload = {
     timerId: timer.id,
     timerKind: timer.kind,
     dueAt: timer.dueAt.toISOString(),
-    note: timer.payload.note,
-    replyTo: timer.payload.replyTo,
+    note: routine?.initialMessage ?? timer.payload.note,
+    replyTo: routine?.replyTo ?? timer.payload.replyTo,
+    ...(routine === null ? {} : { routineId: routine.id }),
   };
+  const timezone = routine?.timezone ?? timer.timezone;
   const event: NewEvent = {
     scope: timer.scope,
     source: TIMER_SOURCE,
@@ -65,11 +80,11 @@ export const planTimerFire = (timer: Timer, now: Date): TimerFire => {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     payload,
   };
-  if (timer.kind === 'followup' || timer.rrule === null || timer.timezone === null) {
+  if (timer.kind === 'followup' || timer.rrule === null || timezone === null) {
     return { event, update: { kind: 'done' } };
   }
   const after = now.getTime() > timer.dueAt.getTime() ? now : timer.dueAt;
-  const next = nextOccurrence(timer.rrule, timer.timezone, timer.createdAt, after);
+  const next = nextOccurrence(timer.rrule, timezone, timer.createdAt, after);
   if (!next.ok) {
     return { event, update: { kind: 'cancelled', reason: describeRecurrenceError(next.error) } };
   }
@@ -125,6 +140,7 @@ export const planFollowup = (request: FollowupRequest, scope: TimerScope): Resul
     timezone: null,
     payload: { note: note.value, replyTo: scope.replyTo },
     createdAt: scope.now,
+    routineId: null,
   });
 };
 
@@ -154,6 +170,7 @@ export const planSchedule = (request: ScheduleRequest, scope: TimerScope): Resul
     timezone: request.timezone,
     payload: { note: note.value, replyTo: scope.replyTo },
     createdAt: scope.now,
+    routineId: null,
   });
 };
 

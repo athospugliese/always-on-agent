@@ -12,6 +12,7 @@ export const BASELINE_MEMORY: ReadonlyArray<SeedFile> = [
 export const DEFAULT_ORG_NAME = 'Org padrão';
 export const OWNER_DISPLAY_NAME = 'Dono';
 export const AGENTS_DIRECTORY = 'agents';
+export const ROUTINES_DIRECTORY = 'routines';
 
 export type SeedOwner = Readonly<{ discordUserId: string; personId: string }>;
 export type SeedError = Readonly<{ kind: 'missingOwner'; message: string }>;
