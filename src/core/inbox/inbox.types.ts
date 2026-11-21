@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import type { AgentIdentity, RoutingDecision } from '../agents/agents.core';
 import type { Result } from '../shared/result';
 import type { EventDescribeError } from './inbox.errors';
-import type { AgentId, ConversationId, EventId, OrgId, PersonId } from '../shared/ids';
+import type { AgentId, ApprovalId, ConversationId, EventId, OrgId, PersonId } from '../shared/ids';
 
 export const MESSAGE_RECEIVED = 'message.received';
 
@@ -51,3 +52,26 @@ export interface EventHandler {
 }
 
 export type EnqueueOutcome = 'enqueued' | 'duplicate';
+
+export type IncomingMessage = Readonly<{
+  provider: string;
+  externalAuthorId: string;
+  fallbackPersonId: PersonId;
+  text: string;
+  defaultAgentSlug: string;
+  toEvent: (agent: AgentIdentity, personId: PersonId) => NewEvent;
+}>;
+
+export type RoutingReason = Extract<RoutingDecision, { kind: 'agent' }>['reason'];
+
+export type IngestOutcome =
+  | Readonly<{ kind: EnqueueOutcome; agent: AgentIdentity; reason: RoutingReason; personLinked: boolean }>
+  | Readonly<{ kind: 'noOrg' }>
+  | Readonly<{ kind: 'noAgent' }>;
+
+export type IncomingDecision = Readonly<{
+  approvalId: ApprovalId;
+  toEvent: (scope: EventScope) => NewEvent;
+}>;
+
+export type DecisionOutcome = Readonly<{ kind: 'recorded' | 'duplicate' | 'unknownApproval' }>;

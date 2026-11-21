@@ -6,6 +6,8 @@ import {
   CURRENT_SCHEMA_VERSION,
   MESSAGE_RECEIVED,
   type EventScope,
+  type IncomingDecision,
+  type IncomingMessage,
   type NewEvent,
 } from '../../core/inbox/inbox.types';
 import { err, ok, type Result } from '../../core/shared/result';
@@ -96,6 +98,15 @@ export const classifyMessage = (
 
 export const replyChannelFor = (isDirectMessage: boolean): string =>
   isDirectMessage ? DISCORD_CHANNEL : DISCORD_AGENT_CHANNEL;
+
+export const incomingMessageFor = (message: AddressedMessage, defaultAgentSlug: string): IncomingMessage => ({
+  provider: DISCORD_SOURCE,
+  externalAuthorId: message.authorId,
+  fallbackPersonId: personIdForDiscordUser(message.authorId),
+  text: message.text,
+  defaultAgentSlug,
+  toEvent: (agent, personId) => messageEventFor(message, agent, personId),
+});
 
 export const messageEventFor = (
   message: AddressedMessage,
@@ -191,4 +202,9 @@ export const approvalEventFor = (
       address: interaction.channelId,
     },
   },
+});
+
+export const incomingDecisionFor = (interaction: ApprovalInteraction, button: ApprovalButton): IncomingDecision => ({
+  approvalId: button.approvalId,
+  toEvent: (scope) => approvalEventFor(interaction, button, scope),
 });

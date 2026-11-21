@@ -1,3 +1,4 @@
+import type { AgentIdentity } from '../agents/agents.core';
 import { APPROVAL_DECIDED } from '../approval/approval.core';
 import { collectResults, err, ok, type Result } from '../shared/result';
 import {
@@ -6,6 +7,7 @@ import {
   type EventScope,
   type InboxEvent,
   type InboxKey,
+  type IncomingMessage,
   type NewEvent,
   type ReplyTarget,
 } from './inbox.types';
@@ -36,6 +38,12 @@ export const isSupportedSchemaVersion = (schemaVersion: number): boolean =>
 
 export const personOfBatch = (events: ReadonlyArray<InboxEvent>): PersonId | null =>
   events.find((event) => event.scope.personId !== null)?.scope.personId ?? null;
+
+export const eventOfIncoming = (
+  message: IncomingMessage,
+  agent: AgentIdentity,
+  linkedPersonId: PersonId | null,
+): NewEvent => message.toEvent(agent, linkedPersonId ?? message.fallbackPersonId);
 
 export type RunInput = Readonly<{ text: string; replyTo: ReplyTarget | null; eventIds: ReadonlyArray<EventId> }>;
 

@@ -7,6 +7,8 @@ import {
   classifyApproval,
   classifyMessage,
   conversationIdForChannel,
+  incomingDecisionFor,
+  incomingMessageFor,
   isPermanentDiscordError,
   messageEventFor,
   parseApprovalCustomId,
@@ -14,7 +16,7 @@ import {
   replyChannelFor,
   stripBotMention,
 } from './discord.core';
-import { agentIdOf, approvalIdOf, conversationIdOf, orgIdOf } from '../../core/shared/ids';
+import { agentIdOf, approvalIdOf, conversationIdOf, orgIdOf, personIdOf } from '../../core/shared/ids';
 
 const owner = '100000000000000001';
 const bot = '999';
@@ -124,6 +126,25 @@ describe('messageEventFor', () => {
   });
 });
 
+describe('incomingMessageFor', () => {
+  it('hands the core who wrote, what was written and how to build the event', () => {
+    const addressed = classifyMessage(message, owner, bot);
+    if (!addressed.ok) {
+      throw new Error('fixture should be addressed to the bot');
+    }
+    const incoming = incomingMessageFor(addressed.value, 'ferro');
+    expect(incoming).toMatchObject({
+      provider: 'discord',
+      externalAuthorId: owner,
+      fallbackPersonId: personIdForDiscordUser(owner),
+      text: 'oi',
+      defaultAgentSlug: 'ferro',
+    });
+    const linked = personIdOf('linked-person');
+    expect(incoming.toEvent(agent, linked)).toEqual(messageEventFor(addressed.value, agent, linked));
+  });
+});
+
 describe('stripBotMention', () => {
   it('removes both mention formats', () => {
     expect(stripBotMention(`<@!${bot}> a <@${bot}>`, bot)).toBe('a');
@@ -177,6 +198,22 @@ describe('approval buttons', () => {
         replyTo: { channel: 'discord-agent', address: 'c1' },
       },
     });
+  });
+
+  it('hands the core the approval and how to build the decision event on its scope', () => {
+    const button = classifyApproval(interaction, owner);
+    if (!button.ok) {
+      throw new Error('fixture should be an owner click');
+    }
+    const scope = {
+      orgId: orgIdOf('org-1'),
+      agentId: agentIdOf('agent-1'),
+      conversationId: conversationIdOf('conv-1'),
+      personId: personIdForDiscordUser(owner),
+    };
+    const decision = incomingDecisionFor(interaction, button.value);
+    expect(decision.approvalId).toBe(approvalIdOf('ap-1'));
+    expect(decision.toEvent(scope)).toEqual(approvalEventFor(interaction, button.value, scope));
   });
 
   it('ignores clicks from anyone else', () => {

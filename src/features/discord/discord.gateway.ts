@@ -13,25 +13,20 @@ import {
   type ButtonInteraction,
   type Message,
 } from 'discord.js';
-import { AgentRepository } from '../../core/agents/agent.repository';
-import { routeToAgent } from '../../core/agents/agents.core';
-import { ApprovalRepository } from '../../core/approval/approval.repository';
 import { InboxService } from '../../core/inbox/inbox.service';
-import { OrgRepository } from '../../core/org/org.repository';
 import type { ChannelSender, Delivery, DeliveryError } from '../../core/outbox/outbox.types';
+import { assertNever } from '../../core/shared/assert-never';
 import { err, ok, type Result } from '../../core/shared/result';
 import {
   approvalCustomId,
-  approvalEventFor,
   classifyApproval,
   classifyMessage,
   DISCORD_CHANNEL,
-  DISCORD_SOURCE,
+  incomingDecisionFor,
+  incomingMessageFor,
   isPermanentDiscordError,
-  messageEventFor,
   OWNER_DM_ADDRESS,
   parseDiscordConfig,
-  personIdForDiscordUser,
   type DiscordMessageSnapshot,
 } from './discord.core';
 import type { ApprovalId } from '../../core/shared/ids';
@@ -57,12 +52,7 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
     partials: [Partials.Channel],
   });
 
-  constructor(
-    private readonly inbox: InboxService,
-    private readonly orgs: OrgRepository,
-    private readonly agents: AgentRepository,
-    private readonly approvals: ApprovalRepository,
-  ) {}
+  constructor(private readonly inbox: InboxService) {}
 
   get enabled(): boolean {
     return this.config.token !== null && this.config.ownerId !== null;
@@ -153,15 +143,14 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
     }
     try {
       await interaction.deferUpdate();
-      const scope = await this.approvals.scopeOf(button.value.approvalId);
-      if (scope === null) {
+      const outcome = await this.inbox.recordApprovalDecision(incomingDecisionFor(snapshot, button.value));
+      if (outcome.kind === 'unknownApproval') {
         await interaction.followUp({
           content: 'Esse pedido de aprovação não existe mais.',
           flags: MessageFlags.Ephemeral,
         });
         return;
       }
-      await this.inbox.enqueue(approvalEventFor(snapshot, button.value, scope));
       await interaction.editReply({
         content: `${interaction.message.content}\n\n⏳ Decisão recebida: ${button.value.verdict === 'approved' ? 'aprovar' : 'rejeitar'}`,
         components: [],
@@ -182,29 +171,26 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
       return;
     }
     try {
-      const org = await this.orgs.defaultOrg();
-      if (org === null) {
-        this.logger.error('discord message dropped: no org seeded. Run npm run seed.');
-        return;
+      const outcome = await this.inbox.ingestMessage(incomingMessageFor(addressed.value, this.config.defaultAgentSlug));
+      switch (outcome.kind) {
+        case 'noOrg':
+          this.logger.error('discord message dropped: no org seeded. Run npm run seed.');
+          return;
+        case 'noAgent':
+          this.logger.warn(`discord message ignored id=${message.id} reason=${outcome.kind}`);
+          return;
+        case 'enqueued':
+        case 'duplicate':
+          if (!outcome.personLinked) {
+            this.logger.warn(
+              `discord person not linked id=${message.id}: falling back to the derived person id. Run npm run seed.`,
+            );
+          }
+          this.logger.log(`discord routed id=${message.id} agent=${outcome.agent.slug} reason=${outcome.reason}`);
+          return;
+        default:
+          assertNever(outcome);
       }
-      const decision = routeToAgent(
-        addressed.value.text,
-        await this.agents.listActive(org.id),
-        this.config.defaultAgentSlug,
-      );
-      if (decision.kind === 'ignore') {
-        this.logger.warn(`discord message ignored id=${message.id} reason=${decision.reason}`);
-        return;
-      }
-      const person = await this.orgs.personByIdentity(org.id, DISCORD_SOURCE, addressed.value.authorId);
-      if (person === null) {
-        this.logger.warn(
-          `discord person not linked id=${message.id}: falling back to the derived person id. Run npm run seed.`,
-        );
-      }
-      const personId = person?.id ?? personIdForDiscordUser(addressed.value.authorId);
-      await this.inbox.enqueue(messageEventFor(addressed.value, decision.agent, personId));
-      this.logger.log(`discord routed id=${message.id} agent=${decision.agent.slug} reason=${decision.reason}`);
     } catch (error: unknown) {
       this.logger.error(`discord enqueue failed message=${message.id}`, error instanceof Error ? error.stack : error);
     }

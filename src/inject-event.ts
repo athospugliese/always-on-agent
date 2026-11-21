@@ -7,6 +7,7 @@ import { NestFactory } from '@nestjs/core';
 import { APP_CONFIG, ConfigModule } from './core/config/config.module';
 import type { AppConfig } from './core/config/config.core';
 import { AgentRepository } from './core/agents/agent.repository';
+import { ApprovalRepository } from './core/approval/approval.repository';
 import { DbModule } from './core/db/db.module';
 import { OrgRepository } from './core/org/org.repository';
 import { InboxRepository } from './core/inbox/inbox.repository';
@@ -34,7 +35,7 @@ import {
     }),
     BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }, { name: CONTROL_QUEUE }),
   ],
-  providers: [InboxRepository, InboxService, TriggerService, AgentRepository, OrgRepository],
+  providers: [InboxRepository, InboxService, TriggerService, AgentRepository, OrgRepository, ApprovalRepository],
 })
 class InjectEventModule {}
 

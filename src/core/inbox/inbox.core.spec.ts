@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../shared/result';
-import { buildRunInput, RUN_PRIORITY, runPriorityOf, type DescribeEvent } from './inbox.core';
-import type { InboxEvent } from './inbox.types';
+import { buildRunInput, eventOfIncoming, RUN_PRIORITY, runPriorityOf, type DescribeEvent } from './inbox.core';
+import type { IncomingMessage, InboxEvent } from './inbox.types';
 import { agentIdOf, conversationIdOf, eventIdOf, orgIdOf, personIdOf } from '../shared/ids';
 
 const event = (id: string, at: string, payload: unknown, kind = 'message.received'): InboxEvent => ({
@@ -81,5 +81,37 @@ describe('runPriorityOf', () => {
   it('ranks recovery between people and routines, with lower numbers first in BullMQ', () => {
     expect(RUN_PRIORITY.person).toBeLessThan(RUN_PRIORITY.recovery);
     expect(RUN_PRIORITY.recovery).toBeLessThan(RUN_PRIORITY.routine);
+  });
+});
+
+describe('eventOfIncoming', () => {
+  const agent = {
+    id: agentIdOf('agent-1'),
+    orgId: orgIdOf('org-1'),
+    slug: 'ferro',
+    displayName: 'Ferrobô',
+    avatarUrl: null,
+    homeConversationId: conversationIdOf('home-1'),
+    status: 'active' as const,
+  };
+  const message: IncomingMessage = {
+    provider: 'discord',
+    externalAuthorId: 'author-1',
+    fallbackPersonId: personIdOf('derived'),
+    text: 'oi',
+    defaultAgentSlug: 'ferro',
+    toEvent: (target, personId) => ({
+      scope: { orgId: target.orgId, agentId: target.id, conversationId: conversationIdOf('conv-1'), personId },
+      source: 'discord',
+      sourceId: 'm1',
+      kind: 'message.received',
+      schemaVersion: 2,
+      payload: { text: 'oi' },
+    }),
+  };
+
+  it('builds the event for the linked person, or for the fallback when there is none', () => {
+    expect(eventOfIncoming(message, agent, personIdOf('linked')).scope.personId).toBe('linked');
+    expect(eventOfIncoming(message, agent, null).scope.personId).toBe('derived');
   });
 });
