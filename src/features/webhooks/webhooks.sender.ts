@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import type { ChannelSender, Delivery, DeliveryError } from '../../core/outbox/outbox.types';
-import { err, ok, type Result } from '../../core/shared/result';
+import type { ChannelSender, Delivery, DeliveryError } from '../../core/outbox';
+import { err, ok, type Result } from '../../core/shared';
 import { classifyWebhookStatus, WEBHOOK_CHANNEL, type WebhookConfig } from './webhooks.core';
 
 const TIMEOUT_MS = 10_000;

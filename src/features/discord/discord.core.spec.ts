@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentIdentity } from '../../core/agents/agents.core';
-import { err } from '../../core/shared/result';
+import type { AgentIdentity } from '../../core/agents';
+import { agentIdOf, approvalIdOf, conversationIdOf, err, orgIdOf, personIdOf } from '../../core/shared';
 import {
   approvalCustomId,
   approvalEventFor,
@@ -16,7 +16,6 @@ import {
   replyChannelFor,
   stripBotMention,
 } from './discord.core';
-import { agentIdOf, approvalIdOf, conversationIdOf, orgIdOf, personIdOf } from '../../core/shared/ids';
 
 const owner = '100000000000000001';
 const bot = '999';

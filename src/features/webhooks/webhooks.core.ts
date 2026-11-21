@@ -1,4 +1,4 @@
-import { err, ok, type Result } from '../../core/shared/result';
+import { err, ok, type Result } from '../../core/shared';
 
 export const WEBHOOK_CHANNEL = 'webhook';
 export const MAX_WEBHOOK_CONTENT = 2000;

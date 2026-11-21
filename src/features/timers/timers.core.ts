@@ -1,7 +1,6 @@
-import type { EventInput, InboxEvent } from '../../core/inbox/inbox.types';
-import type { EventDescribeError } from '../../core/inbox/inbox.errors';
-import { timerDuePayloadSchema } from '../../core/scheduler/scheduler.core';
-import { err, ok, type Result } from '../../core/shared/result';
+import type { EventDescribeError, EventInput, InboxEvent } from '../../core/inbox';
+import { timerDuePayloadSchema } from '../../core/scheduler';
+import { err, ok, type Result } from '../../core/shared';
 
 export type DueAtInput = Readonly<{ inMinutes: number | null; at: string | null }>;
 

@@ -1,5 +1,5 @@
 import { Module, type OnApplicationBootstrap, type OnModuleInit } from '@nestjs/common';
-import { ChannelRegistry } from '../../core/outbox/channel.registry';
+import { ChannelRegistry } from '../../core/outbox';
 import { DiscordAgentSender } from './discord-agent.sender';
 import { DiscordGateway } from './discord.gateway';
 

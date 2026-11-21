@@ -1,7 +1,6 @@
 import { v5 } from 'uuid';
-import type { AgentIdentity } from '../../core/agents/agents.core';
-import { scopeForAgent } from '../../core/agents/agents.core';
-import { APPROVAL_DECIDED } from '../../core/approval/approval.core';
+import { scopeForAgent, type AgentIdentity } from '../../core/agents';
+import { APPROVAL_DECIDED } from '../../core/approval';
 import {
   CURRENT_SCHEMA_VERSION,
   MESSAGE_RECEIVED,
@@ -9,16 +8,18 @@ import {
   type IncomingDecision,
   type IncomingMessage,
   type NewEvent,
-} from '../../core/inbox/inbox.types';
-import { err, ok, type Result } from '../../core/shared/result';
+} from '../../core/inbox';
 import {
   approvalIdOf,
   conversationIdOf,
+  err,
+  ok,
   personIdOf,
   type ApprovalId,
   type ConversationId,
   type PersonId,
-} from '../../core/shared/ids';
+  type Result,
+} from '../../core/shared';
 
 export const DISCORD_SOURCE = 'discord';
 export const DISCORD_CHANNEL = 'discord';

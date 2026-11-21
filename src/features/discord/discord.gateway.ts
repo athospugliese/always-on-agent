@@ -13,10 +13,9 @@ import {
   type ButtonInteraction,
   type Message,
 } from 'discord.js';
-import { InboxService } from '../../core/inbox/inbox.service';
-import type { ChannelSender, Delivery, DeliveryError } from '../../core/outbox/outbox.types';
-import { assertNever } from '../../core/shared/assert-never';
-import { err, ok, type Result } from '../../core/shared/result';
+import { InboxService } from '../../core/inbox';
+import type { ChannelSender, Delivery, DeliveryError } from '../../core/outbox';
+import { assertNever, err, ok, type ApprovalId, type Result } from '../../core/shared';
 import {
   approvalCustomId,
   classifyApproval,
@@ -29,7 +28,6 @@ import {
   parseDiscordConfig,
   type DiscordMessageSnapshot,
 } from './discord.core';
-import type { ApprovalId } from '../../core/shared/ids';
 
 const snapshotOf = (message: Message, botId: string): DiscordMessageSnapshot => ({
   messageId: message.id,

@@ -6,9 +6,8 @@ import {
   ChannelType,
   type Webhook,
 } from 'discord.js';
-import type { ChannelSender, Delivery, DeliveryError } from '../../core/outbox/outbox.types';
-import { err, ok, type Result } from '../../core/shared/result';
-import type { ApprovalId } from '../../core/shared/ids';
+import type { ChannelSender, Delivery, DeliveryError } from '../../core/outbox';
+import { err, ok, type ApprovalId, type Result } from '../../core/shared';
 
 type WebhookLookupError = DeliveryError | Readonly<{ kind: 'noWebhookChannel'; reason: string }>;
 import { approvalCustomId, DISCORD_AGENT_CHANNEL } from './discord.core';
