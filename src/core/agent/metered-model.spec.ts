@@ -8,7 +8,15 @@ import { callUsageOf, MeteredModel } from './metered-model';
 const price = { inputPerMillion: 0.1, cachedInputPerMillion: 0.01, outputPerMillion: 0.5 };
 const roomyBudget = { perRunUsd: 100, monthlyUsd: 1000, autoReleases: 2 };
 const guardFor = (meter: RunMeter, monthSpentBeforeUsd = 0): RunGuard =>
-  new RunGuard(meter, roomyBudget, monthSpentBeforeUsd, false);
+  new RunGuard({
+    meter,
+    budget: roomyBudget,
+    monthSpentBeforeUsd,
+    monthlyWaived: false,
+    runLimits: { maxTurns: 10, maxDurationMs: 60_000 },
+    startedAtMs: 0,
+    clock: () => 0,
+  });
 
 const usage = (input: number, cached: number, output: number): Usage =>
   new Usage({
@@ -59,7 +67,7 @@ describe('MeteredModel', () => {
 
     expect(inner.calls).toHaveLength(0);
     expect(meter.totals().modelCalls).toBe(0);
-    expect(JSON.stringify(response.output)).toContain('Run pausada pelo orçamento');
+    expect(JSON.stringify(response.output)).toContain('Run pausada (');
   });
 
   it('adds the loop warning to the model input without touching the original request', async () => {

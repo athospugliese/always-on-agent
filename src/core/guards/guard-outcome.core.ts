@@ -1,5 +1,6 @@
 import type { OutboxDraft } from '../outbox/outbox.core';
-import { runBudgetNotices, type BudgetLimits, type PauseReason } from './budget.core';
+import type { RunCut } from '../usage/usage.core';
+import { pauseNotice, runBudgetNotices, type BudgetLimits, type PauseReason } from './budget.core';
 import { loopStopNotice, type LoopStop } from './loop.core';
 
 export type GuardStop =
@@ -66,4 +67,35 @@ export const distinctDrafts = (drafts: ReadonlyArray<OutboxDraft>): ReadonlyArra
     seen.add(key);
     return true;
   });
+};
+
+export const STOP_NOTICE = 'Parei a run como você pediu. Nada do que ela fez foi aplicado.';
+
+export type AbortedRunPlan = Readonly<{
+  events: 'release' | 'cancel';
+  pause: PauseReason | null;
+  outcome: 'paused' | 'stopped';
+  notice: string;
+  cut: RunCut;
+}>;
+
+export const planAbortedRun = (reason: 'duration' | 'stop', spentUsd: number, limits: BudgetLimits): AbortedRunPlan => {
+  switch (reason) {
+    case 'duration':
+      return {
+        events: 'release',
+        pause: 'duration',
+        outcome: 'paused',
+        notice: pauseNotice('duration', spentUsd, limits),
+        cut: { kind: 'duration', detail: 'abortada no meio de uma chamada' },
+      };
+    case 'stop':
+      return {
+        events: 'cancel',
+        pause: null,
+        outcome: 'stopped',
+        notice: STOP_NOTICE,
+        cut: { kind: 'stop', detail: 'pedido da pessoa' },
+      };
+  }
 };

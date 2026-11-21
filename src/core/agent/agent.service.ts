@@ -12,6 +12,7 @@ import type { RunOutcome } from '../worker/worker.core';
 import { buildInstructions } from './agent.core';
 import { classifyRunError, errorReason } from './agent-errors';
 import { MeteredModel } from './metered-model';
+import { abortReasonOf } from './run-abort';
 import { toRunContext, type AgentRunContext, type SerializableRunContext } from './run-context';
 
 export const AGENT_MODEL = Symbol('AGENT_MODEL');
@@ -46,6 +47,7 @@ export class AgentService {
     context: AgentRunContext,
     meter: RunMeter,
     guard: RunGuard,
+    signal: AbortSignal,
   ): Promise<RunOutcome> {
     try {
       const agent = await this.buildAgent(resolved, meter, guard);
@@ -54,10 +56,10 @@ export class AgentService {
         { role: 'user', content: preamble },
         { role: 'user', content: input },
       ];
-      const result = await run(agent, items, { context: toRunContext(context), session, maxTurns: this.config.agentMaxTurns });
+      const result = await run(agent, items, { context: toRunContext(context), session, maxTurns: this.sdkMaxTurns(), signal });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
-      return { kind: 'failed', failure: classifyRunError(error), reason: errorReason(error) };
+      return this.failureOf(error, signal);
     }
   }
 
@@ -69,6 +71,7 @@ export class AgentService {
     context: AgentRunContext,
     meter: RunMeter,
     guard: RunGuard,
+    signal: AbortSignal,
   ): Promise<RunOutcome> {
     try {
       const agent = await this.buildAgent(resolved, meter, guard);
@@ -83,11 +86,23 @@ export class AgentService {
           state.reject(item, { message: REJECTION_MESSAGE });
         }
       }
-      const result = await run(agent, state, { session, maxTurns: this.config.agentMaxTurns });
+      const result = await run(agent, state, { session, maxTurns: this.sdkMaxTurns(), signal });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
-      return { kind: 'failed', failure: classifyRunError(error), reason: errorReason(error) };
+      return this.failureOf(error, signal);
     }
+  }
+
+  private sdkMaxTurns(): number {
+    return this.config.agentMaxTurns + 1;
+  }
+
+  private failureOf(error: unknown, signal: AbortSignal): RunOutcome {
+    const aborted = abortReasonOf(signal);
+    if (aborted !== null) {
+      return { kind: 'aborted', reason: aborted };
+    }
+    return { kind: 'failed', failure: classifyRunError(error), reason: errorReason(error) };
   }
 
   private async buildAgent(

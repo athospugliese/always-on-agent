@@ -47,6 +47,11 @@ const prepareRequest = (request: ModelRequest, warning: string | null): ModelReq
   return { ...request, input: warning === null ? items : [...items, { role: 'user', content: warning }] };
 };
 
+const countChanged = (before: ModelRequest['input'], after: ModelRequest['input']): number =>
+  typeof before === 'string' || typeof after === 'string'
+    ? 0
+    : before.filter((item, index) => after[index] !== item).length;
+
 export class MeteredModel implements Model {
   constructor(
     private readonly inner: Model,
@@ -60,7 +65,9 @@ export class MeteredModel implements Model {
     if (verdict.kind === 'stop') {
       return stoppedResponse(verdict.note);
     }
-    const response = await this.inner.getResponse(prepareRequest(request, verdict.warning));
+    const prepared = prepareRequest(request, verdict.warning);
+    this.guard.recordTruncations(countChanged(request.input, prepared.input));
+    const response = await this.inner.getResponse(prepared);
     this.meter.record(callUsageOf(response.usage));
     return response;
   }

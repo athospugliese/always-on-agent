@@ -188,7 +188,7 @@ export const sessions = pgTable(
       .on(table.agentId, table.conversationId)
       .where(sql`${table.status} <> 'closed'`),
     check('sessions_status_check', sql`${table.status} in ('active', 'awaiting_approval', 'paused', 'closed')`),
-    check('sessions_pause_reason_check', sql`${table.pauseReason} is null or ${table.pauseReason} in ('response', 'monthly')`),
+    check('sessions_pause_reason_check', sql`${table.pauseReason} is null or ${table.pauseReason} in ('response', 'monthly', 'turns', 'duration', 'routine_budget')`),
     check('sessions_pause_reason_status_check', sql`(${table.pauseReason} is null) = (${table.status} <> 'paused')`),
   ],
 );

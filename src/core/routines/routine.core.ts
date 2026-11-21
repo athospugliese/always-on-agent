@@ -45,5 +45,5 @@ export const checkWriteAccess = (scope: MemoryScope, access: MemoryAccess): Resu
 export const describeMemoryAccessError = (error: MemoryAccessError): string =>
   `A rotina desta run não permite gravar na memória do escopo ${error.scope} (acesso ${error.level}).`;
 
-export const routineBudgetLimits = (limits: BudgetLimits, routine: Pick<Routine, 'budgetUsd'> | null): BudgetLimits =>
-  routine?.budgetUsd == null ? limits : { ...limits, perRunUsd: routine.budgetUsd };
+export const routineBudgetLimits = (limits: BudgetLimits, routineCapUsd: number | null): BudgetLimits =>
+  routineCapUsd === null ? limits : { ...limits, perRunUsd: routineCapUsd, autoReleases: 0, capReason: 'routine_budget' };

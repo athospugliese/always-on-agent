@@ -1,0 +1,2 @@
+ALTER TABLE "sessions" DROP CONSTRAINT "sessions_pause_reason_check";--> statement-breakpoint
+ALTER TABLE "sessions" ADD CONSTRAINT "sessions_pause_reason_check" CHECK ("sessions"."pause_reason" is null or "sessions"."pause_reason" in ('response', 'monthly', 'turns', 'duration', 'routine_budget'));

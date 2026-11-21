@@ -44,6 +44,12 @@ import {
 import { distinctDrafts, planGuardOutcome } from '../guards/guard-outcome.core';
 import { RunGuard } from '../guards/run-guard';
 import {
+  hardAbortAfterMs,
+  ROUTINE_BUDGET_SAMPLE,
+  routineSpendCap,
+  type RunLimits,
+} from '../guards/limits.core';
+import {
   FULL_MEMORY_ACCESS,
   readableScopes,
   routineBudgetLimits,
@@ -56,7 +62,9 @@ import { priceOf } from '../usage/model-pricing.core';
 import { RunMeter } from '../usage/run-meter';
 import { RunUsageRepository } from '../usage/run-usage.repository';
 import { initiatorOf, routineOccurrenceOf } from '../usage/run-record.core';
-import { finishedOutcome, usageReceipt, type RunUsageOutcome } from '../usage/usage.core';
+import { finishedOutcome, usageReceipt, type RunCut, type RunUsageOutcome } from '../usage/usage.core';
+import { RunAbort, type RunAbortReason } from '../agent/run-abort';
+import { planAbortedRun } from '../guards/guard-outcome.core';
 import { RunLockService } from './run-lock.service';
 import {
   decodePendingState,
@@ -91,6 +99,7 @@ type RunFrame = Readonly<{
   meter: RunMeter;
   guard: RunGuard;
   routine: Routine | null;
+  abort: AbortController;
   startedAt: Date;
 }>;
 
@@ -237,6 +246,7 @@ export class RunService {
       ...release,
       monthSpentBeforeUsd: monthSpent,
       routine,
+      routineCapUsd: await this.routineCap(routine),
       timezone,
     });
     return this.executeGuarded(frame, async () => {
@@ -249,6 +259,7 @@ export class RunService {
         frame.context,
         frame.meter,
         frame.guard,
+        frame.abort.signal,
       );
     });
   }
@@ -303,16 +314,18 @@ export class RunService {
     );
     const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
     const resumedAt = new Date();
+    const resumedRoutine = pending.routineId === null ? null : await this.routines.findById(pending.routineId);
     const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(resumedAt));
     const frame = this.frame(scope, resumeAgent.value, runId, sessionId, claimed, replyTo, resumedAt, {
       resuming: true,
       ...SAME_PAUSE,
       monthSpentBeforeUsd: monthSpent,
-      routine: pending.routineId === null ? null : await this.routines.findById(pending.routineId),
+      routine: resumedRoutine,
+      routineCapUsd: await this.routineCap(resumedRoutine),
       timezone: await this.timezones.timezoneFor(scope.orgId, scope.agentId, scope.personId),
     });
     return this.executeGuarded(frame, () =>
-      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter, frame.guard),
+      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter, frame.guard, frame.abort.signal),
     );
   }
 
@@ -388,10 +401,15 @@ export class RunService {
     replyTo: ReplyTarget | null,
     now: Date,
     mode: PauseRelease &
-      Readonly<{ resuming: boolean; monthSpentBeforeUsd: number; routine: Routine | null; timezone: string }>,
+      Readonly<{
+        resuming: boolean;
+        monthSpentBeforeUsd: number;
+        routine: Routine | null;
+        routineCapUsd: number | null;
+        timezone: string;
+      }>,
   ): RunFrame {
     const meter = this.meterFor(agent);
-    const limits = routineBudgetLimits(this.config.budget, mode.routine);
     return {
       scope,
       agent,
@@ -401,8 +419,17 @@ export class RunService {
       resuming: mode.resuming,
       clearsPause: mode.clearsPause,
       meter,
-      guard: new RunGuard(meter, limits, mode.monthSpentBeforeUsd, mode.monthlyWaived),
+      guard: new RunGuard({
+        meter,
+        budget: routineBudgetLimits(this.config.budget, mode.routineCapUsd),
+        monthSpentBeforeUsd: mode.monthSpentBeforeUsd,
+        monthlyWaived: mode.monthlyWaived,
+        runLimits: this.runLimitsFor(mode.routine),
+        startedAtMs: now.getTime(),
+        clock: Date.now,
+      }),
       routine: mode.routine,
+      abort: new AbortController(),
       startedAt: now,
       session: new PostgresSession(sessionId, this.sessions),
       context: new AgentRunContext(
@@ -421,6 +448,9 @@ export class RunService {
 
   private async executeGuarded(frame: RunFrame, execute: () => Promise<RunOutcome>): Promise<RunResult> {
     const eventIds = frame.claimed.map((event) => event.id);
+    const hardAbort = setTimeout(() => {
+      frame.abort.abort(new RunAbort('duration'));
+    }, hardAbortAfterMs(this.runLimitsFor(frame.routine)));
     try {
       return await this.apply(frame, await execute());
     } catch (error: unknown) {
@@ -440,7 +470,40 @@ export class RunService {
       await this.inbox.release(eventIds);
       await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
       return 'retry';
+    } finally {
+      clearTimeout(hardAbort);
     }
+  }
+
+  private async abortRun(frame: RunFrame, reason: RunAbortReason): Promise<void> {
+    const eventIds = frame.claimed.map((event) => event.id);
+    const plan = planAbortedRun(reason, frame.meter.costUsd(), this.config.budget);
+    const notices = budgetNoticeDrafts([plan.notice], frame.context.replyTo);
+    await this.db.transaction(async (tx) => {
+      if (plan.events === 'release') {
+        await this.inbox.releaseWith(tx, eventIds);
+      } else {
+        await this.inbox.markCancelled(tx, eventIds);
+      }
+      const nextState = planSessionState({
+        deferredState: null,
+        pause: plan.pause,
+        resuming: frame.resuming,
+        clearsPause: frame.clearsPause,
+      });
+      if (nextState !== null) {
+        await this.sessions.setState(tx, frame.sessionId, nextState);
+      }
+      await this.outbox.insertDrafts(tx, frame.scope, frame.runId, notices, {
+        name: frame.agent.identity.displayName,
+        avatarUrl: frame.agent.identity.avatarUrl,
+      });
+      await this.recordUsage(frame, plan.outcome, tx, [plan.cut]);
+    });
+    if (notices.length > 0) {
+      await this.trigger.triggerDispatch();
+    }
+    this.logger.warn(`run aborted reason=${reason} run=${frame.runId} agent=${frame.scope.agentId}`);
   }
 
   private async apply(frame: RunFrame, outcome: RunOutcome): Promise<RunResult> {
@@ -504,6 +567,9 @@ export class RunService {
         await this.failRun(frame, eventIds);
         this.logger.error(`run failed run=${runId} agent=${scope.agentId} reason=${plan.reason}`);
         return 'failed';
+      case 'abort':
+        await this.abortRun(frame, plan.reason);
+        return 'committed';
       default:
         return assertNever(plan);
     }
@@ -568,6 +634,18 @@ export class RunService {
     }
   }
 
+  private runLimitsFor(routine: Routine | null): RunLimits {
+    return { maxTurns: this.config.agentMaxTurns, maxDurationMs: routine?.maxDurationMs ?? this.config.runMaxDurationMs };
+  }
+
+  private async routineCap(routine: Routine | null): Promise<number | null> {
+    if (routine === null) {
+      return null;
+    }
+    const recent = await this.usage.recentRoutineCosts(routine.id, ROUTINE_BUDGET_SAMPLE);
+    return routineSpendCap(routine, recent, this.config.routineBudgetFloorUsd);
+  }
+
   private meterFor(agent: ResolvedAgent): RunMeter {
     const model = modelNameFor(agent.version.model, this.config);
     const price = priceOf(model);
@@ -577,7 +655,12 @@ export class RunService {
     return new RunMeter(model, price.value);
   }
 
-  private async recordUsage(frame: RunFrame, outcome: RunUsageOutcome, executor: Executor = this.db): Promise<void> {
+  private async recordUsage(
+    frame: RunFrame,
+    outcome: RunUsageOutcome,
+    executor: Executor = this.db,
+    extraCuts: ReadonlyArray<RunCut> = [],
+  ): Promise<void> {
     const occurrence = routineOccurrenceOf(frame.claimed);
     const receipt = usageReceipt(
       {
@@ -597,6 +680,7 @@ export class RunService {
       frame.meter.costUsd(),
       Date.now() - frame.startedAt.getTime(),
       outcome,
+      [...frame.guard.cuts(), ...extraCuts],
     );
     await this.usage.insert(receipt, executor);
   }

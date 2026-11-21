@@ -25,10 +25,9 @@ describe('routine memory access', () => {
     expect(person !== undefined && checkWriteAccess(person, FULL_MEMORY_ACCESS).ok).toBe(true);
   });
 
-  it('uses the routine budget as the per-run cap when it declares one', () => {
+  it('uses the routine cap as the per-run cap, with no automatic releases', () => {
     const limits = { perRunUsd: 0.25, monthlyUsd: 10, autoReleases: 2 };
-    expect(routineBudgetLimits(limits, { budgetUsd: 0.05 }).perRunUsd).toBe(0.05);
-    expect(routineBudgetLimits(limits, { budgetUsd: null })).toBe(limits);
+    expect(routineBudgetLimits(limits, 0.05)).toEqual({ ...limits, perRunUsd: 0.05, autoReleases: 0, capReason: 'routine_budget' });
     expect(routineBudgetLimits(limits, null)).toBe(limits);
   });
 });

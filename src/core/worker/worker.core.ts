@@ -1,6 +1,7 @@
 import { latestWrites, type MemoryWrite } from '../memory/memory.core';
 import { z } from 'zod';
 import type { ApprovalRequest } from '../approval/approval.core';
+import type { PauseReason } from '../guards/budget.core';
 import type { ReplyTarget } from '../inbox/inbox.types';
 import type { TimerOp } from '../scheduler/scheduler.core';
 import type { OutboxDraft } from '../outbox/outbox.core';
@@ -28,7 +29,8 @@ export type RunOutcome =
       memoryWrites: ReadonlyArray<MemoryWrite>;
       timerOps: ReadonlyArray<TimerOp>;
     }>
-  | Readonly<{ kind: 'failed'; failure: RunFailureKind; reason: string }>;
+  | Readonly<{ kind: 'failed'; failure: RunFailureKind; reason: string }>
+  | Readonly<{ kind: 'aborted'; reason: 'duration' | 'stop' }>;
 
 export type RunPlan =
   | Readonly<{ kind: 'defer'; state: string; requests: ReadonlyArray<ApprovalRequest>; effects: StagedEffects }>
@@ -40,7 +42,8 @@ export type RunPlan =
       note: string | null;
     }>
   | Readonly<{ kind: 'retry'; reason: string }>
-  | Readonly<{ kind: 'fail'; reason: string }>;
+  | Readonly<{ kind: 'fail'; reason: string }>
+  | Readonly<{ kind: 'abort'; reason: 'duration' | 'stop' }>;
 
 const retryable = (failure: RunFailureKind, attempts: number, maxAttempts: number): boolean => {
   switch (failure) {
@@ -69,6 +72,8 @@ export const planRunOutcome = (outcome: RunOutcome, attempts: number, maxAttempt
     case 'completed':
       return { kind: 'commit', drafts: outcome.drafts, memoryWrites: latestWrites(outcome.memoryWrites),
         timerOps: outcome.timerOps, note: null };
+    case 'aborted':
+      return { kind: 'abort', reason: outcome.reason };
     case 'failed':
       if (outcome.failure === 'modelRefusal' || outcome.failure === 'guardrail') {
         return { kind: 'commit', drafts: [], memoryWrites: [], timerOps: [], note: `${outcome.failure}: ${outcome.reason}` };
@@ -168,11 +173,11 @@ export const planAbort = (attempts: number, maxAttempts: number): AbortPlan =>
 export type SessionState =
   | Readonly<{ status: 'active'; pendingState: null; pauseReason: null }>
   | Readonly<{ status: 'awaiting_approval'; pendingState: string; pauseReason: null }>
-  | Readonly<{ status: 'paused'; pendingState: null; pauseReason: 'response' | 'monthly' }>;
+  | Readonly<{ status: 'paused'; pendingState: null; pauseReason: PauseReason }>;
 
 export const planSessionState = (run: Readonly<{
   deferredState: string | null;
-  pause: 'response' | 'monthly' | null;
+  pause: PauseReason | null;
   resuming: boolean;
   clearsPause: boolean;
 }>): SessionState | null => {

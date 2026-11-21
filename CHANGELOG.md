@@ -13,6 +13,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - A aprovação pendente guarda a rotina da run, para a retomada manter o mesmo escopo.
 - Rotina de exemplo desativada (`routines/revisao-semanal.md`).
 - Fuso da pessoa no `profile.md` (escopo `person`, frontmatter `timezone`), com fallback no `DEFAULT_TIMEZONE`. O cabeçalho dos eventos, o `timer_schedule` e a expansão da RRULE das rotinas sem fuso próprio usam esse fuso. O `memory_write` aceita `profile.md` e recusa fuso inválido.
+- Teto de duração por run (`RUN_MAX_DURATION_MS`, 2 min, com override `max_duration_ms` na rotina) e teto de turnos (`AGENT_MAX_TURNS`) conferidos antes de cada chamada ao modelo: a run termina `paused`, grava a nota na sessão e avisa no canal que não é um dia sem novidade. Uma chamada ou tool presa é abortada 30 s depois do teto pelo `AbortSignal` do SDK; os efeitos dessa run são descartados e os eventos voltam para a inbox.
+- Teto de gasto da rotina: o declarado em `budget_usd` ou 4 vezes a mediana de custo das últimas 10 runs dela, com piso `ROUTINE_BUDGET_FLOOR_USD` (US$ 0,25) enquanto não houver 10 runs. Na rotina, o teto pausa direto, sem liberações automáticas.
+- Os cortes da run (liberação automática, pausas por teto, trava anti-loop, resultado de tool cortado) ficam registrados em `run_usage.cuts`.
 
 ### Changed
 - O desfecho `completed` do registro de run se divide em `sent` (a run enfileirou mensagem) e `silent` (terminou sem mensagem). As linhas antigas foram migradas pelo que existe na outbox.

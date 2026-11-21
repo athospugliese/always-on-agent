@@ -231,7 +231,7 @@ Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + m
 | conversation_id | uuid | |
 | status | text | `active` / `awaiting_approval` / `paused` / `closed` |
 | pending_state | text null | JSON `{ state, callIds, replyTo, agentVersionId }`; `state` = `RunState.toString()` quando aguarda aprovação |
-| pause_reason | text null | `response` (a run passou do teto por resposta depois das liberações automáticas) / `monthly` (o agente passou do orçamento mensal); preenchido só com `status = 'paused'` |
+| pause_reason | text null | `response` (teto por resposta depois das liberações automáticas) / `monthly` (orçamento mensal do agente) / `turns` (teto de turnos) / `duration` (teto de duração) / `routine_budget` (teto de gasto da rotina); preenchido só com `status = 'paused'` |
 | pending_version | int default 0 | consumo atômico da aprovação |
 | created_at / updated_at | timestamptz | |
 

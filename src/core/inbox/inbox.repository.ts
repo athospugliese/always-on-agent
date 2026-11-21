@@ -89,6 +89,20 @@ export class InboxRepository {
     await this.setFinalStatus(executor, eventIds, 'failed');
   }
 
+  async markCancelled(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+    await this.setFinalStatus(executor, eventIds, 'cancelled');
+  }
+
+  async releaseWith(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+    if (eventIds.length === 0) {
+      return;
+    }
+    await executor
+      .update(events)
+      .set({ status: 'pending', runId: null })
+      .where(and(inArray(events.id, [...eventIds]), eq(events.status, 'processing')));
+  }
+
   async release(eventIds: ReadonlyArray<string>): Promise<void> {
     if (eventIds.length === 0) {
       return;
@@ -139,7 +153,7 @@ export class InboxRepository {
   private async setFinalStatus(
     executor: Executor,
     eventIds: ReadonlyArray<string>,
-    status: 'done' | 'failed',
+    status: 'done' | 'failed' | 'cancelled',
   ): Promise<void> {
     if (eventIds.length === 0) {
       return;

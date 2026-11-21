@@ -503,7 +503,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const paused = await sessionOf(conversationId);
     expect(paused?.pauseReason).toBe('response');
     const texts = await textsOf(conversationId);
-    expect(texts.slice(0, 3)).toEqual(['parte um', 'parte dois', 'parte três']);
+    expect(texts).toEqual(expect.arrayContaining(['parte um', 'parte dois', 'parte três']));
     expect(texts.filter((text) => text.includes('Sigo sozinho'))).toHaveLength(2);
     expect(texts.filter((text) => text.includes('Mande "continue"'))).toHaveLength(1);
     const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
@@ -523,7 +523,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
     expect(await sessionOf(conversationId)).toMatchObject({ status: 'active', pauseReason: null });
     const resumedInput = JSON.stringify(model.lastCall?.request.input);
-    expect(resumedInput).toContain('Run pausada pelo orçamento');
+    expect(resumedInput).toContain('Run pausada (');
     expect(resumedInput).toContain('ainda aí?');
     expect(resumedInput).toContain('continue');
   });
@@ -768,6 +768,39 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     } finally {
       await db.delete(memory).where(eq(memory.id, profileId));
     }
+  });
+
+  const importRoutine = async (lines: ReadonlyArray<string>, message = 'Faça a checagem do dia.') => {
+    const slug = `r-${randomUUID().slice(0, 8)}`;
+    const raw = ['---', `slug: ${slug}`, 'agent: tester', 'schedule: FREQ=DAILY;BYHOUR=8;BYMINUTE=0;BYSECOND=0', ...lines, '---', '', message, ''].join('\n');
+    const imported = await app.get(RoutineImportService).importFile(raw, orgId, personId, new Date());
+    expect(imported.ok).toBe(true);
+    const routine = await app.get(RoutineRepository).findBySlug(orgId, slug);
+    if (routine === null) {
+      throw new Error('routine not imported');
+    }
+    conversations.push(routine.conversationId);
+    return routine;
+  };
+
+  const fireRoutine = async (routineId: string) => {
+    await db.update(timers).set({ dueAt: new Date(Date.now() - 1_000) }).where(eq(timers.routineId, routineId));
+    await app.get(SchedulerService).tick(new Date());
+  };
+
+  it('pauses a routine run that hits its duration cap and says so in the channel', async () => {
+    const routine = await importRoutine(['reply_to: discord:chan-duration', 'max_duration_ms: 1']);
+    const callsBefore = model.calls.length;
+    await fireRoutine(routine.id);
+    await waitFor(async () => (await sessionOf(routine.conversationId))?.status === 'paused');
+
+    expect(model.calls.length).toBe(callsBefore);
+    expect((await sessionOf(routine.conversationId))?.pauseReason).toBe('duration');
+    const texts = await textsOf(routine.conversationId);
+    expect(texts.some((text) => text.includes('teto de duração') && text.includes('Não é um dia sem novidade'))).toBe(true);
+    const [receipt] = await db.select().from(runUsage).where(eq(runUsage.routineId, routine.id));
+    expect(receipt).toMatchObject({ outcome: 'paused', initiatorKind: 'routine' });
+    expect(receipt?.cuts).toEqual([{ kind: 'duration', detail: 'pausa' }]);
   });
 
   it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {

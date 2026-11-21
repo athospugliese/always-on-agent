@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distinctDrafts, planGuardOutcome } from './guard-outcome.core';
+import { distinctDrafts, planAbortedRun, planGuardOutcome } from './guard-outcome.core';
 
 const limits = { perRunUsd: 0.25, monthlyUsd: 10, autoReleases: 2 };
 const base = { releaseNotices: [], monthSpentBeforeUsd: 0, runCostUsd: 0.01 };
@@ -35,5 +35,15 @@ describe('distinctDrafts', () => {
   it('keeps the first of identical drafts and every different one', () => {
     const draft = (text: string) => ({ channel: 'discord', kind: 'message' as const, body: { address: 'c', text } });
     expect(distinctDrafts([draft('a'), draft('a'), draft('b'), draft('a')])).toEqual([draft('a'), draft('b')]);
+  });
+});
+
+describe('planAbortedRun', () => {
+  it('pauses a run aborted by time and puts its events back in the inbox', () => {
+    expect(planAbortedRun('duration', 0.01, limits)).toMatchObject({ events: 'release', pause: 'duration', outcome: 'paused' });
+  });
+
+  it('cancels the events of a run stopped by the person and keeps the conversation active', () => {
+    expect(planAbortedRun('stop', 0.01, limits)).toMatchObject({ events: 'cancel', pause: null, outcome: 'stopped' });
   });
 });
