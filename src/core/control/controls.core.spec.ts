@@ -1,31 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { controlNotice, isPaused, isReadOnly, planControl, replyTargetOfMessage } from './controls.core';
+import { agentIdOf, type AgentId } from '../shared/ids';
 
-const resolve = (slug: string): string | null => (slug === 'arquivista' ? 'agent-2' : null);
+const eventAgent = agentIdOf('agent-1');
+const resolve = (slug: string): AgentId | null => (slug === 'arquivista' ? agentIdOf('agent-2') : null);
 
 describe('planControl', () => {
   it('maps each intent to its effect, on the event agent by default', () => {
-    expect(planControl({ intent: 'none', target: null }, 'agent-1', resolve)).toEqual({ kind: 'run', intent: 'none' });
-    expect(planControl({ intent: 'stop', target: null }, 'agent-1', resolve)).toEqual({ kind: 'stop', agentId: 'agent-1', anyConversation: false });
-    expect(planControl({ intent: 'pause_all', target: null }, 'agent-1', resolve)).toEqual({ kind: 'org', flag: 'paused', value: true });
-    expect(planControl({ intent: 'read_only_on', target: null }, 'agent-1', resolve)).toEqual({ kind: 'org', flag: 'read_only', value: true });
+    expect(planControl({ intent: 'none', target: null }, eventAgent, resolve)).toEqual({ kind: 'run', intent: 'none' });
+    expect(planControl({ intent: 'stop', target: null }, eventAgent, resolve)).toEqual({ kind: 'stop', agentId: 'agent-1', anyConversation: false });
+    expect(planControl({ intent: 'pause_all', target: null }, eventAgent, resolve)).toEqual({ kind: 'org', flag: 'paused', value: true });
+    expect(planControl({ intent: 'read_only_on', target: null }, eventAgent, resolve)).toEqual({ kind: 'org', flag: 'read_only', value: true });
   });
 
   it('targets the named agent and reports an unknown one', () => {
-    expect(planControl({ intent: 'pause_agent', target: 'arquivista' }, 'agent-1', resolve)).toEqual({
+    expect(planControl({ intent: 'pause_agent', target: 'arquivista' }, eventAgent, resolve)).toEqual({
       kind: 'agent',
       agentId: 'agent-2',
       flag: 'paused',
       value: true,
     });
-    expect(planControl({ intent: 'read_only_off', target: 'arquivista' }, 'agent-1', resolve)).toEqual({
+    expect(planControl({ intent: 'read_only_off', target: 'arquivista' }, eventAgent, resolve)).toEqual({
       kind: 'agent',
       agentId: 'agent-2',
       flag: 'read_only',
       value: false,
     });
-    expect(planControl({ intent: 'stop', target: 'fantasma' }, 'agent-1', resolve)).toEqual({ kind: 'unknownAgent', target: 'fantasma' });
-    expect(planControl({ intent: 'stop', target: 'arquivista' }, 'agent-1', resolve)).toEqual({
+    expect(planControl({ intent: 'stop', target: 'fantasma' }, eventAgent, resolve)).toEqual({ kind: 'unknownAgent', target: 'fantasma' });
+    expect(planControl({ intent: 'stop', target: 'arquivista' }, eventAgent, resolve)).toEqual({
       kind: 'stop',
       agentId: 'agent-2',
       anyConversation: true,
@@ -36,14 +38,14 @@ describe('planControl', () => {
 describe('controlNotice', () => {
   it('confirms what it understood and says when there was nothing to stop', () => {
     expect(controlNotice({ kind: 'org', flag: 'paused', value: true }, true, 'Ferrobô')).toContain('retomar tudo');
-    expect(controlNotice({ kind: 'stop', agentId: 'a', anyConversation: false }, false, 'Ferrobô')).toContain('Não havia nenhuma run');
-    expect(controlNotice({ kind: 'stop', agentId: 'a', anyConversation: false }, true, 'Ferrobô')).toBeNull();
+    expect(controlNotice({ kind: 'stop', agentId: agentIdOf('a'), anyConversation: false }, false, 'Ferrobô')).toContain('Não havia nenhuma run');
+    expect(controlNotice({ kind: 'stop', agentId: agentIdOf('a'), anyConversation: false }, true, 'Ferrobô')).toBeNull();
     expect(controlNotice({ kind: 'run', intent: 'none' }, false, 'Ferrobô')).toBeNull();
   });
 
   it('says nothing changed when a pause or a mode was already in place', () => {
     expect(controlNotice({ kind: 'org', flag: 'paused', value: true }, false, 'Ferrobô')).toContain('Nada mudou');
-    expect(controlNotice({ kind: 'agent', agentId: 'a', flag: 'read_only', value: true }, false, 'Ferrobô')).toContain('Nada mudou');
+    expect(controlNotice({ kind: 'agent', agentId: agentIdOf('a'), flag: 'read_only', value: true }, false, 'Ferrobô')).toContain('Nada mudou');
   });
 });
 

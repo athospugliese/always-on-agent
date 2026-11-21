@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../shared/result';
 import { describeSendError, idempotencyKeyFor, planDelivery, planSend } from './outbox.core';
+import { outboxIdOf } from '../shared/ids';
 
 const target = { channel: 'discord', address: 'chan-1' };
 
@@ -24,10 +25,10 @@ describe('planSend', () => {
 
 describe('idempotencyKeyFor', () => {
   it('derives a stable 25-char key from the outbox id', () => {
-    const key = idempotencyKeyFor('0f8fad5b-d9cb-469f-a165-70867728950e');
+    const key = idempotencyKeyFor(outboxIdOf('0f8fad5b-d9cb-469f-a165-70867728950e'));
     expect(key).toBe('0f8fad5bd9cb469fa16570867');
     expect(key).toHaveLength(25);
-    expect(idempotencyKeyFor('0f8fad5b-d9cb-469f-a165-70867728950e')).toBe(key);
+    expect(idempotencyKeyFor(outboxIdOf('0f8fad5b-d9cb-469f-a165-70867728950e'))).toBe(key);
   });
 });
 

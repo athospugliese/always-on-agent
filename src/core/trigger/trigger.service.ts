@@ -5,6 +5,7 @@ import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { RUN_PRIORITY, runJobId, type RunPriority } from '../inbox/inbox.core';
 import type { InboxKey } from '../inbox/inbox.types';
+import type { EventId, TimerId } from '../shared/ids';
 
 export const RUNS_QUEUE = 'runs';
 export const OUTBOX_QUEUE = 'outbox';
@@ -16,7 +17,7 @@ export const TICK_JOB = 'tick';
 export const CONTROL_QUEUE = 'control';
 export const CLASSIFY_JOB = 'classify';
 
-export type ControlJobData = Readonly<{ eventId: string }>;
+export type ControlJobData = Readonly<{ eventId: EventId }>;
 
 export type RunJobData = InboxKey;
 
@@ -65,7 +66,7 @@ export class TriggerService {
     }
   }
 
-  async triggerControl(eventId: string): Promise<void> {
+  async triggerControl(eventId: EventId): Promise<void> {
     const data: ControlJobData = { eventId };
     await this.control.add(CLASSIFY_JOB, data, { jobId: `${CLASSIFY_JOB}-${eventId}`, ...ephemeral });
   }
@@ -74,7 +75,7 @@ export class TriggerService {
     await this.outbox.add(DISPATCH_JOB, {}, { jobId: DISPATCH_JOB, ...ephemeral });
   }
 
-  async triggerTickAt(timerId: string, dueAt: Date, now: Date): Promise<void> {
+  async triggerTickAt(timerId: TimerId, dueAt: Date, now: Date): Promise<void> {
     await this.timers.add(
       TICK_JOB,
       {},

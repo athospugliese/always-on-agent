@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { replyTargetSchema } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
+import { approvalIdSchema, type ApprovalId } from '../shared/ids';
 
 export const APPROVAL_DECIDED = 'approval.decided';
 export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
@@ -10,7 +11,7 @@ export type ApprovalVerdict = 'approved' | 'rejected';
 export type ApprovalRequest = Readonly<{ callId: string; toolName: string; arguments: unknown }>;
 
 export type ApprovalRecord = Readonly<{
-  id: string;
+  id: ApprovalId;
   callId: string;
   toolName: string;
   arguments: unknown;
@@ -22,7 +23,7 @@ export type ResumePlan =
   | Readonly<{ kind: 'resume'; verdicts: ReadonlyMap<string, ApprovalVerdict> }>;
 
 const decidedSchema = z.object({
-  approvalId: z.string().min(1),
+  approvalId: approvalIdSchema,
   verdict: z.enum(['approved', 'rejected']),
   decidedBy: z.string().min(1),
   replyTo: replyTargetSchema.nullable(),

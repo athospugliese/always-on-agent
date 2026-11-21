@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../../core/shared/result';
 import { describeTimerDue, resolveDueAt } from './timers.core';
+import { agentIdOf, conversationIdOf, eventIdOf, orgIdOf, personIdOf } from '../../core/shared/ids';
 
 const now = new Date('2026-11-15T20:00:00Z');
 
@@ -23,8 +24,13 @@ describe('resolveDueAt', () => {
 describe('describeTimerDue', () => {
   it('reminds the agent of its note and replies where the timer was created', () => {
     const result = describeTimerDue({
-      id: 'e1',
-      scope: { orgId: 'org-1', agentId: 'agent-1', conversationId: 'conv-1', personId: 'person-1' },
+      id: eventIdOf('e1'),
+      scope: {
+        orgId: orgIdOf('org-1'),
+        agentId: agentIdOf('agent-1'),
+        conversationId: conversationIdOf('conv-1'),
+        personId: personIdOf('person-1'),
+      },
       source: 'timer',
       sourceId: 't1:2026',
       kind: 'timer.due',

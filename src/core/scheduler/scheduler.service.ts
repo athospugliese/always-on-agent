@@ -8,6 +8,7 @@ import { PersonTimezoneService } from '../memory/person-timezone.service';
 import { RoutineRepository } from '../routines/routine.repository';
 import { planTimerFire, type RoutineFire, type Timer } from './scheduler.core';
 import { TimerRepository } from './timer.repository';
+import { eventIdOf } from '../shared/ids';
 
 const BATCH_SIZE = 50;
 
@@ -30,7 +31,7 @@ export class SchedulerService {
       const results: Array<Readonly<{ timer: Timer; inserted: boolean; nextDueAt: Date | null }>> = [];
       for (const timer of due) {
         const fire = planTimerFire(timer, now, await this.routineFor(tx, timer));
-        const inserted = fire.event === null ? false : await this.inbox.insert(fire.event, randomUUID(), tx);
+        const inserted = fire.event === null ? false : await this.inbox.insert(fire.event, eventIdOf(randomUUID()), tx);
         await this.timers.applyUpdate(tx, timer.id, fire.update);
         results.push({ timer, inserted, nextDueAt: fire.update.kind === 'advance' ? fire.update.dueAt : null });
         this.logger.log(

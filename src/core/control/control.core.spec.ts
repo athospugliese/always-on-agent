@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classifyByRules, decideControl, needsControlClassification } from './control.core';
+import { agentIdOf, conversationIdOf, orgIdOf, personIdOf } from '../shared/ids';
 
 const agents = [
   { slug: 'ferro', displayName: 'Ferrobô' },
@@ -56,11 +57,11 @@ describe('decideControl', () => {
 });
 
 describe('needsControlClassification', () => {
-  const scope = { orgId: 'o', agentId: 'a', conversationId: 'c' };
+  const scope = { orgId: orgIdOf('o'), agentId: agentIdOf('a'), conversationId: conversationIdOf('c') };
 
   it('only classifies messages from a person', () => {
-    expect(needsControlClassification({ kind: 'message.received', scope: { ...scope, personId: 'p' } })).toBe(true);
+    expect(needsControlClassification({ kind: 'message.received', scope: { ...scope, personId: personIdOf('p') } })).toBe(true);
     expect(needsControlClassification({ kind: 'message.received', scope: { ...scope, personId: null } })).toBe(false);
-    expect(needsControlClassification({ kind: 'timer.due', scope: { ...scope, personId: 'p' } })).toBe(false);
+    expect(needsControlClassification({ kind: 'timer.due', scope: { ...scope, personId: personIdOf('p') } })).toBe(false);
   });
 });

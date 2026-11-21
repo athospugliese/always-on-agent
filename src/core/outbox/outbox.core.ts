@@ -1,13 +1,14 @@
 import type { ReplyTarget } from '../inbox/inbox.types';
 import type { DeliveryError } from '../registry/channel.registry';
 import { err, ok, type Result } from '../shared/result';
+import type { ApprovalId, OutboxId } from '../shared/ids';
 
 export type OutboxDraft =
   | Readonly<{ channel: string; kind: 'message'; body: Readonly<{ address: string; text: string }> }>
   | Readonly<{
       channel: string;
       kind: 'approval_request';
-      body: Readonly<{ address: string; text: string; approvalId: string }>;
+      body: Readonly<{ address: string; text: string; approvalId: ApprovalId }>;
     }>;
 
 export type SendError =
@@ -46,7 +47,7 @@ export const describeSendError = (error: SendError): string => {
 
 export const MAX_IDEMPOTENCY_KEY_LENGTH = 25;
 
-export const idempotencyKeyFor = (outboxId: string): string =>
+export const idempotencyKeyFor = (outboxId: OutboxId): string =>
   outboxId.replaceAll('-', '').slice(0, MAX_IDEMPOTENCY_KEY_LENGTH);
 
 export type DeliveryPlan =

@@ -3,9 +3,10 @@ import { APPROVAL_DECIDED } from '../approval/approval.core';
 import { MESSAGE_RECEIVED, type InboxEvent } from '../inbox/inbox.types';
 import { TIMER_DUE } from '../scheduler/scheduler.core';
 import type { RunInitiator } from './usage.core';
+import { routineIdOf } from '../shared/ids';
 
 const routineOccurrenceSchema = z.object({
-  routineId: z.uuid(),
+  routineId: z.uuid().transform(routineIdOf),
   dueAt: z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
 });
 

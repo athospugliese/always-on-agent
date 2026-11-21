@@ -3,6 +3,7 @@ import type { BudgetLimits } from '../guards/budget.core';
 import { MEMORY_SCOPE_ORDER, type MemoryScope, type MemoryScopeKind } from '../memory/memory.core';
 import type { ReplyTarget } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
+import type { AgentId, ConversationId, OrgId, PersonId, RoutineId } from '../shared/ids';
 
 export type MemoryAccessLevel = 'none' | 'read_only' | 'read_write';
 
@@ -23,12 +24,12 @@ export const requiredFileSchema = z.object({ scope: z.enum(MEMORY_SCOPE_ORDER), 
 export type RequiredFile = Readonly<z.infer<typeof requiredFileSchema>>;
 
 export type Routine = Readonly<{
-  id: string;
-  orgId: string;
-  agentId: string;
+  id: RoutineId;
+  orgId: OrgId;
+  agentId: AgentId;
   slug: string;
-  conversationId: string;
-  ownerPersonId: string;
+  conversationId: ConversationId;
+  ownerPersonId: PersonId;
   rrule: string;
   timezone: string | null;
   initialMessage: string;

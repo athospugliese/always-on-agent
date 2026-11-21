@@ -14,6 +14,7 @@ import { classifyByRules, CONTROL_SOURCE, decideControl, messageTextOf, type Con
 import { ControlRepository } from './control.repository';
 import { controlNotice, planControl, replyTargetOfMessage, type ControlEffect } from './controls.core';
 import { StopRequestRepository } from './stop-request.repository';
+import { eventIdOf, runIdOf, type AgentId, type EventId } from '../shared/ids';
 
 @Injectable()
 export class ControlService {
@@ -31,7 +32,7 @@ export class ControlService {
     private readonly sessions: SessionRepository,
   ) {}
 
-  async classify(eventId: string): Promise<void> {
+  async classify(eventId: EventId): Promise<void> {
     const event = await this.inbox.findUnclassified(eventId);
     if (event === null) {
       return;
@@ -68,7 +69,7 @@ export class ControlService {
         await this.outbox.insertDrafts(
           tx,
           event.scope,
-          randomUUID(),
+          runIdOf(randomUUID()),
           [{ channel: target.channel, kind: 'message', body: { address: target.address, text: notice } }],
           { name: agentName, avatarUrl: null },
           false,
@@ -105,7 +106,7 @@ export class ControlService {
         schemaVersion: event.schemaVersion,
         payload: event.payload,
       },
-      randomUUID(),
+      eventIdOf(randomUUID()),
       'continue',
     );
     if (released) {
@@ -143,7 +144,7 @@ export class ControlService {
     }
   }
 
-  private async agentName(agentId: string): Promise<string> {
+  private async agentName(agentId: AgentId): Promise<string> {
     const resolved = await this.agents.resolve(agentId);
     return resolved.ok ? resolved.value.identity.displayName : 'o agente';
   }

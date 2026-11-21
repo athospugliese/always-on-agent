@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { err, ok } from '../shared/result';
 import { buildRunInput, RUN_PRIORITY, runPriorityOf, type DescribeEvent } from './inbox.core';
 import type { InboxEvent } from './inbox.types';
+import { agentIdOf, conversationIdOf, eventIdOf, orgIdOf, personIdOf } from '../shared/ids';
 
 const event = (id: string, at: string, payload: unknown, kind = 'message.received'): InboxEvent => ({
-  id,
-  scope: { orgId: 'org-1', agentId: 'agent-1', conversationId: 'conv-1', personId: 'person-1' },
+  id: eventIdOf(id),
+  scope: {
+    orgId: orgIdOf('org-1'),
+    agentId: agentIdOf('agent-1'),
+    conversationId: conversationIdOf('conv-1'),
+    personId: personIdOf('person-1'),
+  },
   source: 'discord',
   sourceId: `src-${id}`,
   kind,
@@ -64,10 +70,10 @@ describe('buildRunInput', () => {
 });
 
 describe('runPriorityOf', () => {
-  const scope = { orgId: 'o', agentId: 'a', conversationId: 'c', personId: null };
+  const scope = { orgId: orgIdOf('o'), agentId: agentIdOf('a'), conversationId: conversationIdOf('c'), personId: null };
 
   it('puts events from a person and approval decisions ahead of routines', () => {
-    expect(runPriorityOf({ kind: 'message.received', scope: { ...scope, personId: 'p' } })).toBe(RUN_PRIORITY.person);
+    expect(runPriorityOf({ kind: 'message.received', scope: { ...scope, personId: personIdOf('p') } })).toBe(RUN_PRIORITY.person);
     expect(runPriorityOf({ kind: 'approval.decided', scope })).toBe(RUN_PRIORITY.person);
     expect(runPriorityOf({ kind: 'timer.due', scope })).toBe(RUN_PRIORITY.routine);
   });

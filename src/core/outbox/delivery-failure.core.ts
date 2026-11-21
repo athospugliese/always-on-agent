@@ -2,12 +2,13 @@ import { z } from 'zod';
 import type { EventDescribeError } from '../registry/event.router';
 import { CURRENT_SCHEMA_VERSION, type EventInput, type InboxEvent, type NewEvent } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
+import { outboxIdOf, type AgentId, type ConversationId, type OrgId } from '../shared/ids';
 
 export const OUTBOX_FAILED = 'outbox.failed';
 export const OUTBOX_SOURCE = 'outbox';
 
 const failurePayloadSchema = z.object({
-  outboxId: z.string(),
+  outboxId: z.string().transform(outboxIdOf),
   channel: z.string(),
   address: z.string(),
   text: z.string(),
@@ -17,7 +18,7 @@ const failurePayloadSchema = z.object({
 
 export type DeliveryFailurePayload = Readonly<z.infer<typeof failurePayloadSchema>>;
 
-export type DeliveryFailure = DeliveryFailurePayload & Readonly<{ orgId: string; agentId: string; conversationId: string }>;
+export type DeliveryFailure = DeliveryFailurePayload & Readonly<{ orgId: OrgId; agentId: AgentId; conversationId: ConversationId }>;
 
 export const deliveryFailureEvent = (failure: DeliveryFailure): NewEvent => {
   const payload: DeliveryFailurePayload = {

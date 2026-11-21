@@ -34,6 +34,7 @@ import {
   personIdForDiscordUser,
   type DiscordMessageSnapshot,
 } from './discord.core';
+import type { ApprovalId } from '../../core/shared/ids';
 
 const snapshotOf = (message: Message, botId: string): DiscordMessageSnapshot => ({
   messageId: message.id,
@@ -91,7 +92,7 @@ export class DiscordGateway implements ChannelSender, OnApplicationShutdown {
     return this.deliver(delivery, { content: delivery.text });
   }
 
-  async sendApprovalRequest(delivery: Delivery, approvalId: string): Promise<Result<void, DeliveryError>> {
+  async sendApprovalRequest(delivery: Delivery, approvalId: ApprovalId): Promise<Result<void, DeliveryError>> {
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(approvalCustomId(approvalId, 'approved'))

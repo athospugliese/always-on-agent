@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { finishedOutcome, NO_USAGE, sumUsage, usageReceipt } from './usage.core';
+import { agentIdOf, agentVersionIdOf, conversationIdOf, orgIdOf, personIdOf, runIdOf } from '../shared/ids';
 
 describe('sumUsage', () => {
   it('adds the tokens of every model call', () => {
@@ -20,14 +21,14 @@ describe('usageReceipt', () => {
   it('rounds the duration and never makes it negative', () => {
     const run = {
       id: 'u1',
-      runId: 'r1',
-      orgId: 'o1',
-      agentId: 'a1',
-      agentVersionId: 'v1',
-      conversationId: 'c1',
+      runId: runIdOf('r1'),
+      orgId: orgIdOf('o1'),
+      agentId: agentIdOf('a1'),
+      agentVersionId: agentVersionIdOf('v1'),
+      conversationId: conversationIdOf('c1'),
       originEventId: null,
       model: 'gpt-6-luna',
-      initiator: { kind: 'person' as const, id: 'p1' },
+      initiator: { kind: 'person' as const, id: personIdOf('p1') },
       routineId: null,
       occurrenceDueAt: null,
     };

@@ -16,6 +16,27 @@ const noComments = {
   },
 };
 
+const brandedIdMessage = 'Brand an ID only with its constructor from core/shared/ids.';
+
+const noBrandedIdCast = [
+  {
+    selector: ':matches(TSAsExpression, TSTypeAssertion) > TSTypeReference.typeAnnotation[typeName.name=/Id$/]',
+    message: brandedIdMessage,
+  },
+  {
+    selector: ':matches(TSAsExpression, TSTypeAssertion) > .typeAnnotation TSTypeReference[typeName.name=/Id$/]',
+    message: brandedIdMessage,
+  },
+];
+
+const pureSyntax = [
+  { selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']", message: 'Pass time as a parameter.' },
+  { selector: "NewExpression[callee.name='Date'][arguments.length=0]", message: 'Pass time as a parameter.' },
+  { selector: "MemberExpression[object.name='Math'][property.name='random']", message: 'Pass randomness/IDs as a parameter.' },
+];
+
+const noThrow = { selector: 'ThrowStatement', message: 'Return Result for expected errors; use assertNever from core/shared.' };
+
 export default defineConfig(
   { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'drizzle/**'] },
   ...tseslint.configs.strictTypeChecked,
@@ -66,6 +87,7 @@ export default defineConfig(
       '@typescript-eslint/switch-exhaustiveness-check': 'error',
       '@typescript-eslint/consistent-type-imports': ['error', { prefer: 'type-imports', fixStyle: 'inline-type-imports' }],
       '@typescript-eslint/no-extraneous-class': 'off',
+      'no-restricted-syntax': ['error', ...noBrandedIdCast],
     },
   },
   {
@@ -79,25 +101,18 @@ export default defineConfig(
           ],
         },
       ],
-      'no-restricted-syntax': [
-        'error',
-        { selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']", message: 'Pass time as a parameter.' },
-        { selector: "NewExpression[callee.name='Date'][arguments.length=0]", message: 'Pass time as a parameter.' },
-        { selector: "MemberExpression[object.name='Math'][property.name='random']", message: 'Pass randomness/IDs as a parameter.' },
-      ],
+      'no-restricted-syntax': ['error', ...pureSyntax, ...noBrandedIdCast],
     },
   },
   {
     files: ['src/**/*.core.ts'],
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        { selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']", message: 'Pass time as a parameter.' },
-        { selector: "NewExpression[callee.name='Date'][arguments.length=0]", message: 'Pass time as a parameter.' },
-        { selector: "MemberExpression[object.name='Math'][property.name='random']", message: 'Pass randomness/IDs as a parameter.' },
-        { selector: 'ThrowStatement', message: 'Return Result for expected errors; use assertNever from core/shared.' },
-      ],
+      'no-restricted-syntax': ['error', ...pureSyntax, noThrow, ...noBrandedIdCast],
     },
+  },
+  {
+    files: ['src/core/shared/ids.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...pureSyntax] },
   },
   { files: ['**/*.mjs'], extends: [tseslint.configs.disableTypeChecked] },
 );

@@ -12,13 +12,14 @@ import {
 } from '../../core/scheduler/scheduler.core';
 import { describeDueAtError, resolveDueAt } from './timers.core';
 import { toolFailure } from '../../core/guards/tool-failure.core';
+import { timerIdOf } from '../../core/shared/ids';
 
 const NO_CONTEXT = toolFailure('Contexto da run indisponível.');
 
 const contextOf = runtimeOf;
 
 const scopeFor = async (context: AgentRunContext): Promise<TimerScope> => ({
-  id: context.newId(),
+  id: timerIdOf(context.newId()),
   scope: context.eventScope,
   now: context.scope.now,
   replyTo: context.replyTo,

@@ -9,6 +9,7 @@ import {
   type NewEvent,
   type ReplyTarget,
 } from './inbox.types';
+import type { EventId, PersonId } from '../shared/ids';
 
 export const inboxKeyOf = (scope: EventScope): InboxKey => ({
   agentId: scope.agentId,
@@ -32,16 +33,16 @@ export const sameInboxKey = (left: InboxKey, right: InboxKey): boolean =>
 export const isSupportedSchemaVersion = (schemaVersion: number): boolean =>
   SUPPORTED_SCHEMA_VERSIONS.includes(schemaVersion);
 
-export const personOfBatch = (events: ReadonlyArray<InboxEvent>): string | null =>
+export const personOfBatch = (events: ReadonlyArray<InboxEvent>): PersonId | null =>
   events.find((event) => event.scope.personId !== null)?.scope.personId ?? null;
 
-export type RunInput = Readonly<{ text: string; replyTo: ReplyTarget | null; eventIds: ReadonlyArray<string> }>;
+export type RunInput = Readonly<{ text: string; replyTo: ReplyTarget | null; eventIds: ReadonlyArray<EventId> }>;
 
 export type BuildRunInputError =
   | Readonly<{ kind: 'emptyBatch' }>
-  | Readonly<{ kind: 'unknownEventKind'; eventId: string; eventKind: string }>
-  | Readonly<{ kind: 'invalidPayload'; eventId: string; reason: string }>
-  | Readonly<{ kind: 'unsupportedSchemaVersion'; eventId: string; schemaVersion: number }>;
+  | Readonly<{ kind: 'unknownEventKind'; eventId: EventId; eventKind: string }>
+  | Readonly<{ kind: 'invalidPayload'; eventId: EventId; reason: string }>
+  | Readonly<{ kind: 'unsupportedSchemaVersion'; eventId: EventId; schemaVersion: number }>;
 
 export type DescribeEvent = (event: InboxEvent) => Result<EventInput, BuildRunInputError>;
 

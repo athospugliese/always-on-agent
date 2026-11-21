@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { InboxEvent } from '../inbox/inbox.types';
 import { deliveryFailureEvent, describeDeliveryFailure, notifiesOnFailure, OUTBOX_FAILED } from './delivery-failure.core';
+import { agentIdOf, conversationIdOf, eventIdOf, orgIdOf, outboxIdOf } from '../shared/ids';
 
 const failure = {
-  outboxId: 'out-1',
-  orgId: 'o',
-  agentId: 'a',
-  conversationId: 'c',
+  outboxId: outboxIdOf('out-1'),
+  orgId: orgIdOf('o'),
+  agentId: agentIdOf('a'),
+  conversationId: conversationIdOf('c'),
   channel: 'discord',
   address: 'chan',
   text: 'resumo do dia',
@@ -28,7 +29,7 @@ describe('deliveryFailureEvent', () => {
 
 describe('describeDeliveryFailure', () => {
   it('tells the agent what did not arrive and why', () => {
-    const event = { ...deliveryFailureEvent(failure), id: 'e1', attempts: 0, createdAt: new Date() } as InboxEvent;
+    const event = { ...deliveryFailureEvent(failure), id: eventIdOf('e1'), attempts: 0, createdAt: new Date() } as InboxEvent;
     const described = describeDeliveryFailure(event);
     expect(described.ok && described.value.text).toContain('Missing Access');
     expect(described.ok && described.value.text).toContain('não foram aplicadas: sent/recent.md');

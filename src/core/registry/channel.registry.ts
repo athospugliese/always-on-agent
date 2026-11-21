@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Result } from '../shared/result';
+import type { ApprovalId } from '../shared/ids';
 
 export type DeliveryError = Readonly<{ kind: 'transient' | 'permanent'; reason: string }>;
 
@@ -15,7 +16,7 @@ export type Delivery = Readonly<{
 export interface ChannelSender {
   readonly channel: string;
   send(delivery: Delivery): Promise<Result<void, DeliveryError>>;
-  sendApprovalRequest?(delivery: Delivery, approvalId: string): Promise<Result<void, DeliveryError>>;
+  sendApprovalRequest?(delivery: Delivery, approvalId: ApprovalId): Promise<Result<void, DeliveryError>>;
 }
 
 @Injectable()

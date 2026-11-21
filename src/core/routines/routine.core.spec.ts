@@ -10,11 +10,12 @@ import {
   requiredMemoryNotice,
   routineBudgetLimits,
 } from './routine.core';
+import { agentIdOf, orgIdOf, personIdOf } from '../shared/ids';
 
 const scopes: ReadonlyArray<MemoryScope> = [
-  { kind: 'org', orgId: 'o' },
-  { kind: 'agent', orgId: 'o', agentId: 'a' },
-  { kind: 'person', orgId: 'o', agentId: 'a', personId: 'p' },
+  { kind: 'org', orgId: orgIdOf('o') },
+  { kind: 'agent', orgId: orgIdOf('o'), agentId: agentIdOf('a') },
+  { kind: 'person', orgId: orgIdOf('o'), agentId: agentIdOf('a'), personId: personIdOf('p') },
 ];
 
 describe('routine memory access', () => {

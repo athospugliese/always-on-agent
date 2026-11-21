@@ -1,6 +1,7 @@
 import type { AgentInputItem, Session } from '@openai/agents';
 import type { Executor } from '../db/db.module';
 import type { SessionRepository } from './session.repository';
+import type { SessionId } from '../shared/ids';
 
 export class PostgresSession implements Session {
   private persisted: ReadonlyArray<AgentInputItem> | null = null;
@@ -10,7 +11,7 @@ export class PostgresSession implements Session {
   private transientTexts: ReadonlySet<string> = new Set();
 
   constructor(
-    private readonly sessionId: string,
+    private readonly sessionId: SessionId,
     private readonly repository: SessionRepository,
   ) {}
 

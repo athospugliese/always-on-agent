@@ -1,20 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { approvalMessage, parseApprovalDecided, parseToolArguments, planResume } from './approval.core';
+import { approvalIdOf } from '../shared/ids';
 
 describe('planResume', () => {
   it('waits while any approval is pending', () => {
     expect(
       planResume([
-        { id: 'a', callId: 'c1', toolName: 't', arguments: {}, status: 'approved' },
-        { id: 'b', callId: 'c2', toolName: 't', arguments: {}, status: 'pending' },
+        { id: approvalIdOf('a'), callId: 'c1', toolName: 't', arguments: {}, status: 'approved' },
+        { id: approvalIdOf('b'), callId: 'c2', toolName: 't', arguments: {}, status: 'pending' },
       ]),
     ).toEqual({ kind: 'wait', pending: 1 });
   });
 
   it('resumes with a verdict per call, treating expired as rejected', () => {
     const plan = planResume([
-      { id: 'a', callId: 'c1', toolName: 't', arguments: {}, status: 'approved' },
-      { id: 'b', callId: 'c2', toolName: 't', arguments: {}, status: 'expired' },
+      { id: approvalIdOf('a'), callId: 'c1', toolName: 't', arguments: {}, status: 'approved' },
+      { id: approvalIdOf('b'), callId: 'c2', toolName: 't', arguments: {}, status: 'expired' },
     ]);
     expect(plan.kind === 'resume' && [...plan.verdicts]).toEqual([
       ['c1', 'approved'],

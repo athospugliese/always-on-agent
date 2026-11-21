@@ -4,6 +4,7 @@ import { splitFrontmatter } from '../shared/frontmatter.core';
 import { err, ok, type Result } from '../shared/result';
 import { describeRecurrenceError, nextOccurrence } from '../scheduler/recurrence.core';
 import { MEMORY_ACCESS_LEVELS, type MemoryAccess, type RequiredFile, type Routine } from './routine.core';
+import type { AgentId, ConversationId, OrgId, PersonId, RoutineId } from '../shared/ids';
 
 export const DEFAULT_TARGET = 'default';
 
@@ -118,11 +119,11 @@ export const resolveTarget = (
 };
 
 export type RoutineImportContext = Readonly<{
-  routineId: string;
-  orgId: string;
-  agentId: string;
-  conversationId: string;
-  ownerPersonId: string;
+  routineId: RoutineId;
+  orgId: OrgId;
+  agentId: AgentId;
+  conversationId: ConversationId;
+  ownerPersonId: PersonId;
   agentToolNames: ReadonlyArray<string>;
   defaultTarget: Readonly<{ channel: string; address: string }> | null;
   timezone: string;

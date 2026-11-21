@@ -8,6 +8,7 @@ import {
 } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
 import { describeRecurrenceError, nextOccurrence, parseRecurrence, validateTimezone } from './recurrence.core';
+import { routineIdOf, timerIdOf, type RoutineId, type TimerId } from '../shared/ids';
 
 export const TIMER_SOURCE = 'timer';
 export const TIMER_DUE = 'timer.due';
@@ -19,7 +20,7 @@ export type TimerKind = 'followup' | 'schedule';
 export type TimerPayload = Readonly<{ note: string; replyTo: ReplyTarget | null }>;
 
 export type Timer = Readonly<{
-  id: string;
+  id: TimerId;
   scope: EventScope;
   kind: TimerKind;
   dueAt: Date;
@@ -27,10 +28,10 @@ export type Timer = Readonly<{
   timezone: string | null;
   payload: TimerPayload;
   createdAt: Date;
-  routineId: string | null;
+  routineId: RoutineId | null;
 }>;
 
-export type TimerOp = Readonly<{ kind: 'create'; timer: Timer }> | Readonly<{ kind: 'cancel'; timerId: string }>;
+export type TimerOp = Readonly<{ kind: 'create'; timer: Timer }> | Readonly<{ kind: 'cancel'; timerId: TimerId }>;
 
 export type TimerUpdate =
   | Readonly<{ kind: 'done' }>
@@ -40,7 +41,7 @@ export type TimerUpdate =
 export type TimerFire = Readonly<{ event: NewEvent | null; update: TimerUpdate }>;
 
 export type RoutineFire = Readonly<{
-  id: string;
+  id: RoutineId;
   initialMessage: string;
   replyTo: ReplyTarget;
   timezone: string;
@@ -48,12 +49,12 @@ export type RoutineFire = Readonly<{
 }>;
 
 export const timerDuePayloadSchema = z.object({
-  timerId: z.string(),
+  timerId: z.string().transform(timerIdOf),
   timerKind: z.enum(['followup', 'schedule']),
   dueAt: z.string(),
   note: z.string(),
   replyTo: replyTargetSchema.nullable(),
-  routineId: z.string().optional(),
+  routineId: z.string().transform(routineIdOf).optional(),
 });
 
 export type TimerDuePayload = Readonly<z.infer<typeof timerDuePayloadSchema>>;
@@ -114,7 +115,7 @@ export type FollowupRequest = Readonly<{ note: string; dueAt: Date }>;
 export type ScheduleRequest = Readonly<{ note: string; rrule: string; timezone: string }>;
 
 export type TimerScope = Readonly<{
-  id: string;
+  id: TimerId;
   scope: EventScope;
   now: Date;
   replyTo: ReplyTarget | null;
@@ -183,8 +184,10 @@ export const planSchedule = (request: ScheduleRequest, scope: TimerScope): Resul
   });
 };
 
-export const planCancel = (timerId: string, active: ReadonlyArray<Timer>): Result<TimerOp, TimerError> =>
-  active.some((timer) => timer.id === timerId) ? ok({ kind: 'cancel', timerId }) : err({ kind: 'notFound', timerId });
+export const planCancel = (timerId: string, active: ReadonlyArray<Timer>): Result<TimerOp, TimerError> => {
+  const found = active.find((timer) => timer.id === timerId);
+  return found === undefined ? err({ kind: 'notFound', timerId }) : ok({ kind: 'cancel', timerId: found.id });
+};
 
 export const describeTimerError = (error: TimerError): string => {
   switch (error.kind) {

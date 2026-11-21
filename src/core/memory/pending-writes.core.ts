@@ -1,6 +1,7 @@
 import type { MemoryScope } from './memory.core';
+import type { AgentId, OrgId, PersonId } from '../shared/ids';
 
-export type StoredScope = Readonly<{ orgId: string; scope: string; agentId: string | null; personId: string | null }>;
+export type StoredScope = Readonly<{ orgId: OrgId; scope: string; agentId: AgentId | null; personId: PersonId | null }>;
 
 export const scopeOfStored = (row: StoredScope): MemoryScope | null => {
   if (row.scope === 'org') {

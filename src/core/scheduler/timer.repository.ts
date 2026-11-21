@@ -4,6 +4,7 @@ import { DB, type Database, type Executor } from '../db/db.module';
 import { agents, orgs, timers } from '../db/schema';
 import type { EventScope, InboxKey } from '../inbox/inbox.types';
 import type { Timer, TimerKind, TimerOp, TimerPayload, TimerUpdate } from './scheduler.core';
+import type { TimerId } from '../shared/ids';
 
 type TimerRow = typeof timers.$inferSelect;
 
@@ -93,7 +94,7 @@ export class TimerRepository {
     return rows.map((row) => toTimer(row.timer));
   }
 
-  async applyUpdate(executor: Executor, timerId: string, update: TimerUpdate): Promise<void> {
+  async applyUpdate(executor: Executor, timerId: TimerId, update: TimerUpdate): Promise<void> {
     switch (update.kind) {
       case 'done':
         await executor.update(timers).set({ status: 'done' }).where(eq(timers.id, timerId));

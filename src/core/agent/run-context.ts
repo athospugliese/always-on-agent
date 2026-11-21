@@ -11,6 +11,7 @@ import type { OutboxDraft } from '../outbox/outbox.core';
 import { checkWriteAccess, readableScopes, type MemoryAccess, type MemoryAccessError } from '../routines/routine.core';
 import { applyTimerOps, type Timer, type TimerOp } from '../scheduler/scheduler.core';
 import type { Result } from '../shared/result';
+import type { RunId } from '../shared/ids';
 
 export interface MemoryStore {
   load(scope: MemoryScope, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, string>>;
@@ -23,7 +24,7 @@ export interface TimerStore {
 
 export type RunScope = Readonly<{
   event: EventScope;
-  runId: string;
+  runId: RunId;
   now: Date;
   timezone: string;
   replyTo: ReplyTarget | null;

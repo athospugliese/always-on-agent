@@ -15,6 +15,7 @@ import { assertNever } from '../shared/assert-never';
 import { err, type Result } from '../shared/result';
 import { idempotencyKeyFor, planDelivery } from './outbox.core';
 import { OutboxRepository, type OutboxMessage } from './outbox.repository';
+import { eventIdOf } from '../shared/ids';
 
 const BATCH_SIZE = 20;
 const LEASE_MS = 45_000;
@@ -78,7 +79,7 @@ export class DispatcherService {
             reason,
             discardedPaths: pending.map((entry) => entry.write.path),
           }),
-          randomUUID(),
+          eventIdOf(randomUUID()),
           tx,
         );
       }

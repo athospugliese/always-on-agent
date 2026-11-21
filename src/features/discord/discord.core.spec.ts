@@ -14,17 +14,18 @@ import {
   replyChannelFor,
   stripBotMention,
 } from './discord.core';
+import { agentIdOf, approvalIdOf, conversationIdOf, orgIdOf } from '../../core/shared/ids';
 
 const owner = '100000000000000001';
 const bot = '999';
 
 const agent: AgentIdentity = {
-  id: 'agent-1',
-  orgId: 'org-1',
+  id: agentIdOf('agent-1'),
+  orgId: orgIdOf('org-1'),
   slug: 'ferro',
   displayName: 'Ferrobô',
   avatarUrl: null,
-  homeConversationId: 'home-1',
+  homeConversationId: conversationIdOf('home-1'),
   status: 'active',
 };
 
@@ -147,7 +148,7 @@ describe('approval buttons', () => {
   };
 
   it('round trips the custom id', () => {
-    expect(parseApprovalCustomId(approvalCustomId('ap-1', 'approved'))).toEqual({
+    expect(parseApprovalCustomId(approvalCustomId(approvalIdOf('ap-1'), 'approved'))).toEqual({
       approvalId: 'ap-1',
       verdict: 'approved',
     });
@@ -158,9 +159,9 @@ describe('approval buttons', () => {
   it('turns an owner click into an approval.decided event on the scope of the approval', () => {
     const button = classifyApproval(interaction, owner);
     const scope = {
-      orgId: 'org-1',
-      agentId: 'agent-1',
-      conversationId: 'conv-1',
+      orgId: orgIdOf('org-1'),
+      agentId: agentIdOf('agent-1'),
+      conversationId: conversationIdOf('conv-1'),
       personId: personIdForDiscordUser(owner),
     };
     expect(button.ok && approvalEventFor(interaction, button.value, scope)).toEqual({

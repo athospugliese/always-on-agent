@@ -3,6 +3,7 @@ import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { MemoryRepository } from './memory.repository';
 import { PROFILE_PATH, timezoneFromProfile } from './profile.core';
+import type { AgentId, OrgId, PersonId } from '../shared/ids';
 
 @Injectable()
 export class PersonTimezoneService {
@@ -11,7 +12,7 @@ export class PersonTimezoneService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async timezoneFor(orgId: string, agentId: string, personId: string | null): Promise<string> {
+  async timezoneFor(orgId: OrgId, agentId: AgentId, personId: PersonId | null): Promise<string> {
     if (personId === null) {
       return this.config.defaultTimezone;
     }

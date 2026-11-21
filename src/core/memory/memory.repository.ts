@@ -3,9 +3,10 @@ import { and, asc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { memory } from '../db/schema';
 import type { MemoryScope, MemoryWrite } from './memory.core';
+import type { AgentId, PersonId } from '../shared/ids';
 
-const agentOf = (scope: MemoryScope): string | null => (scope.kind === 'org' ? null : scope.agentId);
-const personOf = (scope: MemoryScope): string | null => (scope.kind === 'person' ? scope.personId : null);
+const agentOf = (scope: MemoryScope): AgentId | null => (scope.kind === 'org' ? null : scope.agentId);
+const personOf = (scope: MemoryScope): PersonId | null => (scope.kind === 'person' ? scope.personId : null);
 
 const matchesScope = (scope: MemoryScope) => {
   const agentId = agentOf(scope);

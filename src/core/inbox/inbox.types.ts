@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AgentId, ConversationId, EventId, OrgId, PersonId } from '../shared/ids';
 
 export const MESSAGE_RECEIVED = 'message.received';
 
@@ -9,13 +10,13 @@ export const replyTargetSchema = z.object({ channel: z.string(), address: z.stri
 
 export type ReplyTarget = Readonly<z.infer<typeof replyTargetSchema>>;
 
-export type InboxKey = Readonly<{ agentId: string; conversationId: string }>;
+export type InboxKey = Readonly<{ agentId: AgentId; conversationId: ConversationId }>;
 
 export type EventScope = Readonly<{
-  orgId: string;
-  agentId: string;
-  conversationId: string;
-  personId: string | null;
+  orgId: OrgId;
+  agentId: AgentId;
+  conversationId: ConversationId;
+  personId: PersonId | null;
 }>;
 
 export type NewEvent = Readonly<{
@@ -28,7 +29,7 @@ export type NewEvent = Readonly<{
 }>;
 
 export type InboxEvent = Readonly<{
-  id: string;
+  id: EventId;
   scope: EventScope;
   source: string;
   sourceId: string;

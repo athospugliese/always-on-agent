@@ -1,6 +1,7 @@
 import type { EventScope } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
 import { describeProfileError, parseProfile, PROFILE_PATH } from './profile.core';
+import type { AgentId, OrgId, PersonId } from '../shared/ids';
 
 export const INSTRUCTIONS_PATH = 'instructions.md';
 export const NOTES_INDEX_PATH = 'notes/index.md';
@@ -25,9 +26,9 @@ export type MemoryWrite = Readonly<{ path: string; content: string }>;
 export type MemoryScopeKind = 'org' | 'agent' | 'person';
 
 export type MemoryScope =
-  | Readonly<{ kind: 'org'; orgId: string }>
-  | Readonly<{ kind: 'agent'; orgId: string; agentId: string }>
-  | Readonly<{ kind: 'person'; orgId: string; agentId: string; personId: string }>;
+  | Readonly<{ kind: 'org'; orgId: OrgId }>
+  | Readonly<{ kind: 'agent'; orgId: OrgId; agentId: AgentId }>
+  | Readonly<{ kind: 'person'; orgId: OrgId; agentId: AgentId; personId: PersonId }>;
 
 export const MEMORY_SCOPE_ORDER: ReadonlyArray<MemoryScopeKind> = ['org', 'agent', 'person'];
 

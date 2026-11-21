@@ -5,6 +5,7 @@ import { needsControlClassification } from '../control/control.core';
 import { inboxKeyOf, runPriorityOf } from './inbox.core';
 import { InboxRepository } from './inbox.repository';
 import type { NewEvent } from './inbox.types';
+import { eventIdOf } from '../shared/ids';
 
 export type EnqueueOutcome = 'enqueued' | 'duplicate';
 
@@ -18,7 +19,7 @@ export class InboxService {
   ) {}
 
   async enqueue(event: NewEvent): Promise<EnqueueOutcome> {
-    const id = randomUUID();
+    const id = eventIdOf(randomUUID());
     const inserted = await this.repository.insert(event, id);
     const key = inboxKeyOf(event.scope);
     if (!inserted) {

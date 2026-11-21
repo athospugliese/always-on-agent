@@ -6,6 +6,7 @@ import type { AppConfig } from '../config/config.core';
 import { RUN_JOB, RUNS_QUEUE, SWEEP_JOB, type RunJobData } from '../trigger/trigger.service';
 import { RunService } from './run.service';
 import { SweepService } from './sweep.service';
+import { agentIdOf, conversationIdOf } from '../shared/ids';
 
 @Processor(RUNS_QUEUE, { lockDuration: 10_000, stalledInterval: 5_000 })
 export class RunProcessor extends WorkerHost implements OnApplicationBootstrap {
@@ -23,7 +24,10 @@ export class RunProcessor extends WorkerHost implements OnApplicationBootstrap {
 
   async process(job: Job<RunJobData>): Promise<void> {
     if (job.name === RUN_JOB) {
-      await this.runs.processInbox(job.data);
+      await this.runs.processInbox({
+        agentId: agentIdOf(job.data.agentId),
+        conversationId: conversationIdOf(job.data.conversationId),
+      });
       return;
     }
     if (job.name === SWEEP_JOB) {

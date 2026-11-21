@@ -5,6 +5,7 @@ import { approvals } from '../db/schema';
 import { type EventScope, type InboxKey } from '../inbox/inbox.types';
 import type { PendingApprovalRow } from '../worker/worker.core';
 import type { ApprovalRecord, ApprovalVerdict } from './approval.core';
+import type { ApprovalId, SessionId } from '../shared/ids';
 
 @Injectable()
 export class ApprovalRepository {
@@ -13,7 +14,7 @@ export class ApprovalRepository {
   async insert(
     executor: Executor,
     scope: EventScope,
-    sessionId: string,
+    sessionId: SessionId,
     rows: ReadonlyArray<PendingApprovalRow>,
   ): Promise<void> {
     if (rows.length === 0) {
@@ -37,8 +38,8 @@ export class ApprovalRepository {
   }
 
   async decide(
-    approvalId: string,
-    sessionId: string,
+    approvalId: ApprovalId,
+    sessionId: SessionId,
     verdict: ApprovalVerdict,
     decidedBy: string,
     now: Date,
@@ -58,7 +59,7 @@ export class ApprovalRepository {
     return updated.length > 0;
   }
 
-  async forCalls(sessionId: string, callIds: ReadonlyArray<string>): Promise<ReadonlyArray<ApprovalRecord>> {
+  async forCalls(sessionId: SessionId, callIds: ReadonlyArray<string>): Promise<ReadonlyArray<ApprovalRecord>> {
     if (callIds.length === 0) {
       return [];
     }
@@ -75,7 +76,7 @@ export class ApprovalRepository {
     }));
   }
 
-  async scopeOf(approvalId: string): Promise<EventScope | null> {
+  async scopeOf(approvalId: ApprovalId): Promise<EventScope | null> {
     const [row] = await this.db
       .select({
         orgId: approvals.orgId,
@@ -91,7 +92,7 @@ export class ApprovalRepository {
 
   async rejectForCalls(
     executor: Executor,
-    sessionId: string,
+    sessionId: SessionId,
     callIds: ReadonlyArray<string>,
   ): Promise<void> {
     if (callIds.length === 0) {

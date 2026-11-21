@@ -88,6 +88,7 @@ import {
   type RunOutcome,
   type StagedEffects,
 } from './worker.core';
+import { approvalIdOf, runIdOf, type EventId, type RunId, type SessionId } from '../shared/ids';
 
 const RETRY_DELAY_MS = 5_000;
 const STOP_POLL_MS = 1_000;
@@ -102,8 +103,8 @@ const SAME_PAUSE: PauseRelease = { clearsPause: false, monthlyWaived: false };
 type RunFrame = Readonly<{
   scope: EventScope;
   agent: ResolvedAgent;
-  runId: string;
-  sessionId: string;
+  runId: RunId;
+  sessionId: SessionId;
   claimed: ReadonlyArray<InboxEvent>;
   session: PostgresSession;
   context: AgentRunContext;
@@ -182,7 +183,7 @@ export class RunService {
   }
 
   private async runOnce(key: InboxKey, active: ResolvedAgent): Promise<RunResult> {
-    const runId = randomUUID();
+    const runId = runIdOf(randomUUID());
     const base = scopeForAgent(active.identity, key.conversationId, null);
     const open = await this.sessions.openStateFor(base);
     if (open.pendingState !== null) {
@@ -197,8 +198,8 @@ export class RunService {
   private async runPaused(
     base: EventScope,
     active: ResolvedAgent,
-    runId: string,
-    sessionId: string,
+    runId: RunId,
+    sessionId: SessionId,
     reason: PauseReason,
   ): Promise<RunResult> {
     const key: InboxKey = { agentId: base.agentId, conversationId: base.conversationId };
@@ -225,8 +226,8 @@ export class RunService {
   private async runFresh(
     base: EventScope,
     active: ResolvedAgent,
-    runId: string,
-    sessionId: string,
+    runId: RunId,
+    sessionId: SessionId,
     release: PauseRelease,
   ): Promise<RunResult> {
     const key: InboxKey = { agentId: base.agentId, conversationId: base.conversationId };
@@ -342,8 +343,8 @@ export class RunService {
   private async runAwaitingApproval(
     base: EventScope,
     active: ResolvedAgent,
-    runId: string,
-    sessionId: string,
+    runId: RunId,
+    sessionId: SessionId,
     rawPending: string,
   ): Promise<RunResult> {
     const key: InboxKey = { agentId: base.agentId, conversationId: base.conversationId };
@@ -407,12 +408,12 @@ export class RunService {
     base: EventScope,
     identity: AgentIdentity,
     pending: PendingState,
-    sessionId: string,
+    sessionId: SessionId,
     claimed: ReadonlyArray<InboxEvent>,
     replyTo: ReplyTarget | null,
     reason: string,
   ): Promise<RunResult> {
-    const runId = randomUUID();
+    const runId = runIdOf(randomUUID());
     const target = replyTo ?? this.config.defaultReplyTo;
     await this.db.transaction(async (tx) => {
       await this.approvals.rejectForCalls(tx, sessionId, pending.callIds);
@@ -443,7 +444,7 @@ export class RunService {
 
   private async consumeDecisions(
     claimed: ReadonlyArray<InboxEvent>,
-    sessionId: string,
+    sessionId: SessionId,
     pending: PendingState,
   ): Promise<ReplyTarget | null> {
     let replyTo = pending.replyTo;
@@ -471,8 +472,8 @@ export class RunService {
   private frame(
     scope: EventScope,
     agent: ResolvedAgent,
-    runId: string,
-    sessionId: string,
+    runId: RunId,
+    sessionId: SessionId,
     claimed: ReadonlyArray<InboxEvent>,
     replyTo: ReplyTarget | null,
     now: Date,
@@ -663,7 +664,7 @@ export class RunService {
         const deferral = planDeferral(
           plan.state,
           plan.requests,
-          plan.requests.map(() => randomUUID()),
+          plan.requests.map(() => approvalIdOf(randomUUID())),
           frame.context.replyTo,
           new Date(),
           APPROVAL_TTL_MS,
@@ -696,7 +697,7 @@ export class RunService {
     }
   }
 
-  private async failRun(frame: RunFrame, eventIds: ReadonlyArray<string>): Promise<void> {
+  private async failRun(frame: RunFrame, eventIds: ReadonlyArray<EventId>): Promise<void> {
     const notices = frame.clearsPause ? budgetNoticeDrafts([releaseFailedNotice], frame.context.replyTo) : [];
     await this.db.transaction(async (tx) => {
       if (frame.resuming) {

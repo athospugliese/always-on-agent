@@ -9,6 +9,14 @@ import {
   type NewEvent,
 } from '../../core/inbox/inbox.types';
 import { err, ok, type Result } from '../../core/shared/result';
+import {
+  approvalIdOf,
+  conversationIdOf,
+  personIdOf,
+  type ApprovalId,
+  type ConversationId,
+  type PersonId,
+} from '../../core/shared/ids';
 
 export const DISCORD_SOURCE = 'discord';
 export const DISCORD_CHANNEL = 'discord';
@@ -17,10 +25,11 @@ export const DISCORD_AGENT_CHANNEL = 'discord-agent';
 const DISCORD_USER_NAMESPACE = 'b3f1c1f4-6d0a-4c7e-9a52-3f0d6f5d2a71';
 const DISCORD_CONVERSATION_NAMESPACE = '2a7c9d1e-5b84-4f36-9c02-8d1b7e4a6f55';
 
-export const personIdForDiscordUser = (discordUserId: string): string => v5(discordUserId, DISCORD_USER_NAMESPACE);
+export const personIdForDiscordUser = (discordUserId: string): PersonId =>
+  personIdOf(v5(discordUserId, DISCORD_USER_NAMESPACE));
 
-export const conversationIdForChannel = (channelId: string): string =>
-  v5(`discord:channel:${channelId}`, DISCORD_CONVERSATION_NAMESPACE);
+export const conversationIdForChannel = (channelId: string): ConversationId =>
+  conversationIdOf(v5(`discord:channel:${channelId}`, DISCORD_CONVERSATION_NAMESPACE));
 
 export type DiscordMessageSnapshot = Readonly<{
   messageId: string;
@@ -91,7 +100,7 @@ export const replyChannelFor = (isDirectMessage: boolean): string =>
 export const messageEventFor = (
   message: AddressedMessage,
   agent: AgentIdentity,
-  personId: string | null,
+  personId: PersonId | null,
 ): NewEvent => {
   const payload: MessageReceivedPayload = {
     messageId: message.messageId,
@@ -127,9 +136,9 @@ export const parseDiscordConfig = (env: Readonly<Record<string, string | undefin
 
 const APPROVAL_PREFIX = 'approval';
 
-export type ApprovalButton = Readonly<{ approvalId: string; verdict: 'approved' | 'rejected' }>;
+export type ApprovalButton = Readonly<{ approvalId: ApprovalId; verdict: 'approved' | 'rejected' }>;
 
-export const approvalCustomId = (approvalId: string, verdict: 'approved' | 'rejected'): string =>
+export const approvalCustomId = (approvalId: ApprovalId, verdict: 'approved' | 'rejected'): string =>
   `${APPROVAL_PREFIX}:${approvalId}:${verdict}`;
 
 export const parseApprovalCustomId = (customId: string): ApprovalButton | null => {
@@ -137,7 +146,7 @@ export const parseApprovalCustomId = (customId: string): ApprovalButton | null =
   if (prefix !== APPROVAL_PREFIX || approvalId === undefined || approvalId === '') {
     return null;
   }
-  return verdict === 'approved' || verdict === 'rejected' ? { approvalId, verdict } : null;
+  return verdict === 'approved' || verdict === 'rejected' ? { approvalId: approvalIdOf(approvalId), verdict } : null;
 };
 
 export type ApprovalInteraction = Readonly<{

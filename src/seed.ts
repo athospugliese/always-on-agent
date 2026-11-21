@@ -42,6 +42,15 @@ import {
   resolveOwner,
   type AgentSeedOutcome,
 } from './seed.core';
+import {
+  agentIdOf,
+  agentVersionIdOf,
+  conversationIdOf,
+  orgIdOf,
+  type AgentId,
+  type OrgId,
+  type PersonId,
+} from './core/shared/ids';
 
 @Module({
   imports: [ConfigModule, DbModule],
@@ -98,7 +107,7 @@ const routineFiles = async (): Promise<ReadonlyArray<string>> => {
   }
 };
 
-const seedRoutines = async (importer: RoutineImportService, orgId: string, ownerPersonId: string): Promise<void> => {
+const seedRoutines = async (importer: RoutineImportService, orgId: OrgId, ownerPersonId: PersonId): Promise<void> => {
   for (const file of await routineFiles()) {
     const raw = await readFile(join(ROUTINES_DIRECTORY, file), 'utf8');
     const imported = await importer.importFile(raw, orgId, ownerPersonId, new Date());
@@ -112,7 +121,7 @@ const seedRoutines = async (importer: RoutineImportService, orgId: string, owner
 const seedAgent = async (
   db: Database,
   agents: AgentRepository,
-  orgId: string,
+  orgId: OrgId,
   definition: AgentDefinition,
 ): Promise<AgentSeedOutcome> => {
   const existing = await agents.findBySlug(orgId, definition.slug);
@@ -121,12 +130,12 @@ const seedAgent = async (
       await agents.insertAgent(
         tx,
         {
-          id: randomUUID(),
+          id: agentIdOf(randomUUID()),
           orgId,
           slug: definition.slug,
           displayName: definition.displayName,
           avatarUrl: definition.avatarUrl,
-          homeConversationId: randomUUID(),
+          homeConversationId: conversationIdOf(randomUUID()),
           version: {
             instructions: definition.instructions,
             model: definition.model,
@@ -134,7 +143,7 @@ const seedAgent = async (
             toolConfig: definition.toolConfig,
           },
         },
-        randomUUID(),
+        agentVersionIdOf(randomUUID()),
       );
     });
     return 'created';
@@ -143,7 +152,7 @@ const seedAgent = async (
   if (resolved.ok && definitionMatchesVersion(definition, resolved.value.version)) {
     return 'unchanged';
   }
-  const versionId = randomUUID();
+  const versionId = agentVersionIdOf(randomUUID());
   const nextVersion = await agents.nextVersionNumber(existing.id);
   await db.transaction(async (tx) => {
     await agents.insertVersion(tx, existing.id, versionId, nextVersion, {
@@ -163,9 +172,9 @@ const seedAgent = async (
 
 const seedBaselineMemory = async (
   db: Database,
-  orgId: string,
-  agentId: string,
-  personId: string,
+  orgId: OrgId,
+  agentId: AgentId,
+  personId: PersonId,
 ): Promise<ReadonlyArray<string>> => {
   const inserted = await db
     .insert(memory)
@@ -199,7 +208,7 @@ const main = async (): Promise<void> => {
     const orgs = app.get(OrgRepository);
     const agents = app.get(AgentRepository);
     const existingOrg = await orgs.defaultOrg();
-    const orgId = existingOrg?.id ?? randomUUID();
+    const orgId = existingOrg?.id ?? orgIdOf(randomUUID());
     await db.transaction(async (tx) => {
       await orgs.ensureOrg(tx, orgId, DEFAULT_ORG_NAME);
       await orgs.ensurePerson(tx, { id: owner.value.personId, orgId, displayName: OWNER_DISPLAY_NAME });

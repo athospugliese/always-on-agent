@@ -10,6 +10,7 @@ import type {
   ModelAlias,
   ResolvedAgent,
 } from './agents.core';
+import type { AgentId, AgentVersionId, ConversationId, OrgId } from '../shared/ids';
 
 type AgentRow = typeof agents.$inferSelect;
 type VersionRow = typeof agentVersions.$inferSelect;
@@ -42,12 +43,12 @@ export type NewAgentVersion = Readonly<{
 }>;
 
 export type NewAgent = Readonly<{
-  id: string;
-  orgId: string;
+  id: AgentId;
+  orgId: OrgId;
   slug: string;
   displayName: string;
   avatarUrl: string | null;
-  homeConversationId: string;
+  homeConversationId: ConversationId;
   version: NewAgentVersion;
 }>;
 
@@ -55,7 +56,7 @@ export type NewAgent = Readonly<{
 export class AgentRepository {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async listActive(orgId: string): Promise<ReadonlyArray<AgentIdentity>> {
+  async listActive(orgId: OrgId): Promise<ReadonlyArray<AgentIdentity>> {
     const rows = await this.db
       .select()
       .from(agents)
@@ -64,7 +65,7 @@ export class AgentRepository {
     return rows.map(toIdentity);
   }
 
-  async findBySlug(orgId: string, slug: string): Promise<AgentIdentity | null> {
+  async findBySlug(orgId: OrgId, slug: string): Promise<AgentIdentity | null> {
     const [row] = await this.db
       .select()
       .from(agents)
@@ -73,7 +74,7 @@ export class AgentRepository {
     return row === undefined ? null : toIdentity(row);
   }
 
-  async resolve(agentId: string): Promise<Result<ResolvedAgent, AgentLookupError>> {
+  async resolve(agentId: AgentId): Promise<Result<ResolvedAgent, AgentLookupError>> {
     const [row] = await this.db
       .select({ agent: agents, version: agentVersions })
       .from(agents)
@@ -95,8 +96,8 @@ export class AgentRepository {
   }
 
   async resolveVersion(
-    agentId: string,
-    agentVersionId: string,
+    agentId: AgentId,
+    agentVersionId: AgentVersionId,
   ): Promise<Result<ResolvedAgent, AgentLookupError>> {
     const [row] = await this.db
       .select({ agent: agents, version: agentVersions })
@@ -113,7 +114,7 @@ export class AgentRepository {
       : ok({ identity, version: toVersion(row.version) });
   }
 
-  async insertAgent(executor: Executor, agent: NewAgent, versionId: string): Promise<AgentIdentity> {
+  async insertAgent(executor: Executor, agent: NewAgent, versionId: AgentVersionId): Promise<AgentIdentity> {
     const [inserted] = await executor
       .insert(agents)
       .values({
@@ -135,7 +136,7 @@ export class AgentRepository {
     return toIdentity(inserted);
   }
 
-  async nextVersionNumber(agentId: string): Promise<number> {
+  async nextVersionNumber(agentId: AgentId): Promise<number> {
     const rows = await this.db
       .select({ version: agentVersions.version })
       .from(agentVersions)
@@ -145,8 +146,8 @@ export class AgentRepository {
 
   async insertVersion(
     executor: Executor,
-    agentId: string,
-    versionId: string,
+    agentId: AgentId,
+    versionId: AgentVersionId,
     version: number,
     definition: NewAgentVersion,
   ): Promise<void> {
@@ -161,7 +162,7 @@ export class AgentRepository {
     });
   }
 
-  async setActiveVersion(executor: Executor, agentId: string, agentVersionId: string): Promise<void> {
+  async setActiveVersion(executor: Executor, agentId: AgentId, agentVersionId: AgentVersionId): Promise<void> {
     await executor
       .insert(agentActiveVersions)
       .values({ agentId, agentVersionId })
@@ -170,7 +171,7 @@ export class AgentRepository {
 
   async updateIdentity(
     executor: Executor,
-    agentId: string,
+    agentId: AgentId,
     fields: Readonly<{ displayName: string; avatarUrl: string | null }>,
   ): Promise<void> {
     await executor.update(agents).set(fields).where(eq(agents.id, agentId));

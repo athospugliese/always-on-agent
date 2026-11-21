@@ -2,9 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { orgs, people, personIdentities } from '../db/schema';
+import type { OrgId, PersonId } from '../shared/ids';
 
-export type Org = Readonly<{ id: string; name: string }>;
-export type Person = Readonly<{ id: string; orgId: string; displayName: string }>;
+export type Org = Readonly<{ id: OrgId; name: string }>;
+export type Person = Readonly<{ id: PersonId; orgId: OrgId; displayName: string }>;
 
 @Injectable()
 export class OrgRepository {
@@ -19,7 +20,7 @@ export class OrgRepository {
     return row ?? null;
   }
 
-  async personByIdentity(orgId: string, provider: string, externalId: string): Promise<Person | null> {
+  async personByIdentity(orgId: OrgId, provider: string, externalId: string): Promise<Person | null> {
     const [row] = await this.db
       .select({ id: people.id, orgId: people.orgId, displayName: people.displayName })
       .from(personIdentities)
@@ -35,7 +36,7 @@ export class OrgRepository {
     return row ?? null;
   }
 
-  async ensureOrg(executor: Executor, id: string, name: string): Promise<void> {
+  async ensureOrg(executor: Executor, id: OrgId, name: string): Promise<void> {
     await executor.insert(orgs).values({ id, name }).onConflictDoNothing({ target: orgs.id });
   }
 
@@ -48,7 +49,7 @@ export class OrgRepository {
 
   async ensureIdentity(
     executor: Executor,
-    identity: Readonly<{ personId: string; provider: string; externalId: string }>,
+    identity: Readonly<{ personId: PersonId; provider: string; externalId: string }>,
   ): Promise<void> {
     await executor
       .insert(personIdentities)
