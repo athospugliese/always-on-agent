@@ -1,12 +1,14 @@
-import type {
-  Model,
-  ModelRequest,
-  ModelResponse,
-  ModelRetryAdvice,
-  ModelRetryAdviceRequest,
-  StreamEvent,
+import {
   Usage,
+  type AgentOutputItem,
+  type Model,
+  type ModelRequest,
+  type ModelResponse,
+  type ModelRetryAdvice,
+  type ModelRetryAdviceRequest,
+  type StreamEvent,
 } from '@openai/agents';
+import type { RunGuard } from '../guards/run-guard';
 import type { RunMeter } from '../usage/run-meter';
 import type { ModelCallUsage } from '../usage/usage.core';
 
@@ -23,13 +25,28 @@ export const callUsageOf = (usage: Usage): ModelCallUsage => ({
   outputTokens: usage.outputTokens,
 });
 
+const stoppedResponse = (note: string): ModelResponse => {
+  const message: AgentOutputItem = {
+    type: 'message',
+    role: 'assistant',
+    status: 'completed',
+    content: [{ type: 'output_text', text: note }],
+  };
+  return { usage: new Usage(), output: [message] };
+};
+
 export class MeteredModel implements Model {
   constructor(
     private readonly inner: Model,
     private readonly meter: RunMeter,
+    private readonly guard: RunGuard,
   ) {}
 
   async getResponse(request: ModelRequest): Promise<ModelResponse> {
+    const verdict = this.guard.beforeCall();
+    if (verdict.kind === 'stop') {
+      return stoppedResponse(verdict.note);
+    }
     const response = await this.inner.getResponse(request);
     this.meter.record(callUsageOf(response.usage));
     return response;

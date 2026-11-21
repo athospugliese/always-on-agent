@@ -18,6 +18,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Fatia 7 ganha "pare" para interromper a run, pausar tudo, escopo da rotina como âncora de autorização e iniciador no registro de run; fatia 8 ganha checkpoint com versão e origem na memória derivada.
 - Toda run grava um recibo em `run_usage`, na mesma transação dos efeitos: modelo, chamadas ao modelo, tokens de entrada, de cache e de saída, duração, custo, desfecho e evento de origem. Runs que voltam para retry ou falham também deixam recibo.
 - Custo calculado pela tabela de preço de cada modelo (US$ por milhão de tokens, com preço próprio para a entrada lida do cache): gpt-6-luna a 0,10 / 0,01 / 0,50 e gpt-6.1-sol a 2,00 / 0,10 / 10,00, conferidos na página de preços da OpenAI em 2026-11-21.
+- Orçamento por resposta: ao passar de `RUN_BUDGET_USD` (US$ 0,25), a run segue sozinha até `RUN_BUDGET_AUTO_RELEASES` vezes (2), com aviso no canal a cada liberação. Na vez seguinte, ela para antes de chamar o modelo de novo, grava uma nota de pausa na sessão, avisa no canal e deixa a conversa `paused`.
+- Orçamento mensal por agente (`MONTHLY_BUDGET_USD`, US$ 10, no mês UTC): estourado, toda run nova fica `paused` antes de chamar o modelo, com aviso no canal. Aviso no canal na run que passa de 80% do mês.
+- Comando `continue` (sozinho ou depois do nome do agente) libera uma conversa `paused`: a run seguinte recebe o lote inteiro, com o histórico da sessão, um teto por resposta novo e o orçamento mensal dispensado. Enquanto isso, as outras mensagens da conversa esperam sem chamar o modelo, e as outras conversas seguem.
 
 ### Changed
 - Dreaming sai do fora de escopo da PoC e entra na fatia 8, que passa a se chamar "Sessão e memória em camadas".

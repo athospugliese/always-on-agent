@@ -64,6 +64,13 @@
       "when": 1795259976225,
       "tag": "0008_run_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795260385038,
+      "tag": "0009_session_pause",
+      "breakpoints": true
     }
   ]
 }

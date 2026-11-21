@@ -69,6 +69,14 @@ export class InboxRepository {
     return rows.map(toInboxEvent);
   }
 
+  async pendingOf(key: InboxKey): Promise<ReadonlyArray<InboxEvent>> {
+    const rows = await this.db
+      .select()
+      .from(events)
+      .where(and(matchesKey(key), eq(events.status, 'pending')));
+    return rows.map(toInboxEvent);
+  }
+
   async markDone(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
     await this.setFinalStatus(executor, eventIds, 'done');
   }

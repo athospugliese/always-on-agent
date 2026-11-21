@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { err, ok, type Result } from '../shared/result';
+import type { BudgetLimits } from '../guards/budget.core';
 import { priceOf } from '../usage/model-pricing.core';
 
 const envSchema = z.object({
@@ -23,6 +24,9 @@ const envSchema = z.object({
   STALE_PROCESSING_MS: z.coerce.number().int().positive().default(300_000),
   RUN_CONCURRENCY: z.coerce.number().int().positive().default(5),
   DB_POOL_MAX: z.coerce.number().int().positive().default(20),
+  RUN_BUDGET_USD: z.coerce.number().positive().default(0.25),
+  MONTHLY_BUDGET_USD: z.coerce.number().positive().default(10),
+  RUN_BUDGET_AUTO_RELEASES: z.coerce.number().int().nonnegative().default(2),
 });
 
 const parseReplyTarget = (raw: string | undefined): Readonly<{ channel: string; address: string }> | null => {
@@ -50,6 +54,7 @@ export type AppConfig = Readonly<{
   staleProcessingMs: number;
   runConcurrency: number;
   dbPoolMax: number;
+  budget: BudgetLimits;
 }>;
 
 export type ConfigError = Readonly<{ kind: 'invalidEnv'; issues: ReadonlyArray<string> }>;
@@ -91,5 +96,10 @@ export const parseConfig = (env: Readonly<Record<string, string | undefined>>): 
     staleProcessingMs: values.STALE_PROCESSING_MS,
     runConcurrency: values.RUN_CONCURRENCY,
     dbPoolMax: values.DB_POOL_MAX,
+    budget: {
+      perRunUsd: values.RUN_BUDGET_USD,
+      monthlyUsd: values.MONTHLY_BUDGET_USD,
+      autoReleases: values.RUN_BUDGET_AUTO_RELEASES,
+    },
   });
 };

@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { ConsoleLogger, type INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { Usage } from '@openai/agents';
+import { Usage, type AgentOutputItem } from '@openai/agents';
 import { assistantMessage, functionCall, modelError, ScriptedModel } from '@openai/agents/testing';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -125,6 +125,8 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
   beforeAll(async () => {
     process.env.RUN_TRIGGER_DELAY_MS = '500';
+    process.env.RUN_BUDGET_USD = '0.01';
+    process.env.RUN_BUDGET_AUTO_RELEASES = '2';
     process.env.DISCORD_WEBHOOKS = '';
     const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, MemoryModule, TimersModule, WebhooksModule] })
       .overrideProvider(AGENT_MODEL)
@@ -467,5 +469,95 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     model.enqueue(...replyTurn('postado'));
     await decide(waiting, pending?.id ?? '', 'approved', `hold-ok-${waiting}`);
     await waitFor(async () => (await sessionOf(waiting))?.status === 'active');
+  });
+
+  const pricedTurn = (outputTokens: number, output: AgentOutputItem[]) => ({
+    usage: new Usage({ requests: 1, inputTokens: 0, outputTokens, totalTokens: outputTokens }),
+    output,
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 1_500));
+  const textsOf = async (conversationId: string) =>
+    (await outboxOf(conversationId)).map((row) => (row.body as { text: string }).text);
+
+  it('pauses a response after two automatic releases and waits for continue', async () => {
+    const conversationId = conversation();
+    const sendCall = (text: string) => [functionCall('send', { text }, { callId: `call-${randomUUID()}` })];
+    model.enqueue(
+      pricedTurn(24_000, sendCall('parte um')),
+      pricedTurn(24_000, sendCall('parte dois')),
+      pricedTurn(24_000, sendCall('parte três')),
+    );
+    await inbox.enqueue(message(conversationId, `budget-${conversationId}`, 'faça o trabalho longo'));
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'paused');
+
+    const paused = await sessionOf(conversationId);
+    expect(paused?.pauseReason).toBe('response');
+    const texts = await textsOf(conversationId);
+    expect(texts.slice(0, 3)).toEqual(['parte um', 'parte dois', 'parte três']);
+    expect(texts.filter((text) => text.includes('Sigo sozinho'))).toHaveLength(2);
+    expect(texts.filter((text) => text.includes('Mande "continue"'))).toHaveLength(1);
+    const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(receipt?.outcome).toBe('paused');
+    expect(receipt?.modelCalls).toBe(3);
+
+    const callsWhilePaused = model.calls.length;
+    await inbox.enqueue(message(conversationId, `budget-wait-${conversationId}`, 'ainda aí?'));
+    await settle();
+    expect(model.calls.length).toBe(callsWhilePaused);
+    expect((await eventsOf(conversationId)).filter((event) => event.status === 'pending')).toHaveLength(1);
+
+    model.enqueue(...replyTurn('retomei de onde parei'));
+    await inbox.enqueue(message(conversationId, `budget-go-${conversationId}`, 'continue'));
+    await waitFor(async () => (await textsOf(conversationId)).includes('retomei de onde parei'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+
+    expect(await sessionOf(conversationId)).toMatchObject({ status: 'active', pauseReason: null });
+    const resumedInput = JSON.stringify(model.lastCall?.request.input);
+    expect(resumedInput).toContain('Run pausada pelo orçamento');
+    expect(resumedInput).toContain('ainda aí?');
+    expect(resumedInput).toContain('continue');
+  });
+
+  it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {
+    const conversationId = conversation();
+    const spentId = randomUUID();
+    await db.insert(runUsage).values({
+      id: spentId,
+      runId: randomUUID(),
+      orgId,
+      agentId: otherAgentId,
+      agentVersionId: randomUUID(),
+      conversationId: randomUUID(),
+      originEventId: null,
+      model: 'gpt-6-luna',
+      modelCalls: 1,
+      inputTokens: 0,
+      cachedInputTokens: 0,
+      outputTokens: 0,
+      durationMs: 0,
+      costUsd: 10,
+      outcome: 'completed',
+    });
+    try {
+      const callsBefore = model.calls.length;
+      await inbox.enqueue(message(conversationId, `month-${conversationId}`, 'oi', otherAgentId));
+      await waitFor(async () => (await db.select().from(sessions).where(eq(sessions.conversationId, conversationId)))[0]?.status === 'paused');
+      expect(model.calls.length).toBe(callsBefore);
+      const [pausedSession] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+      expect(pausedSession?.pauseReason).toBe('monthly');
+      expect((await textsOf(conversationId)).some((text) => text.includes('orçamento mensal deste agente acabou'))).toBe(true);
+
+      model.enqueue(...replyTurn('liberado uma vez'));
+      await inbox.enqueue(message(conversationId, `month-go-${conversationId}`, 'continue', otherAgentId));
+      await waitFor(async () => (await textsOf(conversationId)).includes('liberado uma vez'));
+      await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+      const [released] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+      expect(released?.status).toBe('active');
+
+      await inbox.enqueue(message(conversationId, `month-again-${conversationId}`, 'e agora?', otherAgentId));
+      await waitFor(async () => (await db.select().from(sessions).where(eq(sessions.conversationId, conversationId)))[0]?.status === 'paused');
+    } finally {
+      await db.delete(runUsage).where(eq(runUsage.id, spentId));
+    }
   });
 });

@@ -158,14 +158,17 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | org_id | uuid | |
 | agent_id | uuid | |
 | conversation_id | uuid | |
-| status | text | `active` / `awaiting_approval` / `closed` |
+| status | text | `active` / `awaiting_approval` / `paused` / `closed` |
 | pending_state | text null | JSON `{ state, callIds, replyTo, agentVersionId }`; `state` = `RunState.toString()` quando aguarda aprovação |
+| pause_reason | text null | `response` (a run passou do teto por resposta depois das liberações automáticas) / `monthly` (o agente passou do orçamento mensal); preenchido só com `status = 'paused'` |
 | pending_version | int default 0 | consumo atômico da aprovação |
 | created_at / updated_at | timestamptz | |
 
 - Uma sessão `active` ou `awaiting_approval` por par: `UNIQUE (agent_id, conversation_id) WHERE status <> 'closed'`.
 - Um agente tem um transcript por conversa, não um global. O transcript canônico da conversa (`conversation_messages`) entra na fase 10.
 - `agentVersionId` no `pending_state`: a retomada usa a versão gravada. Se ela não existir mais, a aprovação é rejeitada com mensagem clara, em vez de falhar.
+- `paused`: a run anterior parou por orçamento, gravou uma nota de pausa na sessão e avisou no canal. Os eventos da conversa esperam, como em `awaiting_approval`, até chegar uma mensagem com o comando `continue`. Essa mensagem libera uma run, que recebe o lote inteiro e começa com o histórico da sessão, um teto por resposta novo e o orçamento mensal dispensado. Só a conversa pausada espera.
+- `CHECK ((pause_reason is null) = (status <> 'paused'))`.
 
 ## session_items
 

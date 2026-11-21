@@ -164,6 +164,7 @@ export const sessions = pgTable(
     status: text('status').notNull().default('active'),
     pendingState: text('pending_state'),
     pendingVersion: integer('pending_version').notNull().default(0),
+    pauseReason: text('pause_reason'),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -171,7 +172,9 @@ export const sessions = pgTable(
     uniqueIndex('sessions_open_inbox_key')
       .on(table.agentId, table.conversationId)
       .where(sql`${table.status} <> 'closed'`),
-    check('sessions_status_check', sql`${table.status} in ('active', 'awaiting_approval', 'closed')`),
+    check('sessions_status_check', sql`${table.status} in ('active', 'awaiting_approval', 'paused', 'closed')`),
+    check('sessions_pause_reason_check', sql`${table.pauseReason} is null or ${table.pauseReason} in ('response', 'monthly')`),
+    check('sessions_pause_reason_status_check', sql`(${table.pauseReason} is null) = (${table.status} <> 'paused')`),
   ],
 );
 

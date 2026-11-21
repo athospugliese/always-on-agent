@@ -34,6 +34,14 @@ import { SessionRepository } from '../session/session.repository';
 import { assertNever } from '../shared/assert-never';
 import { err } from '../shared/result';
 import { TriggerService } from '../trigger/trigger.service';
+import {
+  budgetNoticeDrafts,
+  hasContinueCommand,
+  runBudgetNotices,
+  startOfUtcMonth,
+  type PauseReason,
+} from '../guards/budget.core';
+import { RunGuard } from '../guards/run-guard';
 import { priceOf } from '../usage/model-pricing.core';
 import { RunMeter } from '../usage/run-meter';
 import { RunUsageRepository } from '../usage/run-usage.repository';
@@ -66,7 +74,9 @@ type RunFrame = Readonly<{
   session: PostgresSession;
   context: AgentRunContext;
   resuming: boolean;
+  releasing: boolean;
   meter: RunMeter;
+  guard: RunGuard;
   startedAt: Date;
 }>;
 
@@ -132,7 +142,24 @@ export class RunService {
     if (open.pendingState !== null) {
       return this.runAwaitingApproval(base, active, runId, open.id, open.pendingState);
     }
-    return this.runFresh(base, active, runId, open.id);
+    if (open.paused) {
+      return this.runPaused(base, active, runId, open.id);
+    }
+    return this.runFresh(base, active, runId, open.id, false);
+  }
+
+  private async runPaused(
+    base: EventScope,
+    active: ResolvedAgent,
+    runId: string,
+    sessionId: string,
+  ): Promise<RunResult> {
+    const pending = await this.inbox.pendingOf({ agentId: base.agentId, conversationId: base.conversationId });
+    if (!hasContinueCommand(pending)) {
+      return 'idle';
+    }
+    this.logger.log(`run released by continue agent=${active.identity.slug} conversation=${base.conversationId}`);
+    return this.runFresh(base, active, runId, sessionId, true);
   }
 
   private async runFresh(
@@ -140,6 +167,7 @@ export class RunService {
     active: ResolvedAgent,
     runId: string,
     sessionId: string,
+    releasing: boolean,
   ): Promise<RunResult> {
     const key: InboxKey = { agentId: base.agentId, conversationId: base.conversationId };
     const all = await this.inbox.claimPending(key, runId);
@@ -169,7 +197,12 @@ export class RunService {
     }
     const now = new Date();
     const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
-    const frame = this.frame(scope, active, runId, sessionId, claimed, input.value.replyTo, now, false);
+    const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(now));
+    const frame = this.frame(scope, active, runId, sessionId, claimed, input.value.replyTo, now, {
+      resuming: false,
+      releasing,
+      monthSpentBeforeUsd: monthSpent,
+    });
     return this.guard(frame, async () => {
       const preamble = buildMemoryPreamble(await this.loadMemory(scope));
       return this.agent.execute(
@@ -179,6 +212,7 @@ export class RunService {
         frame.session,
         frame.context,
         frame.meter,
+        frame.guard,
       );
     });
   }
@@ -232,9 +266,15 @@ export class RunService {
       `run resume run=${runId} agent=${active.identity.slug} version=${String(resumeAgent.value.version.version)} decisions=${String(plan.verdicts.size)}`,
     );
     const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
-    const frame = this.frame(scope, resumeAgent.value, runId, sessionId, claimed, replyTo, new Date(), true);
+    const resumedAt = new Date();
+    const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(resumedAt));
+    const frame = this.frame(scope, resumeAgent.value, runId, sessionId, claimed, replyTo, resumedAt, {
+      resuming: true,
+      releasing: false,
+      monthSpentBeforeUsd: monthSpent,
+    });
     return this.guard(frame, () =>
-      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter),
+      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter, frame.guard),
     );
   }
 
@@ -309,16 +349,19 @@ export class RunService {
     claimed: ReadonlyArray<InboxEvent>,
     replyTo: ReplyTarget | null,
     now: Date,
-    resuming: boolean,
+    mode: Readonly<{ resuming: boolean; releasing: boolean; monthSpentBeforeUsd: number }>,
   ): RunFrame {
+    const meter = this.meterFor(agent);
     return {
       scope,
       agent,
       runId,
       sessionId,
       claimed,
-      resuming,
-      meter: this.meterFor(agent),
+      resuming: mode.resuming,
+      releasing: mode.releasing,
+      meter,
+      guard: new RunGuard(meter, this.config.budget, mode.monthSpentBeforeUsd, mode.releasing),
       startedAt: now,
       session: new PostgresSession(sessionId, this.sessions),
       context: new AgentRunContext(
@@ -372,13 +415,29 @@ export class RunService {
       maxAttemptsOf(claimed.map((event) => event.attempts)),
       this.config.runMaxAttempts,
     );
+    const stop = frame.guard.stop();
+    const notices = budgetNoticeDrafts(
+      runBudgetNotices(
+        {
+          releaseNotices: frame.guard.releaseNotices(),
+          pause: stop,
+          monthSpentBeforeUsd: frame.guard.monthSpentBeforeUsd,
+          runCostUsd: frame.meter.costUsd(),
+        },
+        this.config.budget,
+      ),
+      frame.context.replyTo,
+    );
     switch (plan.kind) {
-      case 'commit':
-        await this.commit(frame, plan, null, 'completed');
+      case 'commit': {
+        const pause: PauseReason | null = stop?.reason ?? null;
+        const drafts = [...plan.drafts, ...notices];
+        await this.commit(frame, { ...plan, drafts }, null, pause === null ? 'completed' : 'paused', pause);
         this.logger.log(
-          `run done run=${runId} agent=${scope.agentId} outbox=${String(plan.drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)}${plan.note ? ` note=${plan.note}` : ''}`,
+          `run ${pause === null ? 'done' : `paused reason=${pause}`} run=${runId} agent=${scope.agentId} outbox=${String(drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)} cost=${frame.meter.costUsd().toFixed(6)}${plan.note ? ` note=${plan.note}` : ''}`,
         );
         return 'committed';
+      }
       case 'defer': {
         const deferral = planDeferral(
           plan.state,
@@ -392,9 +451,10 @@ export class RunService {
         );
         await this.commit(
           frame,
-          { ...plan.effects, drafts: [...plan.effects.drafts, ...deferral.drafts] },
+          { ...plan.effects, drafts: [...plan.effects.drafts, ...notices, ...deferral.drafts] },
           deferral,
           'deferred',
+          null,
         );
         this.logger.log(
           `run deferred run=${runId} agent=${scope.agentId} approvals=${plan.requests.map((request) => request.toolName).join(',')}`,
@@ -427,6 +487,7 @@ export class RunService {
     effects: StagedEffects,
     deferral: Readonly<{ approvals: ReturnType<typeof planDeferral>['approvals']; pendingState: string }> | null,
     outcome: RunUsageOutcome,
+    pause: PauseReason | null,
   ): Promise<void> {
     const { scope, runId, sessionId, claimed, session, context } = frame;
     await this.db.transaction(async (tx) => {
@@ -437,6 +498,9 @@ export class RunService {
       });
       await this.memory.upsert(tx, context.writeScope(), effects.memoryWrites, randomUUID);
       await this.timers.applyOps(tx, scope, effects.timerOps);
+      if (pause !== null || frame.releasing) {
+        await this.sessions.setPause(tx, sessionId, pause);
+      }
       if (deferral !== null) {
         await this.approvals.insert(tx, scope, sessionId, deferral.approvals);
         await this.sessions.setPending(tx, sessionId, deferral.pendingState);

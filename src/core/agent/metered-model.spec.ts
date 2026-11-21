@@ -1,10 +1,14 @@
 import { Usage, type ModelRequest } from '@openai/agents';
 import { assistantMessage, ScriptedModel } from '@openai/agents/testing';
 import { describe, expect, it } from 'vitest';
+import { RunGuard } from '../guards/run-guard';
 import { RunMeter } from '../usage/run-meter';
 import { callUsageOf, MeteredModel } from './metered-model';
 
 const price = { inputPerMillion: 0.1, cachedInputPerMillion: 0.01, outputPerMillion: 0.5 };
+const roomyBudget = { perRunUsd: 100, monthlyUsd: 1000, autoReleases: 2 };
+const guardFor = (meter: RunMeter, monthSpentBeforeUsd = 0): RunGuard =>
+  new RunGuard(meter, roomyBudget, monthSpentBeforeUsd, false);
 
 const usage = (input: number, cached: number, output: number): Usage =>
   new Usage({
@@ -37,7 +41,7 @@ describe('MeteredModel', () => {
       { usage: usage(1000, 400, 100), output: [assistantMessage('um')] },
       { usage: usage(500, 0, 20), output: [assistantMessage('dois')] },
     ]);
-    const model = new MeteredModel(inner, meter);
+    const model = new MeteredModel(inner, meter, guardFor(meter));
 
     await model.getResponse(request);
     await model.getResponse(request);
@@ -46,8 +50,21 @@ describe('MeteredModel', () => {
     expect(meter.costUsd()).toBeCloseTo((1100 * 0.1 + 400 * 0.01 + 120 * 0.5) / 1_000_000, 12);
   });
 
+  it('answers with the pause note and skips the model once the guard stops the run', async () => {
+    const meter = new RunMeter('gpt-6-luna', price);
+    const inner = new ScriptedModel();
+    const model = new MeteredModel(inner, meter, guardFor(meter, roomyBudget.monthlyUsd));
+
+    const response = await model.getResponse(request);
+
+    expect(inner.calls).toHaveLength(0);
+    expect(meter.totals().modelCalls).toBe(0);
+    expect(JSON.stringify(response.output)).toContain('Run pausada pelo orçamento');
+  });
+
   it('refuses streamed responses, which it cannot meter', () => {
-    const model = new MeteredModel(new ScriptedModel(), new RunMeter('gpt-6-luna', price));
+    const meter = new RunMeter('gpt-6-luna', price);
+    const model = new MeteredModel(new ScriptedModel(), meter, guardFor(meter));
     expect(() => model.getStreamedResponse()).toThrow(/not metered/);
   });
 });

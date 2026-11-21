@@ -22,7 +22,9 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 | **timer** | Disparo futuro: `followup` (uma vez) ou `schedule` (recorrente) | cron, reminder |
 | **scheduler** | Processo que transforma timers vencidos em events | cron |
 | **approval** | Pedido diferido de autorização para uma tool | confirmation |
-| **deferred** | Run encerrada aguardando approval | paused, blocked |
+| **deferred** | Run encerrada aguardando approval | blocked, paused (que é outro estado) |
+| **paused** | Sessão parada por orçamento (`sessions.status = 'paused'`), aguardando o comando `continue` | deferred, blocked, suspended |
+| **budget** | Tetos de custo: por resposta (com liberações automáticas) e mensal por agente | quota, limit (genérico) |
 | **outbox** | Mensagens a entregar (`outbox`) | notifications |
 | **dispatcher** | Processo que entrega a outbox no canal | sender |
 | **channel** | Meio de entrada e saída com o usuário (Discord etc.) | provider |
