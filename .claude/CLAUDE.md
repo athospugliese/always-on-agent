@@ -118,7 +118,8 @@ recebe evento(s) → trabalha dentro de uma **sessão** (transcript de mensagens
   `queue.add('run', { agentId, conversationId }, { jobId: \`run-${agentId}-${conversationId}\` })`. O jobId fixo junta gatilhos repetidos (o BullMQ proíbe `:` em jobId).
 - O gatilho leva prioridade (`runPriorityOf`): evento de pessoa e `approval.decided` = 1, recuperação (sweep e retry) = 5, timers e rotinas = 10. Um evento de pessoa sobe a prioridade do gatilho que já estava na fila para aquela conversa.
 - Mensagem de pessoa passa pelo classificador de controle (fila `control`) antes de entrar numa run: regras de frase exata primeiro, depois o modelo rápido com schema, aplicado só com confiança de 0,8 ou mais e só para `stop`, `continue`, pausas e modo só leitura (retomar e sair do modo leitura só por frase exata). A run não pega eventos mais novos que uma mensagem ainda sem classificação.
-- Toda tool conta como escrita, salvo as que a slice declara em `readTools`. Escrita some no modo só leitura e pede aprovação fora do escopo da rotina.
+- Toda tool declara uma classe (`toolClass`): `read`, `stage` ou `external`. Tudo que não é `read` conta como escrita: some no modo só leitura (salvo `send`) e pede aprovação fora do escopo da rotina.
+- A lista `tools` do agente é o controle de permissão: nada é injetado sozinho, e um nome que não existe no `ToolRegistry` ou um `tool_config` inválido falha o seed e a run.
 - O processor pega `pg_try_advisory_lock(hashtextextended('<agentId>:<conversationId>', 0))`, lê **todos** os eventos pendentes daquele par, executa uma run e marca os eventos.
 - A mesma mensagem pode virar um evento para mais de um agente: o dedupe é por agente, e o roteamento escolhe os agentes por função pura (nome do agente no texto → agente padrão, hoje global em `DISCORD_DEFAULT_AGENT` → ignorar).
 - Um sweep periódico re-enfileira as inboxes com eventos pendentes antigos (defesa contra perda no Redis).
@@ -141,7 +142,8 @@ recebe evento(s) → trabalha dentro de uma **sessão** (transcript de mensagens
 - **Dados imutáveis:** `readonly` e `ReadonlyArray`, sem mutar argumentos.
 - **Tipos discriminados** (`kind`) com `switch` exaustivo (`assertNever`).
 - **Erros esperados como valor:** usar `Result<T, E>` próprio em `src/core/shared/result.ts`. Exceção fica só para bug ou falha inesperada.
-- Tools do Agents SDK: o `execute` chama funções puras e delega os efeitos ao shell.
+- Tools: toda tool nasce de `defineTool` (`src/core/tools`), nunca de `tool()` direto. O `execute` chama funções puras, devolve `Result` e encena os efeitos no contexto da run; o shell aplica no commit.
+- IDs de entidade são branded (`src/core/shared/ids.ts`); o `as <X>Id` só existe nesse arquivo. Tipo de payload sai do schema zod (`z.infer`).
 - Não usar `fp-ts` nem `Effect`.
 
 ## Organização do código (vertical slice + núcleo compartilhado)
@@ -151,8 +153,9 @@ src/core/       inbox, worker, scheduler, session, memory, agent, outbox (infra,
 src/features/   chat, followup, approval, digest, ... (cada uma: module + tools + event handlers + testes)
 ```
 
-- Features registram tools e tipos de evento no core (`ToolRegistry`, `EventRouter`) via `onModuleInit`.
-- O core não importa features.
+- Features registram tools, tipos de evento e canais no core (`ToolRegistry`, `EventRouter`, `ChannelRegistry`) via `onModuleInit`.
+- O core não importa features. Uma feature importa só o `index.ts` de cada módulo do core.
+- Tools built-in (`send`, `memory_*`) moram em `src/core/tools/builtin/`.
 - Inbox, sessão e memória nunca são duplicadas dentro das slices.
 - Não abstrair o core antes da 2ª ou 3ª slice.
 - Entrega por fatias ponta a ponta: a 1ª fatia percorre o ciclo inteiro, mesmo de forma rudimentar.

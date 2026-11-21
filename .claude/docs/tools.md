@@ -350,7 +350,11 @@ export const agentIdSchema = z.string().min(1).transform(agentIdOf);
 
 Onde um `z.object` tem um tipo escrito à mão ao lado, o tipo passa a ser `Readonly<z.infer<typeof schema>>` e o manual é apagado. Schema e tipo no mesmo arquivo.
 
-Casos já mapeados: `pendingStateSchema` / `PendingState` (`worker.core.ts`), `decidedSchema` / `ApprovalDecidedPayload` (`approval.core.ts`), `timerDuePayload` / `TimerDuePayload` (`timers.core.ts` e `scheduler.core.ts`), `messagePayload` / `MessageReceivedPayload` (`chat.core.ts` e `discord.core.ts`), `frontmatterSchema` dos agentes e das rotinas, `failurePayload` (`delivery-failure.core.ts`). A lista final sai da varredura da etapa 4.
+Tipos derivados: `PendingState` (`worker.core.ts`), `ApprovalDecidedPayload` (`approval.core.ts`), `TimerDuePayload` (`scheduler.core.ts`, com o schema `timerDuePayloadSchema` no core e usado pela slice `timers`), `ControlClassification` (`control.core.ts`), `RoutineOccurrence` (`run-record.core.ts`), `DeliveryFailurePayload` (`delivery-failure.core.ts`), `ReplyTarget` (`replyTargetSchema` em `inbox.types.ts`), `MemoryAccess` e `RequiredFile` (`routine.core.ts`).
+
+Ficaram de fora, de propósito:
+- `message.received`: são três contratos diferentes (o leitor do chat, os leitores de controle e o escritor do Discord). Um schema único apertaria pelo menos um dos parses, então `MessageReceivedPayload` continua escrito à mão em `discord.core.ts`.
+- `AgentDefinition`, `RoutineDefinition`, `Profile` e `AppConfig`: são tipos mapeados (camelCase, campos resolvidos), não cópias do schema.
 
 ## Contratos, erros e API pública
 
@@ -374,23 +378,26 @@ src/core/tools/
     index.ts                  BUILTIN_TOOLS
   index.ts                    API pública: defineTool, ToolRegistry e os tipos que a slice usa
 src/core/inbox/
-  inbox.types.ts              + EventHandler, EventInput (já está), EnqueueOutcome
+  inbox.types.ts              EventHandler, EventInput, EnqueueOutcome, IncomingMessage, IncomingDecision, IngestOutcome, DecisionOutcome, RoutingReason
   inbox.errors.ts             BuildRunInputError, EventDescribeError, describeInputError
-  event.router.ts             EventRouter (sai de registry/)
+  event.router.ts             EventRouter
   index.ts
 src/core/outbox/
   outbox.types.ts             ChannelSender, Delivery, DeliveryError, DeliveryIdentity, OutboxDraft
   outbox.errors.ts            SendError, describeSendError
-  channel.registry.ts         ChannelRegistry (sai de registry/)
+  channel.registry.ts         ChannelRegistry
   index.ts
-src/core/memory/memory.errors.ts        MemoryError, describeMemoryError
-src/core/scheduler/scheduler.errors.ts  TimerError, describeTimerError
+src/core/memory/memory.errors.ts        MemoryError, ProfileError e os describe
+src/core/scheduler/scheduler.errors.ts  TimerError, RecurrenceError e os describe
 src/core/agents/agents.errors.ts        AgentLookupError, DefinitionError e os describe
+src/core/routines/routines.errors.ts    MemoryAccessError, RoutineDefinitionError, RoutineImportError e os describe
 src/core/agents/index.ts, approval/index.ts, scheduler/index.ts
-src/testing/run-tool.ts
+src/testing/run-tool.ts       runTool, fakeToolRunContext, FAKE_RUN_SCOPE
 ```
 
-- `src/core/registry/` deixa de existir: cada registry vai para o módulo do primitivo que ele serve.
+- `src/core/registry/` não existe mais: cada registry mora no módulo do primitivo que ele serve.
+- Só `inbox` e `outbox` têm `.types.ts`. Nos outros módulos, os tipos que a slice usa (`AgentIdentity`, `Timer`, `TimerScope`) ficam no `.core.ts` e saem pelo `index.ts`.
+- Erro sem função `describe` (`ConfigError`, `PricingError`, `FrontmatterError`, `LockBusy`) fica junto do código que o devolve.
 - Os built-ins (`send`, `memory_read`, `memory_list`, `memory_write`) moram em `src/core/tools/builtin/` e são registrados pelo `CoreModule` (`BUILTIN_TOOLS`). Continuam declarados no `agents/*.md`: nada é injetado sozinho.
 - `src/features/memory/` não existe mais. `src/features/chat/` ficou com o `describeMessage` e o registro do handler de `message.received`.
 - `MAX_MESSAGE_LENGTH` mora em `src/core/outbox/outbox.core.ts`, porque o `send` mora no core.
@@ -400,11 +407,25 @@ src/testing/run-tool.ts
 - Tipo que atravessa a fronteira core → feature fica em `<módulo>.types.ts`. Tipo usado só dentro do módulo fica junto do código.
 - Erro discriminado e a função `describe…Error` dele ficam em `<módulo>.errors.ts`.
 - Cada módulo do core usado por feature tem um `index.ts` que reexporta só o contrato: tipos, constantes, funções puras de uso da slice, e os serviços injetáveis que a slice pode pedir (`InboxService`, `ToolRegistry`, `EventRouter`, `ChannelRegistry`). Repositórios não são exportados.
-- ESLint (`eslint-plugin-boundaries` 7.4): `src/features/**` só importa `src/core/*/index.ts`. A forma exata (`fileInternalPath` no seletor do elemento ou categoria de arquivo em `boundaries/files`) é conferida na doc do plugin na etapa 7.
+- Dentro do core, um arquivo importa o outro pelo caminho direto, nunca por um `index.ts` (evita ciclo em runtime pelos barrels).
+- `*.types.ts` e `*.errors.ts` seguem as regras do pure core no ESLint (sem I/O, sem framework, sem `throw`). Só `src/core/tools/tool.types.ts` pode importar tipo do SDK (`AgentTool`).
+- ESLint (`eslint-plugin-boundaries` 7.4): `src/features/**` só importa `src/core/*/index.ts`. A regra é `allow: { to: [{ element: { type: 'core' }, file: { path: 'src/core/*/index.ts' } }] }` na política das features. Specs (categoria `test`) continuam livres.
+
+### O que cada `index.ts` exporta
+
+| Módulo | Exporta |
+|---|---|
+| `shared` | `ok`, `err`, `mapResult`, `collectResults`, `Result`, `assertNever` e tudo de `ids.ts` |
+| `tools` | `defineTool`, `ToolRegistry`, `ToolSpec`, `ToolDefinition`, `ToolClass`, `ToolApproval`, `ToolOutcome`, `ToolContext`, `ToolRunContext`, `RunScope` |
+| `inbox` | `InboxService`, `EventRouter`, `MESSAGE_RECEIVED`, `CURRENT_SCHEMA_VERSION`, `replyTargetSchema` e os tipos de evento, de handler e das fachadas |
+| `outbox` | `ChannelRegistry`, `ChannelSender`, `Delivery`, `DeliveryError`, `DeliveryIdentity`, `OutboxDraft` |
+| `agents` | `scopeForAgent`, `AgentIdentity` |
+| `approval` | `APPROVAL_DECIDED`, `quote`, `ApprovalDecidedPayload`, `ApprovalVerdict` |
+| `scheduler` | `TIMER_DUE`, `timerDuePayloadSchema`, `planFollowup`, `planSchedule`, `planCancel`, `describeTimer`, `describeTimerError` e os tipos de timer |
 
 ### Fachadas para o gateway do Discord
 
-Hoje o gateway injeta `AgentRepository`, `OrgRepository` e `ApprovalRepository`. Passa a injetar só o `InboxService`:
+O gateway injeta só o `InboxService`; o `CoreModule` não exporta mais `AgentRepository`, `OrgRepository` nem `ApprovalRepository`.
 
 ```ts
 ingestMessage(message: IncomingMessage): Promise<IngestOutcome>
@@ -412,8 +433,8 @@ recordApprovalDecision(decision: IncomingDecision): Promise<DecisionOutcome>
 ```
 
 - `IncomingMessage`: provedor, ID externo do autor, `PersonId` de fallback, texto, slug do agente padrão e uma função pura `toEvent(agent, personId) => NewEvent` (a slice continua dona do formato do payload).
-- `IngestOutcome`: `enqueued` (com o agente e o motivo do roteamento) | `duplicate` | `noOrg` | `noAgent`.
-- `IncomingDecision`: `ApprovalId` e `toEvent(scope) => NewEvent`. `DecisionOutcome`: `recorded` | `duplicate` | `unknownApproval`.
+- `IngestOutcome`: `enqueued` | `duplicate` | `noOrg` | `noAgent`. `enqueued` e `duplicate` levam o agente, o motivo do roteamento e `personLinked`, que o gateway usa nos logs.
+- `IncomingDecision`: `ApprovalId` e `toEvent(scope) => NewEvent`. `DecisionOutcome`: `{ kind }` com `recorded` | `duplicate` | `unknownApproval`.
 - O roteamento (`routeToAgent`) continua função pura, chamada dentro da fachada.
 
 ## Imports só de tipo (etapa 3)
