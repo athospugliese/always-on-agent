@@ -1,3 +1,4 @@
+import './core/agent/tracing-bootstrap';
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
