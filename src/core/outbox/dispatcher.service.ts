@@ -93,7 +93,7 @@ export class DispatcherService {
           const applied: string[] = [];
           const stale: string[] = [];
           for (const entry of pending) {
-            const written = await this.memory.upsertUnlessNewer(tx, entry.scope, entry.write, entry.createdAt, randomUUID);
+            const written = await this.memory.writeGuarded(tx, entry.scope, entry.write, randomUUID);
             (written ? applied : stale).push(entry.id);
           }
           await this.pendingWrites.settle(tx, applied, 'applied');

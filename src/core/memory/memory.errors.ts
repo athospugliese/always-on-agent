@@ -14,6 +14,13 @@ export const describeProfileError = (error: ProfileError): string => {
   }
 };
 
+export class MemoryConflictError extends Error {
+  constructor(readonly paths: ReadonlyArray<string>) {
+    super(`Memória gravada por outra run desde a leitura: ${paths.join(', ')}`);
+    this.name = 'MemoryConflictError';
+  }
+}
+
 export type MemoryError =
   | Readonly<{ kind: 'invalidPath'; path: string }>
   | Readonly<{ kind: 'readOnlyPath'; path: string }>

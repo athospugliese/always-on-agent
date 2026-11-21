@@ -1,5 +1,5 @@
 import { AgentRunContext, type MemoryStore, type TimerStore } from '../core/agent/run-context';
-import { writeScopeFor } from '../core/memory/memory.core';
+import { writeScopeFor, type VersionedFile } from '../core/memory/memory.core';
 import { FULL_MEMORY_ACCESS } from '../core/routines/routine.core';
 import type { Timer } from '../core/scheduler/scheduler.core';
 import { agentIdOf, conversationIdOf, orgIdOf, personIdOf, runIdOf } from '../core/shared/ids';
@@ -13,6 +13,8 @@ export type FakeRunState = Readonly<{
 }>;
 
 export type FakeToolRunContext = AgentRunContext;
+
+export const FAKE_MEMORY_VERSION = '2026-01-05 12:00:00.000001+00';
 
 export const FAKE_RUN_SCOPE: RunScope = {
   event: {
@@ -32,13 +34,13 @@ export const FAKE_RUN_SCOPE: RunScope = {
 const memoryStoreOf = (scope: RunScope, files: FakeRunState['memory']): MemoryStore => {
   const holds = (kind: string): boolean => kind === writeScopeFor(scope.event).kind;
   return {
-    load: (memoryScope, paths) =>
+    loadVersioned: (memoryScope, paths) =>
       Promise.resolve(
         new Map(
           holds(memoryScope.kind)
-            ? paths.flatMap((path): ReadonlyArray<readonly [string, string]> => {
+            ? paths.flatMap((path): ReadonlyArray<readonly [string, VersionedFile]> => {
                 const content = Object.hasOwn(files, path) ? files[path] : undefined;
-                return content === undefined ? [] : [[path, content]];
+                return content === undefined ? [] : [[path, { content, version: FAKE_MEMORY_VERSION }]];
               })
             : [],
         ),

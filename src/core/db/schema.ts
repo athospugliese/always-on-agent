@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  customType,
   boolean,
   check,
   index,
@@ -29,6 +30,8 @@ import type {
   SessionId,
   TimerId,
 } from '../shared/ids';
+
+const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull().defaultNow();
@@ -104,6 +107,7 @@ export const agentVersions = pgTable(
     model: text('model').notNull(),
     toolNames: text('tool_names').array().notNull(),
     toolConfig: jsonb('tool_config').notNull().default({}),
+    limits: jsonb('limits').notNull().default({}),
     createdAt: createdAt(),
   },
   (table) => [
@@ -218,10 +222,19 @@ export const sessionItems = pgTable(
       .notNull()
       .references(() => sessions.id),
     seq: bigint('seq', { mode: 'number' }).notNull(),
+    kind: text('kind').notNull().default('item'),
     item: jsonb('item').notNull(),
+    coversThroughSeq: bigint('covers_through_seq', { mode: 'number' }),
+    checkpoint: jsonb('checkpoint'),
+    search: tsvector('search').generatedAlwaysAs(sql`jsonb_to_tsvector('simple', item, '["string"]')`),
     createdAt: createdAt(),
   },
-  (table) => [primaryKey({ columns: [table.sessionId, table.seq] })],
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.seq] }),
+    index('session_items_search_idx').using('gin', table.search),
+    check('session_items_kind_check', sql`${table.kind} in ('item', 'summary')`),
+    check('session_items_summary_check', sql`(${table.kind} = 'summary') = (${table.coversThroughSeq} is not null)`),
+  ],
 );
 
 export const memory = pgTable(
@@ -234,6 +247,8 @@ export const memory = pgTable(
     personId: uuid('person_id').$type<PersonId>(),
     path: text('path').notNull(),
     content: text('content').notNull(),
+    sources: jsonb('sources').notNull().default(sql`'[]'::jsonb`),
+    search: tsvector('search').generatedAlwaysAs(sql`to_tsvector('simple', path || ' ' || content)`),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -241,6 +256,7 @@ export const memory = pgTable(
       .on(table.orgId, table.scope, table.agentId, table.personId, table.path)
       .nullsNotDistinct(),
     index('memory_org_idx').on(table.orgId),
+    index('memory_search_idx').using('gin', table.search),
     check('memory_scope_check', sql`${table.scope} in ('org', 'agent', 'person')`),
     check(
       'memory_scope_columns_check',
@@ -327,6 +343,7 @@ export const runUsage = pgTable(
     initiatorId: uuid('initiator_id'),
     routineId: uuid('routine_id').$type<RoutineId>(),
     occurrenceDueAt: timestamp('occurrence_due_at', { withTimezone: true }),
+    firstReplyMs: integer('first_reply_ms'),
     createdAt: createdAt(),
   },
   (table) => [
@@ -371,6 +388,7 @@ export const routines = pgTable(
     allowedTools: text('allowed_tools').array().notNull().default(sql`'{}'::text[]`),
     allowedDestinations: text('allowed_destinations').array().notNull().default(sql`'{}'::text[]`),
     status: text('status').notNull().default('active'),
+    eventKind: text('event_kind').notNull().default('timer.due'),
     sourceHash: text('source_hash').notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -378,6 +396,7 @@ export const routines = pgTable(
   (table) => [
     uniqueIndex('routines_org_slug_key').on(table.orgId, table.slug),
     check('routines_status_check', sql`${table.status} in ('active', 'disabled')`),
+    check('routines_event_kind_check', sql`${table.eventKind} in ('timer.due', 'memory.dream')`),
   ],
 );
 
@@ -421,6 +440,7 @@ export const pendingMemoryWrites = pgTable(
     personId: uuid('person_id').$type<PersonId>(),
     path: text('path').notNull(),
     content: text('content').notNull(),
+    expectedUpdatedAt: timestamp('expected_updated_at', { withTimezone: true, mode: 'string' }),
     status: text('status').notNull().default('pending'),
     createdAt: createdAt(),
     decidedAt: timestamp('decided_at', { withTimezone: true }),

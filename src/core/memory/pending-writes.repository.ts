@@ -2,11 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Executor } from '../db/db.module';
 import { pendingMemoryWrites } from '../db/schema';
-import type { MemoryScope, MemoryWrite } from './memory.core';
+import type { ExpectedVersion, MemoryScope, VersionedWrite } from './memory.core';
 import { scopeOfStored } from './pending-writes.core';
 import type { RunId } from '../shared/ids';
 
-export type PendingWrite = Readonly<{ id: string; scope: MemoryScope; write: MemoryWrite; createdAt: Date }>;
+export type PendingWrite = Readonly<{ id: string; scope: MemoryScope; write: VersionedWrite }>;
+
+const expectedOfStored = (row: Readonly<{ expectedUpdatedAt: string | null; createdAt: Date }>): ExpectedVersion =>
+  row.expectedUpdatedAt === null
+    ? { kind: 'notAfter', at: row.createdAt }
+    : { kind: 'exact', version: row.expectedUpdatedAt };
 
 @Injectable()
 export class PendingWritesRepository {
@@ -14,7 +19,7 @@ export class PendingWritesRepository {
     executor: Executor,
     runId: RunId,
     scope: MemoryScope,
-    writes: ReadonlyArray<MemoryWrite>,
+    writes: ReadonlyArray<VersionedWrite>,
     newId: () => string,
   ): Promise<void> {
     if (writes.length === 0) {
@@ -30,13 +35,24 @@ export class PendingWritesRepository {
         personId: scope.kind === 'person' ? scope.personId : null,
         path: write.path,
         content: write.content,
+        expectedUpdatedAt: write.expected.kind === 'exact' ? write.expected.version : null,
       })),
     );
   }
 
   async lockPending(executor: Executor, runId: RunId): Promise<ReadonlyArray<PendingWrite>> {
     const rows = await executor
-      .select()
+      .select({
+        id: pendingMemoryWrites.id,
+        orgId: pendingMemoryWrites.orgId,
+        scope: pendingMemoryWrites.scope,
+        agentId: pendingMemoryWrites.agentId,
+        personId: pendingMemoryWrites.personId,
+        path: pendingMemoryWrites.path,
+        content: pendingMemoryWrites.content,
+        expectedUpdatedAt: sql<string | null>`${pendingMemoryWrites.expectedUpdatedAt}::text`,
+        createdAt: pendingMemoryWrites.createdAt,
+      })
       .from(pendingMemoryWrites)
       .where(and(eq(pendingMemoryWrites.runId, runId), eq(pendingMemoryWrites.status, 'pending')))
       .for('update');
@@ -44,7 +60,7 @@ export class PendingWritesRepository {
       const scope = scopeOfStored(row);
       return scope === null
         ? []
-        : [{ id: row.id, scope, write: { path: row.path, content: row.content }, createdAt: row.createdAt }];
+        : [{ id: row.id, scope, write: { path: row.path, content: row.content, expected: expectedOfStored(row) } }];
     });
   }
 

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { memory } from '../db/schema';
-import type { MemoryScope, MemoryWrite } from './memory.core';
+import type { MemoryScope, MemoryWrite, VersionedFile, VersionedWrite } from './memory.core';
 import type { AgentId, PersonId } from '../shared/ids';
 
 const agentOf = (scope: MemoryScope): AgentId | null => (scope.kind === 'org' ? null : scope.agentId);
@@ -40,58 +40,83 @@ export class MemoryRepository {
     return rows.map((row) => row.path);
   }
 
-  async upsertUnlessNewer(
-    executor: Executor,
-    scope: MemoryScope,
-    write: MemoryWrite,
-    since: Date,
-    newId: () => string,
-  ): Promise<boolean> {
-    const written = await executor
-      .insert(memory)
-      .values({
-        id: newId(),
-        orgId: scope.orgId,
-        scope: scope.kind,
-        agentId: agentOf(scope),
-        personId: personOf(scope),
-        path: write.path,
-        content: write.content,
-      })
-      .onConflictDoUpdate({
-        target: [memory.orgId, memory.scope, memory.agentId, memory.personId, memory.path],
-        set: { content: sql`excluded.content`, updatedAt: sql`now()` },
-        setWhere: lte(memory.updatedAt, since),
-      })
-      .returning({ id: memory.id });
-    return written.length > 0;
+  async loadVersioned(scope: MemoryScope, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, VersionedFile>> {
+    const rows = await this.db
+      .select({ path: memory.path, content: memory.content, version: sql<string>`${memory.updatedAt}::text` })
+      .from(memory)
+      .where(and(matchesScope(scope), inArray(memory.path, [...paths])));
+    return new Map(rows.map((row) => [row.path, { content: row.content, version: row.version }]));
   }
 
-  async upsert(
+  async writeGuarded(
     executor: Executor,
     scope: MemoryScope,
-    writes: ReadonlyArray<MemoryWrite>,
+    write: VersionedWrite,
     newId: () => string,
-  ): Promise<void> {
-    if (writes.length === 0) {
-      return;
+  ): Promise<boolean> {
+    const { expected } = write;
+    switch (expected.kind) {
+      case 'exact': {
+        const updated = await executor
+          .update(memory)
+          .set({ content: write.content, updatedAt: sql`now()` })
+          .where(
+            and(
+              matchesScope(scope),
+              eq(memory.path, write.path),
+              sql`${memory.updatedAt} = ${expected.version}::timestamptz`,
+            ),
+          )
+          .returning({ id: memory.id });
+        return updated.length > 0;
+      }
+      case 'absent': {
+        const inserted = await executor
+          .insert(memory)
+          .values(this.rowOf(scope, write, newId))
+          .onConflictDoNothing()
+          .returning({ id: memory.id });
+        return inserted.length > 0;
+      }
+      case 'notAfter': {
+        const written = await executor
+          .insert(memory)
+          .values(this.rowOf(scope, write, newId))
+          .onConflictDoUpdate({
+            target: [memory.orgId, memory.scope, memory.agentId, memory.personId, memory.path],
+            set: { content: sql`excluded.content`, updatedAt: sql`now()` },
+            setWhere: lte(memory.updatedAt, expected.at),
+          })
+          .returning({ id: memory.id });
+        return written.length > 0;
+      }
     }
-    await executor
-      .insert(memory)
-      .values(
-        writes.map((write) => ({
-          id: newId(),
-          orgId: scope.orgId,
-          scope: scope.kind,
-          agentId: agentOf(scope),
-          personId: personOf(scope),
-          path: write.path,
-          content: write.content,
-        })),
-      )
-      .onConflictDoUpdate({
-        target: [memory.orgId, memory.scope, memory.agentId, memory.personId, memory.path],
-        set: { content: sql`excluded.content`, updatedAt: sql`now()` },
-      });
+  }
+
+  async writeAllGuarded(
+    executor: Executor,
+    scope: MemoryScope,
+    writes: ReadonlyArray<VersionedWrite>,
+    newId: () => string,
+  ): Promise<ReadonlyArray<string>> {
+    const conflicts: string[] = [];
+    for (const write of writes) {
+      if (!(await this.writeGuarded(executor, scope, write, newId))) {
+        conflicts.push(write.path);
+      }
+    }
+    return conflicts;
+  }
+
+  private rowOf(scope: MemoryScope, write: MemoryWrite, newId: () => string) {
+    return {
+      id: newId(),
+      orgId: scope.orgId,
+      scope: scope.kind,
+      agentId: agentOf(scope),
+      personId: personOf(scope),
+      path: write.path,
+      content: write.content,
+    };
   }
 }

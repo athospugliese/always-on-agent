@@ -3,9 +3,13 @@ import type { EventScope, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import {
   mergeStaged,
   readScopesFor,
+  versionedWrites,
   writeScopeFor,
   type MemoryScope,
+  type MemoryVersion,
   type MemoryWrite,
+  type VersionedFile,
+  type VersionedWrite,
 } from '../memory/memory.core';
 import type { OutboxDraft } from '../outbox/outbox.types';
 import { checkWriteAccess, readableScopes } from '../routines/routine.core';
@@ -15,7 +19,7 @@ import type { Result } from '../shared/result';
 import type { RunScope, ToolRunContext } from '../tools/tool-context.types';
 
 export interface MemoryStore {
-  load(scope: MemoryScope, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, string>>;
+  loadVersioned(scope: MemoryScope, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, VersionedFile>>;
   listPaths(scope: MemoryScope): Promise<ReadonlyArray<string>>;
 }
 
@@ -31,6 +35,7 @@ export class AgentRunContext implements ToolRunContext {
   private readonly deliveryWrites: MemoryWrite[] = [];
   private readonly timerOps: TimerOp[] = [];
   private readonly outputCuts: string[] = [];
+  private readonly readVersions = new Map<string, MemoryVersion | null>();
 
   constructor(
     readonly scope: RunScope,
@@ -87,9 +92,14 @@ export class AgentRunContext implements ToolRunContext {
 
   async readMemory(path: string): Promise<string | null> {
     const persisted = new Map<string, string>();
+    const writeKind = this.writeScope().kind;
     for (const scope of this.readableScopes()) {
-      for (const [key, value] of await this.stores.memory.load(scope, [path])) {
-        persisted.set(key, value);
+      const files = await this.stores.memory.loadVersioned(scope, [path]);
+      for (const [key, file] of files) {
+        persisted.set(key, file.content);
+      }
+      if (scope.kind === writeKind && !this.readVersions.has(path)) {
+        this.readVersions.set(path, files.get(path)?.version ?? null);
       }
     }
     return mergeStaged(persisted, this.memoryWrites).get(path) ?? null;
@@ -101,6 +111,10 @@ export class AgentRunContext implements ToolRunContext {
       persisted.push(...(await this.stores.memory.listPaths(scope)));
     }
     return [...new Set([...persisted, ...this.memoryWrites.map((write) => write.path)])].sort();
+  }
+
+  versioned(writes: ReadonlyArray<MemoryWrite>): ReadonlyArray<VersionedWrite> {
+    return versionedWrites(writes, this.readVersions, this.scope.now);
   }
 
   writeScope(): MemoryScope {

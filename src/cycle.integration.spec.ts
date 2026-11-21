@@ -4,7 +4,7 @@ import { ConsoleLogger, type INestApplicationContext } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test } from '@nestjs/testing';
 import type { Queue } from 'bullmq';
-import { Usage, UserError, type AgentOutputItem } from '@openai/agents';
+import { Usage, UserError, type AgentOutputItem, type Model, type ModelRequest } from '@openai/agents';
 import { assistantMessage, functionCall, modelError, ScriptedModel } from '@openai/agents/testing';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -92,6 +92,17 @@ const waitFor = async (check: () => Promise<boolean>, timeoutMs = 20_000): Promi
 
 describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
   const model = new ScriptedModel();
+  let activeModel: Model = model;
+  const routedModel = (routes: ReadonlyMap<string, ScriptedModel>): Model => {
+    const pick = (request: ModelRequest): Model => {
+      const input = JSON.stringify(request.input);
+      return [...routes].find(([marker]) => input.includes(marker))?.[1] ?? model;
+    };
+    return {
+      getResponse: (request) => pick(request).getResponse(request),
+      getStreamedResponse: (request) => pick(request).getStreamedResponse(request),
+    };
+  };
   const posted: Array<Readonly<{ address: string; text: string }>> = [];
   const fakeWebhook = {
     channel: 'webhook',
@@ -184,7 +195,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     process.env.DISCORD_WEBHOOKS = '';
     const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, TimersModule, WebhooksModule] })
       .overrideProvider(AGENT_MODEL)
-      .useValue(() => model)
+      .useValue(() => activeModel)
       .overrideProvider(WebhookSender)
       .useValue(fakeWebhook)
       .overrideProvider(CONTROL_CLASSIFIER)
@@ -949,11 +960,54 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await inbox.enqueue(probeMessage(conversationId, `stale-${conversationId}`, 'mande o resumo'));
     await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path))).length === 1);
     await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
-    await app.get(MemoryRepository).upsert(db, { kind: 'person', orgId, agentId: mainAgentId, personId }, [{ path, content: 'mais novo' }], randomUUID);
+    await app.get(MemoryRepository).writeGuarded(db, { kind: 'person', orgId, agentId: mainAgentId, personId }, { path, content: 'mais novo', expected: { kind: 'notAfter', at: new Date(Date.now() + 60_000) } }, randomUUID);
 
     probe.release('ok');
     await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path)))[0]?.status === 'discarded');
     expect((await db.select().from(memory).where(eq(memory.path, path)))[0]?.content).toBe('mais novo');
+  });
+
+  it('retries the second of two concurrent runs writing the same memory file instead of losing the first write', async () => {
+    const first = conversation();
+    const second = conversation();
+    const path = `notes/conflito-${first.slice(0, 8)}.md`;
+    const personScope = { kind: 'person', orgId, agentId: mainAgentId, personId } as const;
+    await app.get(MemoryRepository).writeGuarded(
+      db,
+      personScope,
+      { path, content: 'base', expected: { kind: 'absent' } },
+      randomUUID,
+    );
+    const read = () => [functionCall('memory_read', { path }, { callId: `call-${randomUUID()}` })];
+    const write = (content: string) => [functionCall('memory_write', { path, content }, { callId: `call-${randomUUID()}` })];
+    const slow = new ScriptedModel();
+    const fast = new ScriptedModel();
+    slow.enqueue(read(), {
+      type: 'responder',
+      respond: async () => {
+        await waitFor(async () => {
+          const rows = await eventsOf(second);
+          return rows.length > 0 && rows.every((event) => event.status === 'done');
+        });
+        return write('base\nA');
+      },
+    }, [assistantMessage('ok')], read(), write('base\nB\nA'), [assistantMessage('ok')]);
+    fast.enqueue(read(), write('base\nB'), [assistantMessage('ok')]);
+    activeModel = routedModel(new Map([['[conflito-lento]', slow], ['[conflito-rapido]', fast]]));
+    try {
+      await inbox.enqueue(message(first, `m-${first}`, '[conflito-lento] anote A'));
+      await waitFor(() => Promise.resolve(slow.calls.length >= 1));
+      await inbox.enqueue(message(second, `m-${second}`, '[conflito-rapido] anote B'));
+      await waitFor(async () => (await eventsOf(first)).every((event) => event.status === 'done'), 30_000);
+    } finally {
+      activeModel = model;
+    }
+    const [stored] = await db.select().from(memory).where(eq(memory.path, path));
+    expect(stored?.content).toBe('base\nB\nA');
+    const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, first));
+    expect(receipts.map((receipt) => receipt.outcome).sort()).toEqual(['retry', 'silent']);
+    expect(receipts.find((receipt) => receipt.outcome === 'retry')?.cuts).toEqual([{ kind: 'memoryConflict', detail: path }]);
+    expect((await db.select().from(runUsage).where(eq(runUsage.conversationId, second))).map((receipt) => receipt.outcome)).toEqual(['silent']);
   });
 
   it('drops a delivery-dependent write when the run pauses before sending anything', async () => {

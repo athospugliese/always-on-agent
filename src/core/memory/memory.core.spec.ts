@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../shared/result';
-import { buildMemoryPreamble, latestWrites, mergeStaged, planMemoryWrite, validateReadPath } from './memory.core';
+import {
+  buildMemoryPreamble,
+  expectedVersionFor,
+  latestWrites,
+  mergeStaged,
+  planMemoryWrite,
+  validateReadPath,
+  versionedWrites,
+} from './memory.core';
 
 describe('validateReadPath', () => {
   it('accepts nested markdown paths and rejects traversal', () => {
@@ -71,5 +79,40 @@ describe('buildMemoryPreamble', () => {
     ]);
     expect(preamble).not.toContain('instructions.md');
     expect(preamble).toContain('notes/index.md');
+  });
+});
+
+describe('expectedVersionFor', () => {
+  const startedAt = new Date('2026-11-21T12:00:00.000Z');
+
+  it('expects the version the run read, or absence when the file did not exist', () => {
+    const reads = new Map([
+      ['notes/a.md', '2026-11-21 11:00:00.123456+00'],
+      ['notes/b.md', null],
+    ]);
+    expect(expectedVersionFor(reads, 'notes/a.md', startedAt)).toEqual({
+      kind: 'exact',
+      version: '2026-11-21 11:00:00.123456+00',
+    });
+    expect(expectedVersionFor(reads, 'notes/b.md', startedAt)).toEqual({ kind: 'absent' });
+  });
+
+  it('falls back to the start of the run for a file the run never read', () => {
+    expect(expectedVersionFor(new Map(), 'notes/c.md', startedAt)).toEqual({ kind: 'notAfter', at: startedAt });
+  });
+});
+
+describe('versionedWrites', () => {
+  it('keeps the last write per path and attaches the expected version', () => {
+    const startedAt = new Date('2026-11-21T12:00:00.000Z');
+    const writes = versionedWrites(
+      [
+        { path: 'notes/a.md', content: 'um' },
+        { path: 'notes/a.md', content: 'dois' },
+      ],
+      new Map([['notes/a.md', 'v1']]),
+      startedAt,
+    );
+    expect(writes).toEqual([{ path: 'notes/a.md', content: 'dois', expected: { kind: 'exact', version: 'v1' } }]);
   });
 });

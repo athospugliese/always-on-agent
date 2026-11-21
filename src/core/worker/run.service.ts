@@ -21,6 +21,7 @@ import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
 import { MemoryRepository } from '../memory/memory.repository';
+import { MemoryConflictError } from '../memory/memory.errors';
 import { notifiesOnFailure } from '../outbox/delivery-failure.core';
 import type { OutboxDraft } from '../outbox/outbox.types';
 import { OutboxRepository } from '../outbox/outbox.repository';
@@ -547,7 +548,9 @@ export class RunService {
         await this.failRun(frame, eventIds);
         return 'failed';
       }
-      await this.recordUsage(frame, 'retry');
+      const conflictCuts: ReadonlyArray<RunCut> =
+        error instanceof MemoryConflictError ? [{ kind: 'memoryConflict', detail: error.paths.join(', ') }] : [];
+      await this.recordUsage(frame, 'retry', this.db, conflictCuts);
       await this.inbox.release(eventIds);
       await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
       return 'retry';
@@ -744,13 +747,13 @@ export class RunService {
         notifiesOnFailure(claimed),
         false,
       );
-      await this.memory.upsert(tx, context.writeScope(), effects.memoryWrites, randomUUID);
+      await this.writeMemory(tx, context.writeScope(), context.versioned(effects.memoryWrites));
       switch (deliveryWritesTarget(effects.drafts.length, outcome)) {
         case 'pending':
-          await this.pendingWrites.insert(tx, runId, context.writeScope(), effects.deliveryWrites, randomUUID);
+          await this.pendingWrites.insert(tx, runId, context.writeScope(), context.versioned(effects.deliveryWrites), randomUUID);
           break;
         case 'memory':
-          await this.memory.upsert(tx, context.writeScope(), effects.deliveryWrites, randomUUID);
+          await this.writeMemory(tx, context.writeScope(), context.versioned(effects.deliveryWrites));
           break;
         case 'carry':
         case 'drop':
@@ -779,6 +782,17 @@ export class RunService {
       if (op.kind === 'create') {
         await this.trigger.triggerTickAt(op.timer.id, op.timer.dueAt, new Date());
       }
+    }
+  }
+
+  private async writeMemory(
+    executor: Executor,
+    scope: ReturnType<AgentRunContext['writeScope']>,
+    writes: ReturnType<AgentRunContext['versioned']>,
+  ): Promise<void> {
+    const conflicts = await this.memory.writeAllGuarded(executor, scope, writes, randomUUID);
+    if (conflicts.length > 0) {
+      throw new MemoryConflictError(conflicts);
     }
   }
 

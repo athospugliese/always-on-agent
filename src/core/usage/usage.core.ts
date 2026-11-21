@@ -51,7 +51,9 @@ export type RunCutKind =
   | 'toolErrors'
   | 'toolOutput'
   | 'requiredMemory'
-  | 'stop';
+  | 'stop'
+  | 'memoryConflict'
+  | 'injectedContext';
 
 export type RunCut = Readonly<{ kind: RunCutKind; detail: string }>;
 

@@ -24,6 +24,36 @@ export const containsSecret = (content: string): boolean => SECRET_PATTERNS.some
 
 export type MemoryWrite = Readonly<{ path: string; content: string }>;
 
+export type MemoryVersion = string;
+
+export type ExpectedVersion =
+  | Readonly<{ kind: 'exact'; version: MemoryVersion }>
+  | Readonly<{ kind: 'absent' }>
+  | Readonly<{ kind: 'notAfter'; at: Date }>;
+
+export type VersionedWrite = MemoryWrite & Readonly<{ expected: ExpectedVersion }>;
+
+export type VersionedFile = Readonly<{ content: string; version: MemoryVersion }>;
+
+export const expectedVersionFor = (
+  reads: ReadonlyMap<string, MemoryVersion | null>,
+  path: string,
+  startedAt: Date,
+): ExpectedVersion => {
+  if (!reads.has(path)) {
+    return { kind: 'notAfter', at: startedAt };
+  }
+  const version = reads.get(path) ?? null;
+  return version === null ? { kind: 'absent' } : { kind: 'exact', version };
+};
+
+export const versionedWrites = (
+  writes: ReadonlyArray<MemoryWrite>,
+  reads: ReadonlyMap<string, MemoryVersion | null>,
+  startedAt: Date,
+): ReadonlyArray<VersionedWrite> =>
+  latestWrites(writes).map((write) => ({ ...write, expected: expectedVersionFor(reads, write.path, startedAt) }));
+
 export type MemoryScopeKind = 'org' | 'agent' | 'person';
 
 export type MemoryScope =
