@@ -28,6 +28,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ### Fixed
 - A orientação do `timer.due` ("cumpra a nota; se não houver nada útil a dizer, fique em silêncio") vai no texto do próprio evento, e o papel de `instructions.md` e de `notes/index.md` vai no cabeçalho de cada arquivo no preâmbulo de memória. Presas a uma tool só, essas frases sumiam do prompt no modo só leitura ou num agente sem aquela tool.
 - O `tool_config` do `webhook_post` recusa no load um nome fora do formato de nome de webhook, então uma URL colada no arquivo do agente não chega ao banco.
+- A recusa do `webhook_post` diz "Nenhum webhook liberado para este agente" quando a lista do agente está vazia, em vez de "Nenhum webhook configurado", que era falso com webhook no ambiente.
 - A conferência das tools dos agentes na subida da app só registra o erro quando a consulta falha, em vez de derrubar a app.
 - As seções de tool do prompt saem na mesma ordem das tools (por unidade de código), sem depender do locale.
 - Registrar dois senders para o mesmo canal passa a falhar na subida da app, em vez de o segundo substituir o primeiro calado.

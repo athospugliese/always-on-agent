@@ -61,7 +61,7 @@ export const describeWebhookError = (error: WebhookPostError): string => {
   switch (error.kind) {
     case 'unknownWebhook':
       return error.available.length === 0
-        ? 'Nenhum webhook configurado.'
+        ? 'Nenhum webhook liberado para este agente.'
         : `Webhook ${error.webhook} não existe. Disponíveis: ${error.available.join(', ')}.`;
     case 'emptyContent':
       return 'O conteúdo está vazio.';

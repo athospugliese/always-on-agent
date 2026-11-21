@@ -7,7 +7,7 @@ import { describeWebhookError, planWebhookPost, WEBHOOK_CHANNEL, WEBHOOK_NAME } 
 const webhookPostConfig = z.strictObject({ webhooks: z.array(z.string().regex(WEBHOOK_NAME)) }).default({ webhooks: [] });
 
 const describeWebhookPost = (allowed: ReadonlyArray<string>): string =>
-  `Posta uma mensagem num webhook do Discord. Sempre pede aprovação do usuário. Webhooks: ${allowed.length === 0 ? 'nenhum configurado' : allowed.join(', ')}.`;
+  `Posta uma mensagem num webhook do Discord. Sempre pede aprovação do usuário. Webhooks: ${allowed.length === 0 ? 'nenhum liberado para este agente' : allowed.join(', ')}.`;
 
 export const allowedWebhooks = (
   agentWebhooks: ReadonlyArray<string>,

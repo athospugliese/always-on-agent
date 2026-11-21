@@ -1266,7 +1266,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const offered = (model.lastCall?.request.tools ?? []).flatMap((tool) =>
       'name' in tool && tool.name === 'webhook_post' && 'description' in tool ? [tool.description] : [],
     );
-    expect(offered).toEqual([expect.stringContaining('Webhooks: nenhum configurado.')]);
+    expect(offered).toEqual([expect.stringContaining('Webhooks: nenhum liberado para este agente.')]);
 
     const [request] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
     model.enqueue(...replyTurn('não tenho esse webhook'));
@@ -1284,7 +1284,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       },
     });
     await waitFor(async () => (await textsOf(conversationId)).includes('não tenho esse webhook'));
-    expect(JSON.stringify(model.lastCall?.request.input)).toContain('Nenhum webhook configurado.');
+    expect(JSON.stringify(model.lastCall?.request.input)).toContain('Nenhum webhook liberado para este agente.');
     expect((await outboxOf(conversationId)).filter((row) => row.channel === 'webhook')).toHaveLength(0);
   });
 

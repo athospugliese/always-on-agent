@@ -55,7 +55,7 @@ describe('webhook_post', () => {
   it('allows no webhook to an agent without the config trecho', async () => {
     const context = fakeToolRunContext();
     expect(await runTool(webhookPost, { webhook: 'anuncios', content: 'oi' }, context)).toBe(
-      toolFailure('Nenhum webhook configurado.'),
+      toolFailure('Nenhum webhook liberado para este agente.'),
     );
     expect(context.queuedDrafts()).toEqual([]);
   });
@@ -82,7 +82,7 @@ describe('webhook_post', () => {
       'Posta uma mensagem num webhook do Discord. Sempre pede aprovação do usuário. Webhooks: releases.',
     );
     expect(webhookPost.descriptionFor(undefined)).toBe(
-      'Posta uma mensagem num webhook do Discord. Sempre pede aprovação do usuário. Webhooks: nenhum configurado.',
+      'Posta uma mensagem num webhook do Discord. Sempre pede aprovação do usuário. Webhooks: nenhum liberado para este agente.',
     );
     expect(webhookPost.description).toBe(webhookPost.descriptionFor(undefined));
     expect(webhookPost.descriptionFor({ webhooks: 'anuncios' })).toBe(webhookPost.description);
