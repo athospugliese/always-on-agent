@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gte } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Database, type Executor } from '../db/db.module';
-import { routines, timers } from '../db/schema';
+import { routineAlerts, routines, timers } from '../db/schema';
 import { MEMORY_SCOPE_ORDER } from '../memory/memory.core';
 import { MEMORY_ACCESS_LEVELS, type Routine } from './routine.core';
 
@@ -35,6 +35,7 @@ const toRoutine = (row: RoutineRow): Routine => ({
   allowedTools: row.allowedTools,
   allowedDestinations: row.allowedDestinations,
   status: row.status === 'disabled' ? 'disabled' : 'active',
+  updatedAt: row.updatedAt,
 });
 
 export type RoutineImport = Readonly<{
@@ -67,6 +68,31 @@ export class RoutineRepository {
   async listActive(): Promise<ReadonlyArray<Routine>> {
     const rows = await this.db.select().from(routines).where(eq(routines.status, 'active'));
     return rows.map(toRoutine);
+  }
+
+  async timerAnchorOf(routineId: string): Promise<Date | null> {
+    const [row] = await this.db
+      .select({ createdAt: timers.createdAt })
+      .from(timers)
+      .where(and(eq(timers.routineId, routineId), eq(timers.status, 'active')));
+    return row?.createdAt ?? null;
+  }
+
+  async alertedSince(routineId: string, since: Date): Promise<ReadonlySet<number>> {
+    const rows = await this.db
+      .select({ occurrenceDueAt: routineAlerts.occurrenceDueAt })
+      .from(routineAlerts)
+      .where(and(eq(routineAlerts.routineId, routineId), gte(routineAlerts.occurrenceDueAt, since)));
+    return new Set(rows.map((row) => row.occurrenceDueAt.getTime()));
+  }
+
+  async recordAlert(executor: Executor, routineId: string, occurrenceDueAt: Date): Promise<boolean> {
+    const inserted = await executor
+      .insert(routineAlerts)
+      .values({ routineId, occurrenceDueAt })
+      .onConflictDoNothing()
+      .returning({ routineId: routineAlerts.routineId });
+    return inserted.length > 0;
   }
 
   async apply(entry: RoutineImport): Promise<RoutineImportOutcome> {

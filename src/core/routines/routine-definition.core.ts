@@ -190,6 +190,7 @@ export const planRoutineImport = (
       allowedTools: definition.allowedTools,
       allowedDestinations: definition.allowedDestinations,
       status: definition.status,
+      updatedAt: context.now,
     },
     firstDueAt: next.value,
   });

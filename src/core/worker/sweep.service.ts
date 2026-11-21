@@ -4,6 +4,7 @@ import type { AppConfig } from '../config/config.core';
 import { DB, type Database } from '../db/db.module';
 import { ApprovalRepository } from '../approval/approval.repository';
 import { InboxRepository } from '../inbox/inbox.repository';
+import { HeartbeatService } from '../routines/heartbeat.service';
 import { TriggerService } from '../trigger/trigger.service';
 import { RunLockService } from './run-lock.service';
 
@@ -18,6 +19,7 @@ export class SweepService {
     private readonly approvals: ApprovalRepository,
     private readonly locks: RunLockService,
     private readonly trigger: TriggerService,
+    private readonly heartbeat: HeartbeatService,
   ) {}
 
   async sweep(now: Date): Promise<void> {
@@ -34,6 +36,7 @@ export class SweepService {
     if (stale.length > 0) {
       this.logger.log(`sweep retriggered inboxes=${String(stale.length)}`);
     }
+    await this.heartbeat.check(now);
     await this.trigger.triggerDispatch();
   }
 

@@ -22,6 +22,14 @@ export class RunUsageRepository {
     return rows.map((row) => row.costUsd);
   }
 
+  async recordedOccurrences(routineId: string, since: Date): Promise<ReadonlySet<number>> {
+    const rows = await this.db
+      .select({ occurrenceDueAt: runUsage.occurrenceDueAt })
+      .from(runUsage)
+      .where(and(eq(runUsage.routineId, routineId), gte(runUsage.occurrenceDueAt, since)));
+    return new Set(rows.flatMap((row) => (row.occurrenceDueAt === null ? [] : [row.occurrenceDueAt.getTime()])));
+  }
+
   async spentSince(agentId: string, since: Date): Promise<number> {
     const [row] = await this.db
       .select({ total: sum(runUsage.costUsd).mapWith(Number) })

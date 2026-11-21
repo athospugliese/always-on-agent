@@ -6,6 +6,7 @@ import { AgentRepository } from './agents/agent.repository';
 import { modelNameFor } from './agents/agents.core';
 import { RunUsageRepository } from './usage/run-usage.repository';
 import { describeDeliveryFailure, OUTBOX_FAILED } from './outbox/delivery-failure.core';
+import { HeartbeatService } from './routines/heartbeat.service';
 import { RoutineImportService } from './routines/routine-import.service';
 import { RoutineRepository } from './routines/routine.repository';
 import { PersonTimezoneService } from './memory/person-timezone.service';
@@ -75,6 +76,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
     RunUsageRepository,
     RoutineRepository,
     RoutineImportService,
+    HeartbeatService,
     PendingWritesRepository,
     PersonTimezoneService,
     TimerRepository,

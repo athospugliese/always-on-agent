@@ -32,6 +32,7 @@ export type Routine = Readonly<{
   allowedTools: ReadonlyArray<string>;
   allowedDestinations: ReadonlyArray<string>;
   status: 'active' | 'disabled';
+  updatedAt: Date;
 }>;
 
 export const readableScopes = (scopes: ReadonlyArray<MemoryScope>, access: MemoryAccess): ReadonlyArray<MemoryScope> =>

@@ -29,6 +29,7 @@ const envSchema = z.object({
   RUN_BUDGET_AUTO_RELEASES: z.coerce.number().int().nonnegative().default(2),
   RUN_MAX_DURATION_MS: z.coerce.number().int().positive().default(120_000),
   ROUTINE_BUDGET_FLOOR_USD: z.coerce.number().positive().default(0.25),
+  ROUTINE_HEARTBEAT_MS: z.coerce.number().int().positive().default(900_000),
 });
 
 const parseReplyTarget = (raw: string | undefined): Readonly<{ channel: string; address: string }> | null => {
@@ -59,6 +60,7 @@ export type AppConfig = Readonly<{
   budget: BudgetLimits;
   runMaxDurationMs: number;
   routineBudgetFloorUsd: number;
+  routineHeartbeatMs: number;
 }>;
 
 export type ConfigError = Readonly<{ kind: 'invalidEnv'; issues: ReadonlyArray<string> }>;
@@ -107,5 +109,6 @@ export const parseConfig = (env: Readonly<Record<string, string | undefined>>): 
     },
     runMaxDurationMs: values.RUN_MAX_DURATION_MS,
     routineBudgetFloorUsd: values.ROUTINE_BUDGET_FLOOR_USD,
+    routineHeartbeatMs: values.ROUTINE_HEARTBEAT_MS,
   });
 };

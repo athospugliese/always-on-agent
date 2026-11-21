@@ -23,6 +23,7 @@ import {
   outbox,
   pendingMemoryWrites,
   people,
+  routineAlerts,
   routines,
   runUsage,
   sessionItems,
@@ -40,6 +41,7 @@ import { TimersModule } from './features/timers/timers.module';
 import { WebhooksModule } from './features/webhooks/webhooks.module';
 import { WebhookSender } from './features/webhooks/webhooks.sender';
 import { SchedulerService } from './core/scheduler/scheduler.service';
+import { HeartbeatService } from './core/routines/heartbeat.service';
 import { RoutineImportService } from './core/routines/routine-import.service';
 import { RoutineRepository } from './core/routines/routine.repository';
 import { SweepService } from './core/worker/sweep.service';
@@ -181,6 +183,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await db.delete(runUsage).where(eq(runUsage.orgId, orgId));
     await db.delete(memory).where(eq(memory.orgId, orgId));
     await db.delete(timers).where(eq(timers.orgId, orgId));
+    await db.delete(routineAlerts).where(inArray(routineAlerts.routineId, db.select({ id: routines.id }).from(routines).where(eq(routines.orgId, orgId))));
     await db.delete(routines).where(eq(routines.orgId, orgId));
     await db.delete(events).where(eq(events.orgId, orgId));
     for (const agentId of [mainAgentId, otherAgentId]) {
@@ -817,24 +820,39 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
   });
 
   type ProbeOutcome = 'ok' | 'fail';
-  const probe: { release: (outcome: ProbeOutcome) => void; register: () => void } = {
-    release: () => undefined,
-    register() {
-      app.get(ChannelRegistry).register({
-        channel: 'probe',
-        send: () =>
-          new Promise((resolve) => {
-            probe.release = (outcome) => {
-              resolve(
-                outcome === 'ok'
-                  ? { ok: true as const, value: undefined }
-                  : { ok: false as const, error: { kind: 'permanent' as const, reason: 'canal recusou' } },
-              );
-            };
-          }),
-      });
-    },
-  };
+  type DeliveryResult = Awaited<ReturnType<typeof fakeWebhook.send>> | { ok: false; error: { kind: 'permanent'; reason: string } };
+  const probeResult = (outcome: ProbeOutcome): DeliveryResult =>
+    outcome === 'ok' ? { ok: true as const, value: undefined } : { ok: false as const, error: { kind: 'permanent' as const, reason: 'canal recusou' } };
+  const probe = (() => {
+    const waiting: Array<(outcome: ProbeOutcome) => void> = [];
+    const ready: ProbeOutcome[] = [];
+    return {
+      release(outcome: ProbeOutcome): void {
+        const next = waiting.shift();
+        if (next === undefined) {
+          ready.push(outcome);
+        } else {
+          next(outcome);
+        }
+      },
+      register(): void {
+        app.get(ChannelRegistry).register({
+          channel: 'probe',
+          send: () =>
+            new Promise<DeliveryResult>((resolve) => {
+              const early = ready.shift();
+              if (early === undefined) {
+                waiting.push((outcome) => {
+                  resolve(probeResult(outcome));
+                });
+              } else {
+                resolve(probeResult(early));
+              }
+            }),
+        });
+      },
+    };
+  })();
 
   const probeMessage = (conversationId: string, sourceId: string, text: string) => ({
     ...message(conversationId, sourceId, text),
@@ -889,6 +907,57 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await waitFor(async () => (await retry())?.status === 'failed');
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     expect(await failures()).toHaveLength(1);
+  });
+
+  it('alerts the owner once for a routine occurrence that never ran', async () => {
+    const hour = (new Date().getUTCHours() + 22) % 24;
+    const schedule = `schedule: FREQ=DAILY;BYHOUR=${String(hour)};BYMINUTE=0;BYSECOND=0`;
+    const missing = await importRoutine(['timezone: UTC', 'reply_to: discord:chan-hb', 'alert_to: discord:owner-dm']);
+    const recorded = await importRoutine(['timezone: UTC', 'reply_to: discord:chan-hb2', 'alert_to: discord:owner-dm']);
+    const lastWeek = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    for (const routine of [missing, recorded]) {
+      await db.update(routines).set({ rrule: schedule.replace('schedule: ', ''), updatedAt: lastWeek }).where(eq(routines.id, routine.id));
+      await db.update(timers).set({ createdAt: lastWeek, rrule: schedule.replace('schedule: ', '') }).where(eq(timers.routineId, routine.id));
+    }
+    const occurrence = new Date();
+    occurrence.setUTCHours(hour, 0, 0, 0);
+    if (occurrence.getTime() > Date.now()) {
+      occurrence.setUTCDate(occurrence.getUTCDate() - 1);
+    }
+    await db.insert(runUsage).values({
+      id: randomUUID(),
+      runId: randomUUID(),
+      orgId,
+      agentId: mainAgentId,
+      agentVersionId: randomUUID(),
+      conversationId: recorded.conversationId,
+      originEventId: null,
+      model: 'gpt-6-luna',
+      modelCalls: 1,
+      inputTokens: 0,
+      cachedInputTokens: 0,
+      outputTokens: 0,
+      durationMs: 0,
+      costUsd: 0,
+      outcome: 'silent',
+      initiatorKind: 'routine',
+      initiatorId: recorded.id,
+      routineId: recorded.id,
+      occurrenceDueAt: occurrence,
+    });
+
+    await app.get(HeartbeatService).check(new Date());
+    await app.get(HeartbeatService).check(new Date());
+
+    const alertsOf = (routineId: string) => db.select().from(routineAlerts).where(eq(routineAlerts.routineId, routineId));
+    expect(await alertsOf(missing.id)).toEqual([expect.objectContaining({ occurrenceDueAt: occurrence })]);
+    expect(await alertsOf(recorded.id)).toHaveLength(0);
+    const alerts = (await outboxOf(missing.conversationId)).filter((row) =>
+      (row.body as { text: string }).text.includes('devia ter rodado'),
+    );
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.body).toMatchObject({ address: 'owner-dm' });
+    expect((alerts[0]?.body as { text: string }).text).toContain(`A rotina ${missing.slug} devia ter rodado`);
   });
 
   it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {
