@@ -709,7 +709,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       'Revise as notas e avise só se houver pendência.',
       '',
     ].join('\n');
-    const importer = new RoutineImportService(app.get<AppConfig>(APP_CONFIG), app.get(AgentRepository), app.get(RoutineRepository));
+    const importer = app.get(RoutineImportService);
     expect(await importer.importFile(raw, orgId, personId, new Date())).toMatchObject({ ok: true, value: { outcome: 'created' } });
     expect(await importer.importFile(raw, orgId, personId, new Date())).toMatchObject({ ok: true, value: { outcome: 'unchanged' } });
     const routine = await app.get(RoutineRepository).findBySlug(orgId, slug);
@@ -739,6 +739,35 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const [advanced] = await db.select().from(timers).where(eq(timers.id, timer?.id ?? ''));
     expect(advanced?.status).toBe('active');
     expect(advanced?.dueAt.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('uses the timezone of the person profile in event headers and routine schedules', async () => {
+    const profileId = randomUUID();
+    await db.insert(memory).values({
+      id: profileId,
+      orgId,
+      scope: 'person',
+      agentId: mainAgentId,
+      personId,
+      path: 'profile.md',
+      content: '---\ntimezone: Asia/Tokyo\n---\n',
+    });
+    try {
+      const conversationId = conversation();
+      model.enqueue(...replyTurn('konnichiwa'));
+      await inbox.enqueue(message(conversationId, `tz-${conversationId}`, 'que horas são?'));
+      await waitFor(async () => (await outboxOf(conversationId)).length === 1);
+      expect(JSON.stringify(model.lastCall?.request.input)).toContain('Asia/Tokyo');
+
+      const slug = `tz-${randomUUID().slice(0, 8)}`;
+      const raw = ['---', `slug: ${slug}`, 'agent: tester', 'schedule: FREQ=DAILY;BYHOUR=8;BYMINUTE=0;BYSECOND=0', 'reply_to: discord:chan-tz', 'status: disabled', '---', '', 'bom dia', ''].join('\n');
+      expect((await app.get(RoutineImportService).importFile(raw, orgId, personId, new Date('2026-11-21T12:00:00Z'))).ok).toBe(true);
+      const routine = await app.get(RoutineRepository).findBySlug(orgId, slug);
+      const [timer] = await db.select().from(timers).where(eq(timers.routineId, routine?.id ?? ''));
+      expect(timer?.dueAt.toISOString()).toBe('2026-11-21T23:00:00.000Z');
+    } finally {
+      await db.delete(memory).where(eq(memory.id, profileId));
+    }
   });
 
   it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {

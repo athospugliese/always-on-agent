@@ -65,7 +65,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - Trava anti-loop conta só as chamadas feitas na run atual (por `callId`). Um loop que atravessa aprovações (uma chamada por run) não é visto.
 - O comando `continue` é lido do `payload.text` do `message.received`, que é tipo do core. Se uma slice nova trouxer mensagens com outro formato, o `continue` dela não é reconhecido.
 - Erros de tool só contam para a trava de 8 seguidos quando a tool devolve `toolFailure(...)` (prefixo `Erro: `) ou quando o SDK reporta exceção ou timeout. Tool nova precisa usar o helper.
-- Timezone vem de `DEFAULT_TIMEZONE` (env). O `CLAUDE.md` pede timezone na memória do usuário: ler de `instructions.md`/notas com fallback no env (fazer junto com o digest).
+- O fuso da pessoa vem do `profile.md` no escopo `person`, que é o par (pessoa, agente). Mudar o fuso com um agente não muda com os outros até existir memória de pessoa sem agente (fase 14).
 
 ## Roadmap de fatias
 

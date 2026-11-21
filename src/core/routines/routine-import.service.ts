@@ -4,6 +4,7 @@ import { AgentRepository } from '../agents/agent.repository';
 import { describeAgentLookupError } from '../agents/agents.core';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
+import { PersonTimezoneService } from '../memory/person-timezone.service';
 import { err, ok, type Result } from '../shared/result';
 import {
   describeRoutineDefinitionError,
@@ -21,6 +22,7 @@ export class RoutineImportService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly agents: AgentRepository,
     private readonly routines: RoutineRepository,
+    private readonly timezones: PersonTimezoneService,
   ) {}
 
   async importFile(
@@ -50,7 +52,7 @@ export class RoutineImportService {
       ownerPersonId,
       agentToolNames: resolved.value.version.toolNames,
       defaultTarget: this.config.defaultReplyTo,
-      timezone: this.config.defaultTimezone,
+      timezone: await this.timezones.timezoneFor(orgId, agent.id, ownerPersonId),
       now,
     });
     if (!planned.ok) {

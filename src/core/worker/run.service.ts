@@ -51,6 +51,7 @@ import {
   type Routine,
 } from '../routines/routine.core';
 import { RoutineRepository } from '../routines/routine.repository';
+import { PersonTimezoneService } from '../memory/person-timezone.service';
 import { priceOf } from '../usage/model-pricing.core';
 import { RunMeter } from '../usage/run-meter';
 import { RunUsageRepository } from '../usage/run-usage.repository';
@@ -126,6 +127,7 @@ export class RunService {
     private readonly trigger: TriggerService,
     private readonly usage: RunUsageRepository,
     private readonly routines: RoutineRepository,
+    private readonly timezones: PersonTimezoneService,
   ) {}
 
   async processInbox(key: InboxKey): Promise<void> {
@@ -217,14 +219,16 @@ export class RunService {
     this.logger.log(
       `run start run=${runId} agent=${active.identity.slug} conversation=${base.conversationId} events=${String(claimed.length)}`,
     );
-    const input = buildRunInput(claimed, this.describe, this.config.defaultTimezone, new Date());
+    const personId = personOfBatch(claimed);
+    const timezone = await this.timezones.timezoneFor(base.orgId, base.agentId, personId);
+    const input = buildRunInput(claimed, this.describe, timezone, new Date());
     if (!input.ok) {
       await this.inbox.markFailed(eventIds);
       this.logger.error(`run failed run=${runId} reason=${describeInputError(input.error)}`);
       return 'failed';
     }
     const now = new Date();
-    const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
+    const scope: EventScope = { ...base, personId };
     const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(now));
     const occurrence = routineOccurrenceOf(claimed);
     const routine = occurrence === null ? null : await this.routines.findById(occurrence.routineId);
@@ -233,6 +237,7 @@ export class RunService {
       ...release,
       monthSpentBeforeUsd: monthSpent,
       routine,
+      timezone,
     });
     return this.executeGuarded(frame, async () => {
       const preamble = buildMemoryPreamble(await this.loadMemory(scope, frame.context.scope.memoryAccess));
@@ -304,6 +309,7 @@ export class RunService {
       ...SAME_PAUSE,
       monthSpentBeforeUsd: monthSpent,
       routine: pending.routineId === null ? null : await this.routines.findById(pending.routineId),
+      timezone: await this.timezones.timezoneFor(scope.orgId, scope.agentId, scope.personId),
     });
     return this.executeGuarded(frame, () =>
       this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter, frame.guard),
@@ -381,7 +387,8 @@ export class RunService {
     claimed: ReadonlyArray<InboxEvent>,
     replyTo: ReplyTarget | null,
     now: Date,
-    mode: PauseRelease & Readonly<{ resuming: boolean; monthSpentBeforeUsd: number; routine: Routine | null }>,
+    mode: PauseRelease &
+      Readonly<{ resuming: boolean; monthSpentBeforeUsd: number; routine: Routine | null; timezone: string }>,
   ): RunFrame {
     const meter = this.meterFor(agent);
     const limits = routineBudgetLimits(this.config.budget, mode.routine);
@@ -403,7 +410,7 @@ export class RunService {
           event: scope,
           runId,
           now,
-          timezone: this.config.defaultTimezone,
+          timezone: mode.timezone,
           replyTo: replyTo ?? this.config.defaultReplyTo,
           memoryAccess: mode.routine?.memoryAccess ?? FULL_MEMORY_ACCESS,
         },

@@ -16,6 +16,8 @@ import {
 import { ConfigModule } from './core/config/config.module';
 import { DB, type Database, DbModule } from './core/db/db.module';
 import { memory } from './core/db/schema';
+import { MemoryRepository } from './core/memory/memory.repository';
+import { PersonTimezoneService } from './core/memory/person-timezone.service';
 import { OrgRepository } from './core/org/org.repository';
 import { RoutineImportService } from './core/routines/routine-import.service';
 import { RoutineRepository } from './core/routines/routine.repository';
@@ -43,7 +45,14 @@ import {
 
 @Module({
   imports: [ConfigModule, DbModule],
-  providers: [AgentRepository, OrgRepository, RoutineRepository, RoutineImportService],
+  providers: [
+    AgentRepository,
+    OrgRepository,
+    RoutineRepository,
+    RoutineImportService,
+    MemoryRepository,
+    PersonTimezoneService,
+  ],
 })
 class SeedModule {}
 

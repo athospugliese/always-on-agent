@@ -5,7 +5,9 @@ import { AGENT_MODEL, AgentService, type AgentModelResolver } from './agent/agen
 import { AgentRepository } from './agents/agent.repository';
 import { modelNameFor } from './agents/agents.core';
 import { RunUsageRepository } from './usage/run-usage.repository';
+import { RoutineImportService } from './routines/routine-import.service';
 import { RoutineRepository } from './routines/routine.repository';
+import { PersonTimezoneService } from './memory/person-timezone.service';
 import { OrgRepository } from './org/org.repository';
 import { APP_CONFIG, ConfigModule } from './config/config.module';
 import type { AppConfig } from './config/config.core';
@@ -70,6 +72,8 @@ const DISPATCH_INTERVAL_MS = 2_000;
     ApprovalRepository,
     RunUsageRepository,
     RoutineRepository,
+    RoutineImportService,
+    PersonTimezoneService,
     TimerRepository,
     SchedulerService,
     SchedulerProcessor,
@@ -89,6 +93,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
     OrgRepository,
     ApprovalRepository,
     RoutineRepository,
+    PersonTimezoneService,
   ],
 })
 export class CoreModule implements OnApplicationBootstrap {

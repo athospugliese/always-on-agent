@@ -48,7 +48,7 @@ export const memoryListTool = tool({
 export const memoryWriteTool = tool({
   name: 'memory_write',
   description:
-    'Grava (substitui) um arquivo da memória: instructions.md ou notes/<nome>.md. Vale ao fim da run. Alterar instructions.md pede aprovação do usuário.',
+    'Grava (substitui) um arquivo da memória: instructions.md, profile.md (frontmatter com o fuso da pessoa, ex.: "timezone: America/Sao_Paulo") ou notes/<nome>.md. Vale ao fim da run. Alterar instructions.md pede aprovação do usuário.',
   parameters: z.object({ path: z.string(), content: z.string() }),
   needsApproval: (_runContext, { path }) => Promise.resolve(path === INSTRUCTIONS_PATH),
   execute: ({ path, content }, runContext): string => {

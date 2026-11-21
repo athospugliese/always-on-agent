@@ -12,6 +12,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - O `timer.due` de uma rotina leva o ID dela, e o disparo usa a mensagem e o destino atuais da rotina. A run aplica o teto de gasto e o acesso à memória declarados: escopo `none` some da leitura, e `memory_write` num escopo sem `read_write` devolve erro ao modelo.
 - A aprovação pendente guarda a rotina da run, para a retomada manter o mesmo escopo.
 - Rotina de exemplo desativada (`routines/revisao-semanal.md`).
+- Fuso da pessoa no `profile.md` (escopo `person`, frontmatter `timezone`), com fallback no `DEFAULT_TIMEZONE`. O cabeçalho dos eventos, o `timer_schedule` e a expansão da RRULE das rotinas sem fuso próprio usam esse fuso. O `memory_write` aceita `profile.md` e recusa fuso inválido.
 
 ### Changed
 - O desfecho `completed` do registro de run se divide em `sent` (a run enfileirou mensagem) e `silent` (terminou sem mensagem). As linhas antigas foram migradas pelo que existe na outbox.

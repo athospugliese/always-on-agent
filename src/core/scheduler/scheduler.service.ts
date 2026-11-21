@@ -1,11 +1,10 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { APP_CONFIG } from '../config/config.module';
-import type { AppConfig } from '../config/config.core';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { inboxKeyOf, RUN_PRIORITY } from '../inbox/inbox.core';
 import { InboxRepository } from '../inbox/inbox.repository';
 import { TriggerService } from '../trigger/trigger.service';
+import { PersonTimezoneService } from '../memory/person-timezone.service';
 import { RoutineRepository } from '../routines/routine.repository';
 import { planTimerFire, type RoutineFire, type Timer } from './scheduler.core';
 import { TimerRepository } from './timer.repository';
@@ -18,9 +17,9 @@ export class SchedulerService {
 
   constructor(
     @Inject(DB) private readonly db: Database,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly timers: TimerRepository,
     private readonly routines: RoutineRepository,
+    private readonly timezones: PersonTimezoneService,
     private readonly inbox: InboxRepository,
     private readonly trigger: TriggerService,
   ) {}
@@ -70,7 +69,7 @@ export class SchedulerService {
           id: routine.id,
           initialMessage: routine.initialMessage,
           replyTo: routine.replyTo,
-          timezone: routine.timezone ?? this.config.defaultTimezone,
+          timezone: routine.timezone ?? (await this.timezones.timezoneFor(routine.orgId, routine.agentId, routine.ownerPersonId)),
           active: routine.status === 'active',
         };
   }
