@@ -15,8 +15,8 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
 ## Etapas
 
 1. Criar a branch a partir da main atualizada.
-2. Desenho primeiro: atualizar o data-model.md com o evento `feedback.given`, o desfecho `asked` no registro de run, a classe de cada tool, os casos e resultados de eval (no repositório ou no banco, proponha) e os rótulos da revisão semanal. Me mostre o diff do data-model.md e espere meu ok antes da migration.
-3. Linha do tempo da run: comando que mostra, para uma run, eventos, turnos, tools e ordem, contagens, desfecho, durações, custo e delegações. O conteúdo das mensagens e dos resultados de tool só aparece com uma flag explícita de depuração.
+2. Desenho primeiro: atualizar o data-model.md com o evento `feedback.given`, o desfecho `asked` no registro de run, a classe de cada tool, os casos e resultados de eval (no repositório ou no banco, proponha), os rótulos da revisão semanal e a lista de destinos permitidos por agente. Me mostre o diff do data-model.md e espere meu ok antes da migration.
+3. Linha do tempo da run: comando que mostra, para uma run, eventos, turnos, tools e ordem, contagens, desfecho, durações, custo e delegações. O conteúdo das mensagens e dos resultados de tool só aparece com uma flag explícita de depuração. O mesmo comando aceita um `correlationId` e mostra a delegação inteira numa visão só.
 4. Replay de run: reexecutar uma run a partir da sessão com as respostas do modelo gravadas, sem chamar o modelo. Serve para depurar e como teste de regressão.
 5. Métricas: consultas ou views no Postgres para eventos pendentes e idade do mais antigo, duração da run (p50 e p99,9), custo, falhas da outbox, acerto de cache do prompt (tokens de cache sobre tokens de entrada), taxa de aprovação e de rejeição por tool, tempo até a decisão, taxa de `asked`, taxa de "pare", fração de ações irreversíveis e fração de runs sem ninguém olhando (pelo `initiator_kind`). Um comando mostra o painel no terminal. O OpenTelemetry fica para a fase 13.
 6. Alertas: um sweep confere inbox parada, outbox com falhas, aprovação perto de expirar, custo acima do orçamento e queda no acerto de cache, e avisa o dono pela outbox, de forma idempotente. Os limites ficam em env.
@@ -25,27 +25,40 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
 9. Decisão de aprovação: a função que decide recebe só o pedido da pessoa (ou a mensagem da rotina, ou o `onBehalfOf`) e os argumentos exatos; nunca o texto do agente nem resultados de tool. O botão de aprovação mostra os argumentos e o pedido original.
 10. Negar e continuar: uma tool bloqueada devolve o motivo ao modelo como resultado. Depois de 3 negações seguidas ou 20 no total na run, a run escala para a pessoa; numa run sem ninguém olhando, a run termina com aviso.
 11. O agente nunca muda as próprias permissões: escrever na própria versão, nas concessões, nas políticas ou nas rotinas sem aprovação é recusado por função pura no registro de tools.
-12. Runner de eval: `npm run eval` reaproveita a infra dos testes de integração (inject, worker real, leitura do banco), com o modelo real e fora do CI.
+12. Limites de ambiente, todos em código:
+    - `send` e `webhook_post` só alcançam os destinos da lista do agente, validada por função pura. Isso fecha o risco do `agent_versions.tool_config` gravado e não lido.
+    - Tudo que o agente envia, inclusive por webhook, sai com `allowedMentions: { parse: [] }`.
+    - Documentar no CLAUDE.md a regra: nenhuma tool genérica de rede; fonte externa só alcança hosts fixos no código.
+    - O dispatcher bloqueia e alerta conteúdo com cara de segredo (o detector da memória, estendido à outbox) e uma string-canário plantada na memória e nos segredos.
+    - Conferir que o cargo do bot no Discord tem só as permissões necessárias e registrar no verify-cycle.
+13. Aprovação em lote com o plano: quando a run para com várias chamadas sensíveis pendentes, sai uma mensagem só, com a lista exata das chamadas, "aprovar tudo" e botões individuais.
+14. Override de permissão por tool: a definição do agente pode bloquear qualquer tool ou liberar uma `write`, nunca afrouxar uma `sensitive`. A decisão fica numa função pura.
+15. Perguntar ou resolver: o prompt base manda resolver sozinho lacunas de fato (memória, busca) e perguntar sobre preferência ou intenção.
+16. Runner de eval: `npm run eval` reaproveita a infra dos testes de integração (inject, worker real, leitura do banco), com o modelo real e fora do CI.
     - Casos versionados no repositório: eventos de entrada, desfecho esperado (`sent`, `silent`, `deferred`, `asked`) e checagens de estado no banco (timers, aprovações, outbox, memória).
     - Juiz com modelo só onde código não alcança: uma chamada com rubrica, nota de 0 a 1, aprovado ou reprovado e "Unknown".
     - Cada tentativa começa num schema limpo, com envio para um canal falso.
     - Duas suítes: capacidade e regressão. A regressão usa pass^3.
     - O `npm run eval:memory` da fatia 8 passa a ser uma suíte deste runner.
-13. Primeiro conjunto: 20 a 50 casos tirados de falhas reais (o log em .claude/memory.md e o histórico do Discord), equilibrados entre agir, ficar em silêncio, pedir aprovação e perguntar. Aprovações rejeitadas viram casos. Me mostre a lista antes de gravar.
-14. Portão de promoção: trocar a versão ativa de um agente ou o `OPENAI_MODEL_*` exige rodar a regressão; se ela piorar, a troca é recusada com o relatório.
-15. Revisão semanal: comando que sorteia N runs para o dono ler pela linha do tempo e rotular. Os rótulos ficam guardados e servem para calibrar o juiz.
-16. Atualizar a skill vertical-slice: toda fatia nova acrescenta casos de eval para o comportamento que cria.
-17. Atualizar o CLAUDE.md: tirar "evals de volume" do fora de escopo.
-18. Acrescentar ao verify-cycle:
+17. Primeiro conjunto: 20 a 50 casos tirados de falhas reais (o log em .claude/memory.md e o histórico do Discord), equilibrados entre agir, ficar em silêncio, pedir aprovação e perguntar. Aprovações rejeitadas viram casos. Me mostre a lista antes de gravar.
+18. Portão de promoção: trocar a versão ativa de um agente ou o `OPENAI_MODEL_*` exige rodar a regressão; se ela piorar, a troca é recusada com o relatório.
+19. Revisão semanal: comando que sorteia N runs para o dono ler pela linha do tempo e rotular. Os rótulos ficam guardados e servem para calibrar o juiz.
+20. Atualizar a skill vertical-slice: toda fatia nova acrescenta casos de eval para o comportamento que cria.
+21. Atualizar o CLAUDE.md: tirar "evals de volume" do fora de escopo.
+22. Acrescentar ao verify-cycle:
     - check 27: a linha do tempo de uma run não mostra conteúdo sem a flag;
     - check 28: o replay de uma run gravada reproduz o mesmo desfecho sem chamar o modelo;
     - check 29: uma queda forçada no acerto de cache gera alerta;
     - check 30: uma 👎 grava `feedback.given`;
     - check 31: uma tool `sensitive` pede aprovação, e a decisão não recebe o texto do agente;
     - check 32: três negações seguidas escalam para a pessoa;
-    - check 33: uma versão de agente que piora a regressão não é promovida.
+    - check 33: uma versão de agente que piora a regressão não é promovida;
+    - check 34: um destino fora da lista do agente é recusado;
+    - check 35: um `@everyone` gerado pelo agente não notifica ninguém;
+    - check 36: o canário na saída é bloqueado e gera alerta;
+    - check 37: duas chamadas sensíveis na mesma run geram uma mensagem só, com o plano.
     Rodar o verify-cycle (todos os checks), o `npm run eval` e o architecture-reviewer, e corrigir o que apontarem.
-19. Fechar: mover as entradas para [0.11.0] com a data, atualizar o roadmap e o log em .claude/memory.md, commit final e push da branch. Pare e me peça para abrir o PR.
+23. Fechar: mover as entradas para [0.11.0] com a data, atualizar o roadmap e o log em .claude/memory.md, commit final e push da branch. Pare e me peça para abrir o PR.
 
 ## Regras
 
@@ -58,6 +71,8 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
   - o modelo do juiz;
   - quantas tentativas por caso na suíte de capacidade;
   - onde ficam os resultados de eval;
-  - a classe de cada tool atual.
+  - a classe de cada tool atual;
+  - os destinos permitidos de cada agente de exemplo;
+  - onde plantar o canário.
 - Não abra PR nem faça merge sem eu pedir.
 - Fora do escopo: OpenTelemetry e painel web (fases 13 e 15), detector de injeção nas fontes externas (fase 12), checagem na delegação (fase 11), juiz automático de aprovação, sugestão de "sempre permitir" (fase 14).

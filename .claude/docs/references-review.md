@@ -305,6 +305,30 @@ https://www.anthropic.com/engineering/multi-agent-research-system
 - **Apêndice:** avaliar o estado final; resultado de subagente gravado fora, com referência.
 - **Limites:** artigo de 2025, da época dos modelos Claude 4; ganhos medidos em eval interno de tamanho não informado; o desenho deles é síncrono.
 
+### How we contain Claude across products (25/05/2026)
+
+https://www.anthropic.com/engineering/how-we-contain-claude
+
+- **Tese:** risco é probabilidade vezes estrago; "the engineering question becomes how to cap the blast radius". Confinar no ambiente primeiro, depois orientar o modelo.
+- **Três riscos:** mau uso pela pessoa, comportamento indevido do modelo (escapar do sandbox para terminar a tarefa) e atacante externo (injeção por tools, arquivos ou rede).
+- **Três componentes a defender:** ambiente ("if credentials never enter the sandbox, they can't be exfiltrated"), modelo (molda o que o agente tende a fazer, não o que pode) e conteúdo externo ("an audited connector isn't the same as audited data").
+- **Padrões por produto:** container efêmero com gVisor (claude.ai); sandbox do sistema operacional no Claude Code, que cortou 84% dos pedidos de aprovação; VM local no Cowork, com o loop do agente no host e a execução na VM.
+- **Falhas reais:** config do projeto executada antes do diálogo de confiança; phishing colado pela pessoa vazou credenciais em 24 de 25 tentativas, e só egress e limites de arquivo seguraram; vazamento por um domínio permitido usando a chave do atacante, resolvido por proxy que confere o token da sessão ("every function reachable through any domain on an allowlist is now an attack surface").
+- **Em aberto:** memória envenenada que persiste, escalada de confiança entre agentes, identidade própria do agente.
+- **Princípios:** confinamento no ambiente antes do modelo; isolamento proporcional à capacidade de supervisão da pessoa; desconfiar de componentes feitos em casa (o proxy e a allowlist próprios foram o que falhou).
+- **Limites:** números internos sem amostra nem método; os de robustez são só do Opus 4.7; quase tudo trata de execução de código, que não temos.
+
+### Trustworthy agents in practice (09/04/2026)
+
+https://www.anthropic.com/research/trustworthy-agents
+
+- **Quatro pontos de supervisão:** modelo, harness, tools e ambiente. A discussão foca demais no modelo; um bom modelo ainda é explorado por harness mal configurado, tool permissiva ou ambiente exposto.
+- **Controle:** permissão por ação (sempre permitir, pedir aprovação, bloquear); para tarefas longas, mostrar o plano antes (Plan Mode) e aprovar o todo, com intervenção durante a execução.
+- **Perguntar ou seguir:** resolver sozinho a lacuna de fato; perguntar sobre preferência ou intenção. "An agent that stops at every possible question will give up most of the autonomy that makes it useful."
+- **Segurança:** defesa em camadas, sem garantia; quanto mais aberto o ambiente e mais tools, mais entradas e mais estrago.
+- **Ecossistema:** faltam benchmarks independentes de resistência a injeção e de quando o agente expõe incerteza.
+- **Limites:** texto de princípios, sem dados novos; privacidade só como princípio; visibilidade de subagentes admitida como não resolvida.
+
 ### Conclusões
 
-Os quatro levam à fatia 9 e a ajustes nas fatias 7, 8, 11 e 12, conforme `coworkers-plan.md` §8.13. Os dois de 2026 sobre aprovação e autonomia contestam aprovar cada ação; mantemos a pessoa no nível `sensitive`, porque o nosso domínio (mensagens a pessoas, postagens externas) é mais difícil de conferir que código.
+Os seis levam à fatia 9 e a ajustes nas fatias 7, 8, 11 e 12, conforme `coworkers-plan.md` §8.13. Os de 2026 sobre aprovação, autonomia e confiança contestam aprovar cada ação; mantemos a pessoa no nível `sensitive`, porque o nosso domínio (mensagens a pessoas, postagens externas) é mais difícil de conferir que código.
