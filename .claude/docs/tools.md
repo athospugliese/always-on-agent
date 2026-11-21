@@ -28,19 +28,30 @@ export type ToolClass = 'read' | 'stage' | 'external';
 
 export type ToolApproval<Input> = 'never' | 'always' | ((input: Input) => boolean);
 
-export type ToolSpec<Input, Config = undefined> = Readonly<{
+export type ToolParameters<Input> = z.ZodObject & z.ZodType<Input>;
+
+export type ToolOutcome = Result<string, string>;
+
+export type ToolSpecBase<Input, Config> = Readonly<{
   name: string;
   description: string;
   instructions: string;
-  parameters: z.ZodType<Input>;
+  parameters: ToolParameters<Input>;
   toolClass: ToolClass;
   approval: ToolApproval<Input>;
   describeApproval?: (input: Input) => string;
   destinationOf?: (input: Input, context: ToolContext<Config>) => string | null;
   keptInReadOnly?: boolean;
-  config?: z.ZodType<Config>;
-  execute: (input: Input, context: ToolContext<Config>) => Promise<Result<string, string>>;
+  execute: (input: Input, context: ToolContext<Config>) => ToolOutcome | Promise<ToolOutcome>;
 }>;
+
+export type PlainToolSpec<Input> = ToolSpecBase<Input, undefined> & Readonly<{ config?: undefined }>;
+
+export type ConfiguredToolSpec<Input, Config> = ToolSpecBase<Input, Config> & Readonly<{ config: z.ZodType<Config> }>;
+
+export type ToolSpec<Input, Config = undefined> = [Config] extends [undefined]
+  ? PlainToolSpec<Input>
+  : ConfiguredToolSpec<Input, Config>;
 
 export type ToolDefinition = Readonly<{
   name: string;
@@ -53,14 +64,17 @@ export type ToolDefinition = Readonly<{
   describeApproval: (rawInput: unknown) => string | null;
   destinationOf: (rawInput: unknown, run: ToolRunContext) => string | null;
   checkConfig: (rawConfig: unknown) => Result<void, string>;
-  run: (rawInput: unknown, run: ToolRunContext) => Promise<string>;
+  run: (rawInput: unknown, run: ToolRunContext, callId?: string) => Promise<string>;
 }>;
 ```
 
-- `ToolSpec<Input, Config>` é o que a slice escreve: tipado pelo schema zod (`Input` sai de `parameters`, nunca de um tipo escrito à mão).
+- `ToolSpec<Input, Config>` é o que a slice escreve: tipado pelo schema zod (`Input` sai de `parameters`, nunca de um tipo escrito à mão). São duas formas: `PlainToolSpec` (sem schema de config; o `execute` recebe `config: undefined`) e `ConfiguredToolSpec` (com `config`). Separar as duas é o que dispensa `as` na factory.
+- `ToolParameters<Input>` é um `z.object(...)`: o `z.ZodObject` é o que o `tool()` do SDK aceita em modo estrito, e o `z.ZodType<Input>` é de onde o `Input` é inferido. Schema que não é objeto não compila.
+- O `execute` devolve `Result<string, string>` direto ou numa `Promise`. A tool síncrona não precisa de `async` (o lint barra `async` sem `await`).
 - `ToolDefinition` é o que a factory devolve e o registry guarda: sem genéricos. Toda função dela aceita a entrada crua (`unknown`) e faz o parse com o schema da própria tool. É isso que deixa o registry guardar tools de entradas diferentes numa lista só, sem `as` e sem `any`.
 - `tool` é a tool do SDK pronta (`AgentTool = Tool<SerializableRunContext>`).
-- `run` é o mesmo caminho que o `execute` do SDK usa, sem o SDK: parse, execução, `Result` → texto, corte. É o que o helper de teste chama.
+- `run` é o mesmo caminho que o `execute` do SDK usa, sem o SDK: parse, execução, `Result` → texto, corte. É o que o helper de teste chama. O `callId` opcional identifica o corte no recibo; sem ele (helper de teste), o corte é anotado com um ID novo do contexto.
+- O `execute` e o `needsApproval` gerados para o SDK recebem a entrada como `unknown` e passam por `run` e `needsApproval` da definição, que fazem o parse de novo. O schema de parâmetros precisa ser idempotente (sem `transform` nem `coerce`).
 
 ### ToolClass
 
@@ -76,7 +90,8 @@ export type ToolDefinition = Readonly<{
 ### Aprovação
 
 - `approval` é `never`, `always` ou uma função **pura da entrada** (sem contexto, sem I/O). Ex.: `memory_write` usa `({ path }) => path === INSTRUCTIONS_PATH`.
-- A factory gera o `needsApproval` do SDK a partir dela.
+- A factory gera o `needsApproval` do SDK a partir dela: `never` e `always` viram `false` e `true` fixos (o `true` fixo é a aprovação durável do SDK), e a função vira uma política que recebe a entrada crua.
+- `needsApproval(rawInput)` da definição responde o mesmo que a tool do SDK: `false` para `never` e `true` para `always`, qualquer que seja a entrada; com função, faz o parse e pede aprovação quando a entrada não passa no schema.
 - A regra da rotina (tool de escrita fora de `allowed_tools` ou destino fora de `allowed_destinations` pede aprovação) continua em `withRoutineScope`, que agora lê `toolClass` e `destinationOf` da definição em vez dos mapas da contribuição.
 - `describeApproval(input)` devolve o texto do pedido. Sem ele, ou se a entrada não passar no schema, o core usa o JSON dos argumentos (fallback atual).
 
@@ -126,16 +141,23 @@ export type ToolContext<Config = undefined> = Readonly<{ run: ToolRunContext; co
 Arquivo: `src/core/tools/define-tool.ts` (importa o SDK, por isso não é `.core.ts`).
 
 ```ts
-export const defineTool = <Input, Config = undefined>(spec: ToolSpec<Input, Config>): ToolDefinition
+export function defineTool<Input>(spec: PlainToolSpec<Input>): ToolDefinition;
+export function defineTool<Input, Config>(spec: ConfiguredToolSpec<Input, Config>): ToolDefinition;
 ```
+
+`Input` e `Config` são inferidos na chamada, sem anotação.
 
 O `execute` gerado, na ordem:
 
 1. Resolve o contexto com `runtimeOf`. Sem contexto, devolve `toolFailure('Contexto da run indisponível.')` num lugar só; as tools perdem o `NO_CONTEXT`.
-2. Lê `run.toolConfigOf(name)` e valida com `spec.config`. Config inválida vira `toolFailure` (não deveria acontecer: a config já foi validada no load).
+2. Lê `run.toolConfigOf(name)` e valida com `spec.config`. Config inválida vira `toolFailure('Configuração inválida para <tool>: <motivo>')` (não deveria acontecer: a config já foi validada no load). Tool sem schema de config recebe `undefined`, qualquer que seja o trecho gravado.
 3. Chama `spec.execute(input, { run, config })`.
 4. Converte `err(mensagem)` em `toolFailure(mensagem)`. Isso fecha o risco "erros de tool só contam quando a tool usa o helper".
-5. Aplica o corte da 6c (`truncateText`, 40 KB) na saída e avisa o contexto (`noteOutputCut(callId)`), para o recibo continuar com o corte `toolOutput`.
+5. Aplica o corte da 6c (`truncateText`, 40 KB) na saída e avisa o contexto (`noteOutputCut(callId)`), para o recibo continuar com o corte `toolOutput`. O `callId` vem do terceiro argumento do `execute` do SDK (`details.toolCall.callId`).
+
+A entrada que não passa no schema vira `toolFailure('Argumentos inválidos para <tool>: <issues>')` sem executar. Exceção dentro do `execute` não é convertida: sobe para o SDK, que a reporta como erro da tool.
+
+`checkConfig(rawConfig)` devolve só o motivo, sem prefixo. Uma tool sem schema de config recusa qualquer trecho (`a tool não aceita configuração.`): config para ela na definição do agente é erro de load.
 
 Exemplo de uso numa slice:
 
@@ -147,13 +169,13 @@ export const timerCancelTool = defineTool({
   parameters: z.object({ timer_id: z.string() }),
   toolClass: 'stage',
   approval: 'never',
-  execute: async ({ timer_id }, { run }) => {
-    const planned = planCancel(timer_id, await run.activeTimers());
+  execute: async ({ timer_id: timerId }, { run }) => {
+    const planned = planCancel(timerId, await run.activeTimers());
     if (!planned.ok) {
       return err(describeTimerError(planned.error));
     }
     run.stageTimer(planned.value);
-    return ok(`Timer ${timer_id} cancelado (vale ao fim da run).`);
+    return ok(`Timer ${timerId} cancelado (vale ao fim da run).`);
   },
 });
 ```
@@ -162,19 +184,28 @@ export const timerCancelTool = defineTool({
 
 - Hoje o corte acontece no `MeteredModel`, a cada chamada ao modelo: a sessão guarda a saída inteira e o corte é refeito a cada turno.
 - Depois: a factory corta na saída da tool, então a sessão já guarda o texto cortado. O `MeteredModel` continua cortando como rede (sessões antigas e saídas que não vêm da factory).
-- `truncateText` passa a reservar o espaço do aviso dentro do limite, para o segundo corte não repetir o aviso.
-- O recibo (`run_usage.cuts`) continua com `toolOutput` e a mesma contagem.
+- `truncateText` reserva o espaço do aviso dentro do limite, então cortar um texto já cortado não muda nada e o aviso não se repete. Vale enquanto o limite for maior que o próprio aviso (cerca de 170 bytes); o limite real é 40 KB.
+- O recibo (`run_usage.cuts`) continua com `toolOutput` e a mesma contagem: ao fim da run, o `AgentService` repassa `context.cutOutputs()` para `RunGuard.recordTruncations`, que guarda os IDs num conjunto. Uma chamada cortada pela factory e pelo `MeteredModel` conta uma vez.
 
 ### Helper de teste
 
 Arquivo: `src/testing/run-tool.ts`.
 
 ```ts
+export type FakeRunState = Readonly<{
+  scope: Partial<RunScope>;
+  memory: Readonly<Record<string, string>>;
+  timers: ReadonlyArray<Timer>;
+}>;
+export type FakeToolRunContext = AgentRunContext;
+export const FAKE_RUN_SCOPE: RunScope
+export const fakeToolRunContext = (overrides: Partial<FakeRunState> = {}): FakeToolRunContext
 export const runTool = (definition: ToolDefinition, input: unknown, context: ToolRunContext): Promise<string>
-export const fakeToolRunContext = (overrides?: Partial<FakeRunState>): FakeToolRunContext
 ```
 
-`runTool` chama `definition.run`, sem passar pelo SDK. `fakeToolRunContext` é um contexto em memória que expõe o que foi enfileirado e encenado.
+- `runTool` chama `definition.run`, sem passar pelo SDK.
+- `fakeToolRunContext` devolve um `AgentRunContext` de verdade sobre stores em memória, então tem a mesma semântica de uma run (acesso à memória da rotina, escritas encenadas visíveis na leitura) e expõe o que foi enfileirado, encenado e cortado (`queuedDrafts`, `stagedMemory`, `stagedAfterDelivery`, `stagedTimers`, `cutOutputs`).
+- `overrides.scope` é aplicado campo a campo sobre `FAKE_RUN_SCOPE`. Os arquivos de `memory` ficam no escopo de escrita do evento. Os IDs saem como `id-1`, `id-2`.
 
 ## `ToolRegistry`
 
@@ -195,12 +226,16 @@ export class ToolRegistry {
 - A parte pura fica em `src/core/tools/tools.core.ts`:
 
 ```ts
+export type AgentToolsCheck = Readonly<{ tools: ReadonlyArray<ToolDefinition>; missingReply: boolean }>;
 export const selectTools = (all, names): Result<ReadonlyArray<ToolDefinition>, ToolSelectionError>
 export const withoutWrites = (definitions): ReadonlyArray<ToolDefinition>
 export const toolInstructionSections = (definitions): ReadonlyArray<InstructionSection>
-export const checkAgentTools = (toolNames, toolConfig, all): Result<AgentToolsCheck, AgentToolsError>
+export const checkAgentTools = (toolNames, toolConfig, all, replyToolName): Result<AgentToolsCheck, AgentToolsError>
 export const describeApprovalWith = (definition: ToolDefinition | undefined, request: ApprovalRequest): string
 ```
+
+- `selectTools` ordena por unidade de código (não por `localeCompare`), para a ordem não depender do locale do ICU. Os nomes desconhecidos voltam sem repetição, na ordem pedida.
+- `checkAgentTools` confere, nesta ordem: nomes desconhecidos; trecho de `tool_config` para uma tool que o agente não selecionou; o trecho de cada tool selecionada (`checkConfig`). Devolve as definições selecionadas (`tools`), para o `buildAgent` validar e selecionar numa chamada só, e `missingReply` quando o agente não selecionou a tool de resposta (`replyToolName`).
 
 - Erros em `src/core/tools/tools.errors.ts`: `ToolSelectionError`, `AgentToolsError` (`unknownTools`, `invalidToolConfig`) e as funções `describe…Error`.
 
@@ -364,6 +399,10 @@ Sondagem feita antes do desenho, sem alterar arquivo:
 - A regra `consistent-type-imports` do typescript-eslint instalado pula os arquivos com decorators quando `experimentalDecorators` e `emitDecoratorMetadata` estão ligados, então ela não transforma em `import type` uma classe injetada pelo Nest.
 
 A etapa 3 depende, portanto, de trocar `module` no `tsconfig.json` (decisão 6).
+
+## Ordem de entrega
+
+A etapa 10 (migrar as 9 tools para `defineTool`) entra antes da etapa 9 (registry de definições). Na etapa 10 as tools já nascem da factory e as slices registram `definition.tool` no registry antigo, de contribuições, sem mudar prompt, modo só leitura nem escopo de rotina. A etapa 9 troca o registry, o prompt e a validação de uma vez, já com todas as definições prontas. Depois vêm a 11 (built-ins no core) e a 12 (config por agente).
 
 ## Fora do escopo
 

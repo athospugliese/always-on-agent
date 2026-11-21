@@ -17,7 +17,7 @@ export class TimersModule implements OnModuleInit {
     this.tools.register({
       name: 'timers',
       instructions: TIMERS_INSTRUCTIONS,
-      tools: [timerFollowupTool, timerScheduleTool, timerListTool, timerCancelTool],
+      tools: [timerFollowupTool.tool, timerScheduleTool.tool, timerListTool.tool, timerCancelTool.tool],
       readTools: [timerListTool.name],
     });
     this.router.register({ kind: TIMER_DUE, describe: describeTimerDue });

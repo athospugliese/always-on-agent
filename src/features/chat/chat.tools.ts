@@ -1,28 +1,30 @@
-import { tool } from '@openai/agents';
 import { z } from 'zod';
-import { runtimeOf, type AgentRunContext } from '../../core/agent/run-context';
 import { planSend } from '../../core/outbox/outbox.core';
 import { describeSendError } from '../../core/outbox/outbox.errors';
+import { err, ok } from '../../core/shared/result';
+import { defineTool } from '../../core/tools/define-tool';
 import { MAX_MESSAGE_LENGTH } from './chat.core';
-import { toolFailure } from '../../core/guards/tool-failure.core';
 
-export const sendTool = tool({
+export const sendTool = defineTool({
   name: 'send',
   description: 'Envia uma mensagem ao usuário. A mensagem entra na outbox e é entregue depois da run.',
+  instructions: [
+    'Eventos message.received são mensagens do usuário no Discord.',
+    'Para responder, chame send uma vez com o texto completo. A resposta vai para o canal de onde veio a última mensagem.',
+    'Várias mensagens no mesmo lote pedem uma única resposta que cubra todas.',
+  ].join('\n'),
   parameters: z.object({ text: z.string().describe('Texto da mensagem, em markdown do Discord.') }),
-  execute: ({ text }, runContext): string => {
-    const context = runtimeOf(runContext);
-    if (context === undefined) {
-      return toolFailure('Contexto da run indisponível; mensagem não enviada.');
-    }
-    const planned = planSend(text, context.replyTo, MAX_MESSAGE_LENGTH);
+  toolClass: 'external',
+  approval: 'never',
+  keptInReadOnly: true,
+  destinationOf: (_input, { run }) =>
+    run.scope.replyTo === null ? null : `${run.scope.replyTo.channel}:${run.scope.replyTo.address}`,
+  execute: ({ text }, { run }) => {
+    const planned = planSend(text, run.scope.replyTo, MAX_MESSAGE_LENGTH);
     if (!planned.ok) {
-      return toolFailure(describeSendError(planned.error));
+      return err(describeSendError(planned.error));
     }
-    context.queue(planned.value);
-    return 'Mensagem na fila da outbox.';
+    run.queue(planned.value);
+    return ok('Mensagem na fila da outbox.');
   },
 });
-
-export const sendDestination = (_args: unknown, context: AgentRunContext): string | null =>
-  context.replyTo === null ? null : `${context.replyTo.channel}:${context.replyTo.address}`;

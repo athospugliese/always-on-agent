@@ -11,7 +11,7 @@ export class MemoryModule implements OnModuleInit {
     this.tools.register({
       name: 'memory',
       instructions: MEMORY_INSTRUCTIONS,
-      tools: [memoryReadTool, memoryListTool, memoryWriteTool],
+      tools: [memoryReadTool.tool, memoryListTool.tool, memoryWriteTool.tool],
       readTools: [memoryReadTool.name, memoryListTool.name],
     });
   }

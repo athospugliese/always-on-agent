@@ -51,7 +51,7 @@ export const planResume = (records: ReadonlyArray<ApprovalRecord>): ResumePlan =
   };
 };
 
-const quote = (text: string): string =>
+export const quote = (text: string): string =>
   text
     .split('\n')
     .map((line) => `> ${line}`)
