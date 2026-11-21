@@ -78,6 +78,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - Run de `outbox.failed` entra com `person_id` nulo e não carrega a memória da pessoa: a resposta à falha ignora o `instructions.md` dela. Mesmo risco do `writeScopeFor`, visto no verify-cycle.
 - Run parada por "pare" grava recibo com `model_calls = 0` e custo zero, mesmo com uma chamada ao modelo em andamento.
 - O banco `agent_test` acumula orgs de runs interrompidas da suíte; `defaultOrg()` pode não devolver a org do teste.
+- Agente padrão continua global: `DISCORD_DEFAULT_AGENT`, com `ferro` como fallback dentro da config do Discord. Sem um agente ativo com esse slug, mensagem sem menção é ignorada, o `npm run inject` sem `--agent` falha e o `npm run seed` pula a memória de base. O seed e o inject leem o padrão da config de uma slice (`parseDiscordConfig`). Padrão por conversa só na fase 10.
 
 ## Roadmap de fatias
 

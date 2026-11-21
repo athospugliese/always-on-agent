@@ -19,7 +19,7 @@ import { RegistriesModule } from './core/registries.module';
 import { RoutineImportService } from './core/routines/routine-import.service';
 import { RoutineRepository } from './core/routines/routine.repository';
 import { orgIdOf, type AgentId, type OrgId, type PersonId } from './core/shared/ids';
-import { DEFAULT_AGENT_SLUG, DISCORD_SOURCE } from './features/discord/discord.core';
+import { DISCORD_SOURCE } from './features/discord/discord.core';
 import { TimersModule } from './features/timers/timers.module';
 import { WebhooksModule } from './features/webhooks/webhooks.module';
 import {
@@ -31,6 +31,7 @@ import {
   describeSeeded,
   OWNER_DISPLAY_NAME,
   ROUTINES_DIRECTORY,
+  resolveAgentSlug,
   resolveOwner,
 } from './seed.core';
 
@@ -132,9 +133,10 @@ const main = async (): Promise<void> => {
     report(`owner person_id: ${owner.value.personId}`);
     await seedAgents(app.get(AgentImportService), orgId);
     await seedRoutines(app.get(RoutineImportService), orgId, owner.value.personId);
-    const defaultAgent = await app.get(AgentDirectory).findBySlug(orgId, DEFAULT_AGENT_SLUG);
+    const memoryAgentSlug = resolveAgentSlug(process.env, process.argv);
+    const defaultAgent = await app.get(AgentDirectory).findBySlug(orgId, memoryAgentSlug);
     if (!defaultAgent.ok) {
-      report(`memory skipped: no agent with slug ${DEFAULT_AGENT_SLUG}`);
+      report(`memory skipped: no agent with slug ${memoryAgentSlug}`);
     } else {
       const created = await seedBaselineMemory(db, orgId, defaultAgent.value.id, owner.value.personId);
       for (const file of BASELINE_MEMORY) {

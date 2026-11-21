@@ -12,6 +12,7 @@ import { RegistriesModule } from './core/registries.module';
 import { describeAgentLookupError } from './core/agents/agents.errors';
 import { ApprovalRepository } from './core/approval/approval.repository';
 import { DbModule } from './core/db/db.module';
+import { resolveAgentSlug } from './seed.core';
 import { OrgRepository } from './core/org/org.repository';
 import { InboxRepository } from './core/inbox/inbox.repository';
 import { InboxService } from './core/inbox/inbox.service';
@@ -19,7 +20,6 @@ import { CURRENT_SCHEMA_VERSION, MESSAGE_RECEIVED } from './core/inbox/inbox.typ
 import { CONTROL_QUEUE, OUTBOX_QUEUE, RUNS_QUEUE, TIMERS_QUEUE, TriggerService } from './core/trigger/trigger.service';
 import {
   conversationIdForChannel,
-  DEFAULT_AGENT_SLUG,
   DISCORD_AGENT_CHANNEL,
   DISCORD_SOURCE,
   personIdForDiscordUser,
@@ -53,7 +53,7 @@ const main = async (): Promise<void> => {
   const ownerId = argument('owner') ?? process.env.DISCORD_OWNER_ID;
   const text = argument('text');
   const channelId = argument('channel') ?? 'local-test-channel';
-  const agentSlug = argument('agent') ?? DEFAULT_AGENT_SLUG;
+  const agentSlug = resolveAgentSlug(process.env, process.argv);
   if (ownerId === undefined || text === undefined) {
     throw new Error(
       'Usage: npm run inject -- --text=<message> [--agent=<slug>] [--id=<sourceId>] [--channel=<id>] [--owner=<id>]',
@@ -71,6 +71,9 @@ const main = async (): Promise<void> => {
       throw new Error(`${describeAgentLookupError(found.error)} Run npm run seed first.`);
     }
     const agent = found.value;
+    if (agent.status !== 'active') {
+      throw new Error(`Agent ${agent.slug} is ${agent.status}. Activate it with npm run agent:status first.`);
+    }
     const personId = personIdForDiscordUser(ownerId);
     const outcome = await app.get(InboxService).enqueue({
       scope: {

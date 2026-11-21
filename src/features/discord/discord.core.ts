@@ -138,12 +138,12 @@ export const isPermanentDiscordError = (code: number | string | undefined): bool
 
 export type DiscordConfig = Readonly<{ token: string | null; ownerId: string | null; defaultAgentSlug: string }>;
 
-export const DEFAULT_AGENT_SLUG = 'ferro';
+const FALLBACK_AGENT_SLUG = 'ferro';
 
 export const parseDiscordConfig = (env: Readonly<Record<string, string | undefined>>): DiscordConfig => ({
   token: env.DISCORD_BOT_TOKEN?.trim() || null,
   ownerId: env.DISCORD_OWNER_ID?.trim() || null,
-  defaultAgentSlug: env.DISCORD_DEFAULT_AGENT?.trim() || DEFAULT_AGENT_SLUG,
+  defaultAgentSlug: env.DISCORD_DEFAULT_AGENT?.trim() || FALLBACK_AGENT_SLUG,
 });
 
 const APPROVAL_PREFIX = 'approval';

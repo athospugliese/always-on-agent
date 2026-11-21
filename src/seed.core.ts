@@ -1,7 +1,7 @@
 import { INSTRUCTIONS_PATH, NOTES_INDEX_PATH } from './core/memory/memory.core';
 import type { AgentImportResult } from './core/agents/agent-import.service';
 import { err, ok, type Result } from './core/shared/result';
-import { personIdForDiscordUser } from './features/discord/discord.core';
+import { parseDiscordConfig, personIdForDiscordUser } from './features/discord/discord.core';
 import type { PersonId } from './core/shared/ids';
 
 export type SeedFile = Readonly<{ path: string; content: string }>;
@@ -33,6 +33,11 @@ export const resolveOwner = (
     ? err({ kind: 'missingOwner', message: 'Set DISCORD_OWNER_ID in .env or pass --owner=<discord user id>.' })
     : ok({ discordUserId, personId: personIdForDiscordUser(discordUserId) });
 };
+
+export const resolveAgentSlug = (
+  env: Readonly<Record<string, string | undefined>>,
+  argv: ReadonlyArray<string>,
+): string => argumentValue(argv, 'agent')?.trim() || parseDiscordConfig(env).defaultAgentSlug;
 
 export const describeSeeded = (file: SeedFile, created: ReadonlyArray<string>): string =>
   `memory ${file.path}: ${created.includes(file.path) ? 'created' : 'already present'}`;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BASELINE_MEMORY, describeAgentSeed, describeAgentWithoutFile, describeSeeded, resolveOwner } from './seed.core';
+import { BASELINE_MEMORY, describeAgentSeed, describeAgentWithoutFile, describeSeeded, resolveAgentSlug, resolveOwner } from './seed.core';
 import { personIdForDiscordUser } from './features/discord/discord.core';
 
 describe('resolveOwner', () => {
@@ -45,5 +45,13 @@ describe('describeAgentSeed', () => {
     expect(describeAgentWithoutFile('velho')).toBe(
       'agent velho: aviso: existe no banco e não tem arquivo em agents/. Nada foi arquivado. Para aposentar: npm run agent:status -- --agent=velho --status=archived',
     );
+  });
+});
+
+describe('resolveAgentSlug', () => {
+  it('prefers the argument, then the default agent of the config', () => {
+    expect(resolveAgentSlug({ DISCORD_DEFAULT_AGENT: 'arquivista' }, ['--agent=novo'])).toBe('novo');
+    expect(resolveAgentSlug({ DISCORD_DEFAULT_AGENT: 'arquivista' }, [])).toBe('arquivista');
+    expect(resolveAgentSlug({ DISCORD_DEFAULT_AGENT: 'arquivista' }, ['--agent='])).toBe('arquivista');
   });
 });
