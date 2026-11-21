@@ -59,3 +59,27 @@ export const missingRequiredFiles = (
 
 export const requiredMemoryNotice = (slug: string, missing: ReadonlyArray<RequiredFile>): string =>
   `A rotina ${slug} não rodou: não consegui ler ${missing.map(requiredFileKey).join(', ')}. Ela não roda com valores padrão no lugar das suas preferências; crie ou corrija esses arquivos.`;
+
+export type RoutineScope = Readonly<{ allowedTools: ReadonlyArray<string>; allowedDestinations: ReadonlyArray<string> }>;
+
+export const targetKey = (target: ReplyTarget): string => `${target.channel}:${target.address}`;
+
+export const routineScopeOf = (
+  routine: Pick<Routine, 'allowedTools' | 'allowedDestinations' | 'replyTo'>,
+  defaultTarget: ReplyTarget | null,
+): RoutineScope => ({
+  allowedTools: routine.allowedTools,
+  allowedDestinations: [
+    targetKey(routine.replyTo),
+    ...routine.allowedDestinations.flatMap((destination) =>
+      destination === 'default' ? (defaultTarget === null ? [] : [targetKey(defaultTarget)]) : [destination],
+    ),
+  ],
+});
+
+export const outsideRoutineScope = (
+  call: Readonly<{ toolName: string; destination: string | null }>,
+  scope: RoutineScope,
+): boolean =>
+  !scope.allowedTools.includes(call.toolName) ||
+  (call.destination !== null && !scope.allowedDestinations.includes(call.destination));

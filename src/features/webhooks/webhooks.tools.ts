@@ -26,3 +26,10 @@ export const buildWebhookPostTool = (available: ReadonlyArray<string>) =>
       return `Mensagem aprovada e na fila para o webhook ${webhook}.`;
     },
   });
+
+const webhookArgs = z.object({ webhook: z.string() });
+
+export const webhookDestination = (args: unknown): string | null => {
+  const parsed = webhookArgs.safeParse(args);
+  return parsed.success ? `webhook:${parsed.data.webhook}` : null;
+};

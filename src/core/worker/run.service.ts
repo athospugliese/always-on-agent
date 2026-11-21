@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AgentService } from '../agent/agent.service';
+import { AgentService, type RunOptions } from '../agent/agent.service';
 import { AgentRunContext } from '../agent/run-context';
 import { AgentRepository } from '../agents/agent.repository';
 import {
@@ -56,6 +56,7 @@ import {
   requiredFileKey,
   requiredMemoryNotice,
   routineBudgetLimits,
+  routineScopeOf,
   type MemoryAccess,
   type RequiredFile,
   type Routine,
@@ -283,10 +284,7 @@ export class RunService {
         input.value.text,
         frame.session,
         frame.context,
-        frame.meter,
-        frame.guard,
-        frame.abort.signal,
-        frame.readOnly,
+        this.runOptions(frame),
       );
     });
   }
@@ -390,7 +388,7 @@ export class RunService {
       timezone: await this.timezones.timezoneFor(scope.orgId, scope.agentId, scope.personId),
     });
     return this.executeGuarded(frame, () =>
-      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter, frame.guard, frame.abort.signal, frame.readOnly),
+      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, this.runOptions(frame)),
     );
   }
 
@@ -741,6 +739,16 @@ export class RunService {
         await this.trigger.triggerTickAt(op.timer.id, op.timer.dueAt, new Date());
       }
     }
+  }
+
+  private runOptions(frame: RunFrame): RunOptions {
+    return {
+      meter: frame.meter,
+      guard: frame.guard,
+      signal: frame.abort.signal,
+      readOnly: frame.readOnly,
+      routineScope: frame.routine === null ? null : routineScopeOf(frame.routine, this.config.defaultReplyTo),
+    };
   }
 
   private runLimitsFor(routine: Routine | null): RunLimits {

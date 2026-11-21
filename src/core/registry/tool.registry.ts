@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Tool } from '@openai/agents';
-import type { SerializableRunContext } from '../agent/run-context';
+import type { AgentRunContext, SerializableRunContext } from '../agent/run-context';
 
 export type AgentTool = Tool<SerializableRunContext>;
 
@@ -10,7 +10,10 @@ export type ToolContribution = Readonly<{
   tools: ReadonlyArray<AgentTool>;
   writeTools?: ReadonlyArray<string>;
   replyTools?: ReadonlyArray<string>;
+  destinations?: Readonly<Record<string, DestinationOf>>;
 }>;
+
+export type DestinationOf = (args: unknown, context: AgentRunContext) => string | null;
 
 export const withoutWrites = (contributions: ReadonlyArray<ToolContribution>): ReadonlyArray<ToolContribution> =>
   contributions.flatMap((contribution) => {

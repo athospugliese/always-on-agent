@@ -4,7 +4,7 @@ import { EventRouter } from '../../core/registry/event.router';
 import { ToolRegistry } from '../../core/registry/tool.registry';
 import { describeMessage } from './chat.core';
 import { CHAT_INSTRUCTIONS } from './chat.prompt';
-import { sendTool } from './chat.tools';
+import { sendDestination, sendTool } from './chat.tools';
 
 @Module({})
 export class ChatModule implements OnModuleInit {
@@ -20,6 +20,7 @@ export class ChatModule implements OnModuleInit {
       tools: [sendTool],
       writeTools: [sendTool.name],
       replyTools: [sendTool.name],
+      destinations: { [sendTool.name]: sendDestination },
     });
     this.router.register({ kind: MESSAGE_RECEIVED, describe: (event: InboxEvent) => describeMessage(event) });
   }

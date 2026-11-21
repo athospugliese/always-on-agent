@@ -4,6 +4,8 @@ import {
   checkWriteAccess,
   FULL_MEMORY_ACCESS,
   missingRequiredFiles,
+  outsideRoutineScope,
+  routineScopeOf,
   readableScopes,
   requiredMemoryNotice,
   routineBudgetLimits,
@@ -56,5 +58,28 @@ describe('missingRequiredFiles', () => {
 
   it('tells the owner which files to fix', () => {
     expect(requiredMemoryNotice('bom-dia', [{ scope: 'person', path: 'profile.md' }])).toContain('person:profile.md');
+  });
+});
+
+describe('routine scope', () => {
+  const routine = {
+    allowedTools: ['send', 'webhook_post'],
+    allowedDestinations: ['webhook:anuncios', 'default'],
+    replyTo: { channel: 'discord', address: 'chan-routine' },
+  };
+  const scope = routineScopeOf(routine, { channel: 'discord', address: 'owner-dm' });
+
+  it('allows the reply target, the declared destinations and the default target', () => {
+    expect(scope.allowedDestinations).toEqual(['discord:chan-routine', 'webhook:anuncios', 'discord:owner-dm']);
+  });
+
+  it('asks for approval for a tool or a destination outside the scope', () => {
+    expect(outsideRoutineScope({ toolName: 'send', destination: 'discord:chan-routine' }, scope)).toBe(false);
+    expect(outsideRoutineScope({ toolName: 'webhook_post', destination: 'webhook:outro' }, scope)).toBe(true);
+    expect(outsideRoutineScope({ toolName: 'memory_write', destination: null }, scope)).toBe(true);
+  });
+
+  it('drops the default destination when there is no default target', () => {
+    expect(routineScopeOf(routine, null).allowedDestinations).toEqual(['discord:chan-routine', 'webhook:anuncios']);
   });
 });

@@ -24,12 +24,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - "Pare" interrompe a run em andamento daquela conversa: a run confere `stop_requests` a cada segundo, aborta pelo `AbortSignal`, descarta os efeitos em buffer, marca os eventos `cancelled` sem retry e avisa no canal. Sem run em andamento, o canal é avisado.
 - Pausar tudo e pausa por agente: com a org ou o agente pausados, o worker não começa runs (os eventos esperam `pending`), o scheduler não dispara os timers e o heartbeat não alerta. Ao retomar, as inboxes pendentes rodam e as ocorrências perdidas de schedule são puladas.
 - Modo só leitura da org ou do agente: a run monta o agente sem as tools de escrita declaradas pelas slices (`writeTools`), mantendo as que só respondem na conversa (`replyTools`, hoje o `send`).
+- Escopo da rotina como âncora da autorização: numa run de rotina, uma tool de escrita só roda sem nova aprovação se estiver em `allowed_tools` e o destino estiver em `allowed_destinations` ou for o `reply_to` da rotina. Qualquer outra escrita pede aprovação, mesmo que normalmente não pedisse. As slices declaram o destino de cada tool de escrita (`destinations`), e a decisão é função pura.
 
 ### Changed
 - O desfecho `completed` do registro de run se divide em `sent` (a run enfileirou mensagem) e `silent` (terminou sem mensagem). As linhas antigas foram migradas pelo que existe na outbox.
 - O agente não cancela pelo `timer_cancel` o timer de uma rotina; ele é gerido pelo import.
 - O parser de frontmatter (agentes e rotinas) virou um helper compartilhado do core.
 - O `continue` da 6c passa a ser reconhecido pelo classificador de controle, e não mais por comparação de texto dentro da run.
+- O `AgentService` recebe as opções da run (medidor, guarda, sinal, modo só leitura e escopo da rotina) num objeto só.
 
 ### Fixed
 - Um resultado de tool em texto que não passou de 40 KB não conta mais como cortado, e um resultado cortado entra uma vez só nos cortes da run, não uma vez por chamada ao modelo.

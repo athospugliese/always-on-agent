@@ -4,7 +4,7 @@ import { ToolRegistry } from '../../core/registry/tool.registry';
 import { parseWebhookConfig } from './webhooks.core';
 import { WEBHOOKS_INSTRUCTIONS } from './webhooks.prompt';
 import { WebhookSender } from './webhooks.sender';
-import { buildWebhookPostTool } from './webhooks.tools';
+import { buildWebhookPostTool, webhookDestination } from './webhooks.tools';
 
 @Module({ providers: [WebhookSender] })
 export class WebhooksModule implements OnModuleInit {
@@ -29,6 +29,7 @@ export class WebhooksModule implements OnModuleInit {
       instructions: WEBHOOKS_INSTRUCTIONS,
       tools: [webhookPost],
       writeTools: [webhookPost.name],
+      destinations: { [webhookPost.name]: webhookDestination },
     });
     this.logger.log(`webhooks configured: ${this.sender.names().join(', ') || 'none'}`);
   }

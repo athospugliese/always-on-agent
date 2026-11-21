@@ -5,6 +5,8 @@ import { parseToolArguments, type ApprovalRequest, type ApprovalVerdict } from '
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { ToolRegistry, withoutWrites } from '../registry/tool.registry';
+import type { RoutineScope } from '../routines/routine.core';
+import { withRoutineScope } from './routine-scope';
 import type { PostgresSession } from '../session/postgres-session';
 import type { RunGuard } from '../guards/run-guard';
 import type { RunMeter } from '../usage/run-meter';
@@ -18,6 +20,14 @@ import { toRunContext, type AgentRunContext, type SerializableRunContext } from 
 export const AGENT_MODEL = Symbol('AGENT_MODEL');
 
 export type AgentModelResolver = (alias: ModelAlias) => Model | Promise<Model>;
+
+export type RunOptions = Readonly<{
+  meter: RunMeter;
+  guard: RunGuard;
+  signal: AbortSignal;
+  readOnly: boolean;
+  routineScope: RoutineScope | null;
+}>;
 
 export const REJECTION_MESSAGE = 'O usuário rejeitou esta ação (ou o pedido expirou). Não tente de novo sem um novo pedido dele.';
 
@@ -45,13 +55,11 @@ export class AgentService {
     input: string,
     session: PostgresSession,
     context: AgentRunContext,
-    meter: RunMeter,
-    guard: RunGuard,
-    signal: AbortSignal,
-    readOnly = false,
+    options: RunOptions,
   ): Promise<RunOutcome> {
+    const { signal } = options;
     try {
-      const agent = await this.buildAgent(resolved, meter, guard, readOnly);
+      const agent = await this.buildAgent(resolved, options);
       session.excludeFromHistory(preamble);
       const items: AgentInputItem[] = [
         { role: 'user', content: preamble },
@@ -70,13 +78,11 @@ export class AgentService {
     verdicts: ReadonlyMap<string, ApprovalVerdict>,
     session: PostgresSession,
     context: AgentRunContext,
-    meter: RunMeter,
-    guard: RunGuard,
-    signal: AbortSignal,
-    readOnly = false,
+    options: RunOptions,
   ): Promise<RunOutcome> {
+    const { signal } = options;
     try {
-      const agent = await this.buildAgent(resolved, meter, guard, readOnly);
+      const agent = await this.buildAgent(resolved, options);
       const state = await RunState.fromStringWithContext(agent, savedState, new RunContext(toRunContext(context)), {
         contextStrategy: 'replace',
       });
@@ -107,19 +113,15 @@ export class AgentService {
     return { kind: 'failed', failure: classifyRunError(error), reason: errorReason(error) };
   }
 
-  private async buildAgent(
-    resolved: ResolvedAgent,
-    meter: RunMeter,
-    guard: RunGuard,
-    readOnly: boolean,
-  ): Promise<Agent<SerializableRunContext>> {
+  private async buildAgent(resolved: ResolvedAgent, options: RunOptions): Promise<Agent<SerializableRunContext>> {
     const selected = this.tools.select(resolved.version.toolNames);
-    const contributions = readOnly ? withoutWrites(selected) : selected;
+    const writable = options.readOnly ? withoutWrites(selected) : selected;
+    const contributions = options.routineScope === null ? writable : withRoutineScope(writable, options.routineScope);
     const model = await this.resolveModel(resolved.version.model);
     return new Agent<SerializableRunContext>({
       name: resolved.identity.slug,
       instructions: buildInstructions(resolved.version.instructions, contributions),
-      model: new MeteredModel(model, meter, guard),
+      model: new MeteredModel(model, options.meter, options.guard),
       tools: contributions.flatMap((contribution) => [...contribution.tools]),
     });
   }

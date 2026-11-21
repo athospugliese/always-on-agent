@@ -1,6 +1,6 @@
 import { tool } from '@openai/agents';
 import { z } from 'zod';
-import { runtimeOf } from '../../core/agent/run-context';
+import { runtimeOf, type AgentRunContext } from '../../core/agent/run-context';
 import { describeSendError, planSend } from '../../core/outbox/outbox.core';
 import { MAX_MESSAGE_LENGTH } from './chat.core';
 import { toolFailure } from '../../core/guards/tool-failure.core';
@@ -22,3 +22,6 @@ export const sendTool = tool({
     return 'Mensagem na fila da outbox.';
   },
 });
+
+export const sendDestination = (_args: unknown, context: AgentRunContext): string | null =>
+  context.replyTo === null ? null : `${context.replyTo.channel}:${context.replyTo.address}`;

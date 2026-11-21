@@ -6,7 +6,7 @@ import { Test } from '@nestjs/testing';
 import type { Queue } from 'bullmq';
 import { Usage, UserError, type AgentOutputItem } from '@openai/agents';
 import { assistantMessage, functionCall, modelError, ScriptedModel } from '@openai/agents/testing';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGENT_MODEL } from './core/agent/agent.service';
 import { AgentRepository } from './core/agents/agent.repository';
@@ -733,7 +733,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       'reply_to: discord:chan-routine',
       'memory:',
       '  person: read_only',
-      'allowed_tools: [send]',
+      'allowed_tools: [send, memory_write]',
       '---',
       '',
       'Revise as notas e avise só se houver pendência.',
@@ -925,6 +925,39 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await waitFor(async () => (await retry())?.status === 'failed');
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     expect(await failures()).toHaveLength(1);
+  });
+
+  it('asks for approval when a routine writes outside its declared scope', async () => {
+    const routine = await importRoutine(['reply_to: discord:chan-scope', 'allowed_tools: [send]']);
+    model.enqueue([
+      functionCall('timer_followup', { note: 'fora do escopo', in_minutes: 10, at: null }, { callId: `call-${randomUUID()}` }),
+    ]);
+    await fireRoutine(routine.id);
+    await waitFor(async () => (await sessionOf(routine.conversationId))?.status === 'awaiting_approval');
+
+    const [request] = await db
+      .select()
+      .from(approvals)
+      .where(and(eq(approvals.conversationId, routine.conversationId), eq(approvals.status, 'pending')));
+    expect(request?.toolName).toBe('timer_followup');
+    expect(await db.select().from(timers).where(and(eq(timers.conversationId, routine.conversationId), eq(timers.kind, 'followup')))).toHaveLength(0);
+
+    model.enqueue(...replyTurn('lembrete criado'));
+    await inbox.enqueue({
+      scope: scopeOf(routine.conversationId),
+      source: 'discord',
+      sourceId: `interaction:scope-ok-${routine.id}`,
+      kind: 'approval.decided',
+      schemaVersion: 2,
+      payload: {
+        approvalId: request?.id ?? '',
+        verdict: 'approved',
+        decidedBy: 'owner',
+        replyTo: { channel: 'discord', address: 'chan-scope' },
+      },
+    });
+    await waitFor(async () => (await sessionOf(routine.conversationId))?.status === 'active');
+    expect(await db.select().from(timers).where(and(eq(timers.conversationId, routine.conversationId), eq(timers.kind, 'followup')))).toHaveLength(1);
   });
 
   it('skips a routine run without calling the model when a required file is missing', async () => {
