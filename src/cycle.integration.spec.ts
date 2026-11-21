@@ -994,6 +994,40 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(await failures()).toHaveLength(1);
   });
 
+  it('releases a routine paused in the home conversation with a continue sent from the channel', async () => {
+    const routine = await importRoutine(['reply_to: discord:chan-home', 'max_duration_ms: 1']);
+    await fireRoutine(routine.id);
+    await waitFor(async () => (await sessionOf(routine.conversationId))?.status === 'paused');
+    await db.update(routines).set({ maxDurationMs: null }).where(eq(routines.id, routine.id));
+
+    const channelConversation = conversation();
+    model.enqueue(...replyTurn('seguindo no canal'), ...replyTurn('rotina retomada'));
+    await inbox.enqueue(message(channelConversation, `home-go-${channelConversation}`, 'continue'));
+    await waitFor(async () => (await sessionOf(routine.conversationId))?.status === 'active');
+    const released = (await eventsOf(routine.conversationId)).find((event) => event.source === 'control');
+    expect(released).toMatchObject({ controlIntent: 'continue' });
+    await waitFor(async () => (await eventsOf(routine.conversationId)).every((event) => event.status === 'done'));
+  });
+
+  it('stops a routine run in the home conversation with "<agente> pare" sent from the channel', async () => {
+    const routine = await importRoutine(['reply_to: discord:chan-home-stop']);
+    model.enqueue({
+      type: 'responder',
+      respond: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+        return [functionCall('send', { text: 'não deveria sair' }, { callId: `call-${randomUUID()}` })];
+      },
+    });
+    await fireRoutine(routine.id);
+    await waitFor(async () => (await eventsOf(routine.conversationId)).some((event) => event.status === 'processing'));
+    const channelConversation = conversation();
+    await inbox.enqueue(message(channelConversation, `home-stop-${channelConversation}`, 'tester pare'));
+    await waitFor(async () =>
+      (await eventsOf(routine.conversationId)).some((event) => event.kind === 'timer.due' && event.status === 'cancelled'),
+    );
+    expect((await textsOf(routine.conversationId)).includes('não deveria sair')).toBe(false);
+  });
+
   it('asks for approval when a routine writes outside its declared scope', async () => {
     const routine = await importRoutine(['reply_to: discord:chan-scope', 'allowed_tools: [send]']);
     model.enqueue([
@@ -1048,7 +1082,10 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       (row.body as { text: string }).text.includes('person:nao-existe.md'),
     );
     expect(notice?.body).toMatchObject({ address: 'owner-dm' });
-    const due = (await eventsOf(routine.conversationId)).filter((event) => event.kind === 'timer.due');
+    const due = (await eventsOf(routine.conversationId)).filter(
+      (event) => event.kind === 'timer.due' && (event.payload as { routineId?: string }).routineId === routine.id,
+    );
+    expect(due.length).toBeGreaterThan(0);
     expect(due.every((event) => event.status === 'done')).toBe(true);
   });
 

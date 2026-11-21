@@ -37,6 +37,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Um resultado de tool em texto que não passou de 40 KB não conta mais como cortado, e um resultado cortado entra uma vez só nos cortes da run, não uma vez por chamada ao modelo.
 - As escritas `after_delivery` só dependem das mensagens do agente: os avisos do sistema (pausa, orçamento, anti-loop, controle) saem com `carries_effects = false` e não liberam a escrita. Numa run `paused` ou `stopped` elas são descartadas, e numa run `deferred` vão no `pending_state` e voltam para a mensagem da run retomada.
 - Uma escrita `after_delivery` entregue com atraso não sobrescreve o arquivo se ele foi gravado depois; ela fica `discarded`. O `outbox.failed` lista os paths das escritas descartadas.
+- Uma rotina pausada na conversa própria do agente não fica mais presa: o `continue` mandado no canal também libera a sessão pausada da conversa `home` daquele agente.
+- "<agente> pare" para a run daquele agente em qualquer conversa, inclusive a de uma rotina. Um "pare" sem run em andamento é consumido na hora, e um "pare" que chega no fim da run é conferido uma última vez antes do commit.
+- Uma retomada de aprovação abortada pelo teto de duração rejeita a ação com aviso, em vez de deixar a conversa pausada sem o estado pendente. Com o modo só leitura ligado, uma aprovação pendente é rejeitada com aviso.
 
 ## [0.8.0] - 2026-11-21
 

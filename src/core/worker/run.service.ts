@@ -91,6 +91,7 @@ import {
 
 const RETRY_DELAY_MS = 5_000;
 const STOP_POLL_MS = 1_000;
+const READ_ONLY_REASON = 'O modo só leitura está ligado; peça de novo depois do "modo escrita".';
 
 export type RunResult = 'idle' | 'committed' | 'retry' | 'failed';
 
@@ -373,6 +374,9 @@ export class RunService {
         describeAgentLookupError(resumeAgent.error),
       );
     }
+    if (isReadOnly(await this.controls.controlsFor(base.orgId, base.agentId))) {
+      return this.abandonPending(base, active.identity, pending, sessionId, claimed, replyTo, READ_ONLY_REASON);
+    }
     this.logger.log(
       `run resume run=${runId} agent=${active.identity.slug} version=${String(resumeAgent.value.version.version)} decisions=${String(plan.verdicts.size)}`,
     );
@@ -525,7 +529,12 @@ export class RunService {
     }, hardAbortAfterMs(this.runLimitsFor(frame.routine)));
     const stopWatch = this.watchStops(frame);
     try {
-      return await this.apply(frame, await execute());
+      const outcome = await execute();
+      clearInterval(stopWatch);
+      const stoppedLate =
+        !frame.abort.signal.aborted &&
+        (await this.stops.consumeFor(frame.scope.conversationId, frame.scope.agentId, frame.startedAt));
+      return await this.apply(frame, stoppedLate ? { kind: 'aborted', reason: 'stop' } : outcome);
     } catch (error: unknown) {
       const abort = planAbort(
         maxAttemptsOf(frame.claimed.map((event) => event.attempts)),
@@ -574,13 +583,19 @@ export class RunService {
 
   private async abortRun(frame: RunFrame, reason: RunAbortReason): Promise<void> {
     const eventIds = frame.claimed.map((event) => event.id);
-    const plan = planAbortedRun(reason, frame.meter.costUsd(), this.config.budget);
+    const plan = planAbortedRun(reason, frame.meter.costUsd(), this.config.budget, frame.resuming);
     const notices = budgetNoticeDrafts([plan.notice], frame.context.replyTo);
     await this.db.transaction(async (tx) => {
-      if (plan.events === 'release') {
-        await this.inbox.releaseWith(tx, eventIds);
-      } else {
-        await this.inbox.markCancelled(tx, eventIds);
+      switch (plan.events) {
+        case 'release':
+          await this.inbox.releaseWith(tx, eventIds);
+          break;
+        case 'cancel':
+          await this.inbox.markCancelled(tx, eventIds);
+          break;
+        case 'done':
+          await this.inbox.markDone(tx, eventIds);
+          break;
       }
       const nextState = planSessionState({
         deferredState: null,

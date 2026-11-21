@@ -71,17 +71,34 @@ export const distinctDrafts = (drafts: ReadonlyArray<OutboxDraft>): ReadonlyArra
 
 export const STOP_NOTICE = 'Parei a run como você pediu. Nada do que ela fez foi aplicado.';
 
+export const RESUME_TIMEOUT_NOTICE =
+  'A ação aprovada não terminou dentro do teto de duração e não foi aplicada. Peça de novo se ainda quiser.';
+
 export type AbortedRunPlan = Readonly<{
-  events: 'release' | 'cancel';
+  events: 'release' | 'cancel' | 'done';
   pause: PauseReason | null;
-  outcome: 'paused' | 'stopped';
+  outcome: 'paused' | 'stopped' | 'failed';
   notice: string;
   cut: RunCut;
 }>;
 
-export const planAbortedRun = (reason: 'duration' | 'stop', spentUsd: number, limits: BudgetLimits): AbortedRunPlan => {
+export const planAbortedRun = (
+  reason: 'duration' | 'stop',
+  spentUsd: number,
+  limits: BudgetLimits,
+  resuming = false,
+): AbortedRunPlan => {
   switch (reason) {
     case 'duration':
+      if (resuming) {
+        return {
+          events: 'done',
+          pause: null,
+          outcome: 'failed',
+          notice: RESUME_TIMEOUT_NOTICE,
+          cut: { kind: 'duration', detail: 'retomada de aprovação abortada no meio de uma chamada' },
+        };
+      }
       return {
         events: 'release',
         pause: 'duration',

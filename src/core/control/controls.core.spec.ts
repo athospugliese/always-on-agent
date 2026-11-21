@@ -6,7 +6,7 @@ const resolve = (slug: string): string | null => (slug === 'arquivista' ? 'agent
 describe('planControl', () => {
   it('maps each intent to its effect, on the event agent by default', () => {
     expect(planControl({ intent: 'none', target: null }, 'agent-1', resolve)).toEqual({ kind: 'run', intent: 'none' });
-    expect(planControl({ intent: 'stop', target: null }, 'agent-1', resolve)).toEqual({ kind: 'stop', agentId: 'agent-1' });
+    expect(planControl({ intent: 'stop', target: null }, 'agent-1', resolve)).toEqual({ kind: 'stop', agentId: 'agent-1', anyConversation: false });
     expect(planControl({ intent: 'pause_all', target: null }, 'agent-1', resolve)).toEqual({ kind: 'org', flag: 'paused', value: true });
     expect(planControl({ intent: 'read_only_on', target: null }, 'agent-1', resolve)).toEqual({ kind: 'org', flag: 'read_only', value: true });
   });
@@ -25,14 +25,19 @@ describe('planControl', () => {
       value: false,
     });
     expect(planControl({ intent: 'stop', target: 'fantasma' }, 'agent-1', resolve)).toEqual({ kind: 'unknownAgent', target: 'fantasma' });
+    expect(planControl({ intent: 'stop', target: 'arquivista' }, 'agent-1', resolve)).toEqual({
+      kind: 'stop',
+      agentId: 'agent-2',
+      anyConversation: true,
+    });
   });
 });
 
 describe('controlNotice', () => {
   it('confirms what it understood and says when there was nothing to stop', () => {
     expect(controlNotice({ kind: 'org', flag: 'paused', value: true }, true, 'Ferrobô')).toContain('retomar tudo');
-    expect(controlNotice({ kind: 'stop', agentId: 'a' }, false, 'Ferrobô')).toContain('Não havia nenhuma run');
-    expect(controlNotice({ kind: 'stop', agentId: 'a' }, true, 'Ferrobô')).toBeNull();
+    expect(controlNotice({ kind: 'stop', agentId: 'a', anyConversation: false }, false, 'Ferrobô')).toContain('Não havia nenhuma run');
+    expect(controlNotice({ kind: 'stop', agentId: 'a', anyConversation: false }, true, 'Ferrobô')).toBeNull();
     expect(controlNotice({ kind: 'run', intent: 'none' }, false, 'Ferrobô')).toBeNull();
   });
 });

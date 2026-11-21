@@ -102,13 +102,41 @@ export class InboxRepository {
     return rows.map((row) => row.id);
   }
 
-  async isRunning(key: InboxKey): Promise<boolean> {
+  async isRunning(agentId: string, conversationId: string | null): Promise<boolean> {
     const rows = await this.db
       .select({ id: events.id })
       .from(events)
-      .where(and(matchesKey(key), eq(events.status, 'processing')))
+      .where(
+        and(
+          eq(events.agentId, agentId),
+          conversationId === null ? undefined : eq(events.conversationId, conversationId),
+          eq(events.status, 'processing'),
+        ),
+      )
       .limit(1);
     return rows.length > 0;
+  }
+
+  async insertClassified(executor: Executor, event: NewEvent, id: string, intent: string): Promise<boolean> {
+    const inserted = await executor
+      .insert(events)
+      .values({
+        id,
+        orgId: event.scope.orgId,
+        agentId: event.scope.agentId,
+        conversationId: event.scope.conversationId,
+        personId: event.scope.personId,
+        source: event.source,
+        sourceId: event.sourceId,
+        kind: event.kind,
+        schemaVersion: event.schemaVersion,
+        payload: event.payload,
+        classifiedAt: sql`now()`,
+        controlIntent: intent,
+      })
+      .onConflictDoNothing({ target: [events.agentId, events.source, events.sourceId] })
+      .returning({ id: events.id });
+    return inserted.length > 0;
   }
 
   async pendingOf(key: InboxKey): Promise<ReadonlyArray<InboxEvent>> {

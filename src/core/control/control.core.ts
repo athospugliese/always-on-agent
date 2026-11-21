@@ -17,6 +17,8 @@ export type ControlIntent = (typeof CONTROL_INTENTS)[number];
 
 export const CONTROL_CONFIDENCE = 0.8;
 
+export const CONTROL_SOURCE = 'control';
+
 export type ControlClassification = Readonly<{ intent: ControlIntent; target: string | null; confidence: number }>;
 
 export type AgentName = Readonly<{ slug: string; displayName: string }>;

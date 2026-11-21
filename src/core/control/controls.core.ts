@@ -12,7 +12,7 @@ export const isReadOnly = (controls: Controls): boolean => controls.orgReadOnly 
 
 export type ControlEffect =
   | Readonly<{ kind: 'run'; intent: 'none' | 'continue' }>
-  | Readonly<{ kind: 'stop'; agentId: string }>
+  | Readonly<{ kind: 'stop'; agentId: string; anyConversation: boolean }>
   | Readonly<{ kind: 'org'; flag: ControlFlag; value: boolean }>
   | Readonly<{ kind: 'agent'; agentId: string; flag: ControlFlag; value: boolean }>
   | Readonly<{ kind: 'unknownAgent'; target: string }>;
@@ -32,7 +32,7 @@ export const planControl = (
     case 'continue':
       return { kind: 'run', intent: decision.intent };
     case 'stop':
-      return { kind: 'stop', agentId };
+      return { kind: 'stop', agentId, anyConversation: decision.target !== null };
     case 'pause_all':
       return { kind: 'org', flag: 'paused', value: true };
     case 'resume_all':

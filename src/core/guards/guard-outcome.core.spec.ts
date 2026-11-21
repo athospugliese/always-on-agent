@@ -46,4 +46,8 @@ describe('planAbortedRun', () => {
   it('cancels the events of a run stopped by the person and keeps the conversation active', () => {
     expect(planAbortedRun('stop', 0.01, limits)).toMatchObject({ events: 'cancel', pause: null, outcome: 'stopped' });
   });
+
+  it('rejects an approved action whose resumed run timed out, instead of pausing without the pending state', () => {
+    expect(planAbortedRun('duration', 0.01, limits, true)).toMatchObject({ events: 'done', pause: null, outcome: 'failed' });
+  });
 });

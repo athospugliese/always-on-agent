@@ -6,9 +6,10 @@ import { inboxKeyOf, RUN_PRIORITY } from '../inbox/inbox.core';
 import { InboxRepository } from '../inbox/inbox.repository';
 import type { InboxEvent } from '../inbox/inbox.types';
 import { OutboxRepository } from '../outbox/outbox.repository';
+import { SessionRepository } from '../session/session.repository';
 import { TriggerService } from '../trigger/trigger.service';
 import { CONTROL_CLASSIFIER, type ControlClassifier } from './control-classifier';
-import { classifyByRules, decideControl, messageTextOf, type ControlIntent } from './control.core';
+import { classifyByRules, CONTROL_SOURCE, decideControl, messageTextOf, type ControlIntent } from './control.core';
 import { ControlRepository } from './control.repository';
 import { controlNotice, planControl, replyTargetOfMessage, type ControlEffect } from './controls.core';
 import { StopRequestRepository } from './stop-request.repository';
@@ -26,6 +27,7 @@ export class ControlService {
     private readonly stops: StopRequestRepository,
     private readonly outbox: OutboxRepository,
     private readonly trigger: TriggerService,
+    private readonly sessions: SessionRepository,
   ) {}
 
   async classify(eventId: string): Promise<void> {
@@ -47,6 +49,9 @@ export class ControlService {
     if (effect.kind === 'run') {
       if (await this.inbox.classify(this.db, event.id, effect.intent, false)) {
         await this.trigger.triggerRun(inboxKeyOf(event.scope), RUN_PRIORITY.person);
+        if (effect.intent === 'continue') {
+          await this.releaseHome(event);
+        }
       }
       return;
     }
@@ -80,6 +85,34 @@ export class ControlService {
     }
   }
 
+  private async releaseHome(event: InboxEvent): Promise<void> {
+    const agent = await this.agents.resolve(event.scope.agentId);
+    if (!agent.ok) {
+      return;
+    }
+    const home = agent.value.identity.homeConversationId;
+    if (home === event.scope.conversationId || !(await this.sessions.isPaused(event.scope.agentId, home))) {
+      return;
+    }
+    const released = await this.inbox.insertClassified(
+      this.db,
+      {
+        scope: { ...event.scope, conversationId: home },
+        source: CONTROL_SOURCE,
+        sourceId: `continue:${event.id}`,
+        kind: event.kind,
+        schemaVersion: event.schemaVersion,
+        payload: event.payload,
+      },
+      randomUUID(),
+      'continue',
+    );
+    if (released) {
+      this.logger.log(`control continue released the home conversation agent=${event.scope.agentId}`);
+      await this.trigger.triggerRun({ agentId: event.scope.agentId, conversationId: home }, RUN_PRIORITY.person);
+    }
+  }
+
   private pauses(effect: ControlEffect): boolean {
     return (effect.kind === 'org' || effect.kind === 'agent') && effect.flag === 'paused' && effect.value;
   }
@@ -87,13 +120,15 @@ export class ControlService {
   private async applyEffect(tx: Transaction, event: InboxEvent, effect: ControlEffect): Promise<boolean> {
     switch (effect.kind) {
       case 'stop': {
-        await this.stops.insert(tx, randomUUID(), {
-          orgId: event.scope.orgId,
-          conversationId: event.scope.conversationId,
-          agentId: effect.agentId,
-          eventId: event.id,
-        });
-        return this.inbox.isRunning({ agentId: effect.agentId, conversationId: event.scope.conversationId });
+        const conversationId = effect.anyConversation ? null : event.scope.conversationId;
+        const running = await this.inbox.isRunning(effect.agentId, conversationId);
+        await this.stops.insert(
+          tx,
+          randomUUID(),
+          { orgId: event.scope.orgId, conversationId, agentId: effect.agentId, eventId: event.id },
+          !running,
+        );
+        return running;
       }
       case 'org':
         return this.controls.setOrgFlag(tx, event.scope.orgId, effect.flag, effect.value, event.scope.personId);
