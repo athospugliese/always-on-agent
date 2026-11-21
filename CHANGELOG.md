@@ -19,6 +19,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - `memory_write` com `after_delivery: true`: a escrita só vale se as mensagens da run forem entregues. Ela fica em `pending_memory_writes`, e o dispatcher a aplica na mesma transação do `markSent` da última mensagem da run, respeitando o fencing do lease. Uma falha definitiva de qualquer mensagem da run descarta as escritas. Se a run não envia nada, a escrita vale no commit da run.
 - Falha definitiva de entrega volta ao agente: o `markFailed` grava, na mesma transação, o evento `outbox.failed` na inbox da conversa de origem, com o texto que não chegou e o motivo, e dispara a run. A resposta a um `outbox.failed` sai com `notify_on_failure` desligado, para uma nova falha não gerar outro evento.
 - Heartbeat das rotinas no sweep: cada ocorrência vencida há mais de `ROUTINE_HEARTBEAT_MS` (15 min) sem run registrada em `run_usage` manda um alerta ao dono pela outbox (`alert_to` da rotina ou `DEFAULT_REPLY_TARGET`), uma vez por ocorrência (`routine_alerts`). Olha no máximo um dia para trás e nunca antes da última mudança da rotina.
+- Memória exigida pela rotina (`required_files`): se um arquivo não existe ou está vazio, a run termina sem chamar o modelo, registra o corte `requiredMemory` e avisa o dono, em vez de rodar com valores padrão.
 
 ### Changed
 - O desfecho `completed` do registro de run se divide em `sent` (a run enfileirou mensagem) e `silent` (terminou sem mensagem). As linhas antigas foram migradas pelo que existe na outbox.

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { MemoryScope } from '../memory/memory.core';
-import { checkWriteAccess, FULL_MEMORY_ACCESS, readableScopes, routineBudgetLimits } from './routine.core';
+import {
+  checkWriteAccess,
+  FULL_MEMORY_ACCESS,
+  missingRequiredFiles,
+  readableScopes,
+  requiredMemoryNotice,
+  routineBudgetLimits,
+} from './routine.core';
 
 const scopes: ReadonlyArray<MemoryScope> = [
   { kind: 'org', orgId: 'o' },
@@ -29,5 +36,25 @@ describe('routine memory access', () => {
     const limits = { perRunUsd: 0.25, monthlyUsd: 10, autoReleases: 2 };
     expect(routineBudgetLimits(limits, 0.05)).toEqual({ ...limits, perRunUsd: 0.05, autoReleases: 0, capReason: 'routine_budget' });
     expect(routineBudgetLimits(limits, null)).toBe(limits);
+  });
+});
+
+describe('missingRequiredFiles', () => {
+  const required = [
+    { scope: 'person' as const, path: 'profile.md' },
+    { scope: 'agent' as const, path: 'notes/fontes.md' },
+  ];
+
+  it('flags files that are absent or empty', () => {
+    const loaded = new Map([
+      ['person:profile.md', '   '],
+      ['agent:notes/fontes.md', 'hn, discord'],
+    ]);
+    expect(missingRequiredFiles(required, loaded)).toEqual([{ scope: 'person', path: 'profile.md' }]);
+    expect(missingRequiredFiles(required, new Map())).toEqual(required);
+  });
+
+  it('tells the owner which files to fix', () => {
+    expect(requiredMemoryNotice('bom-dia', [{ scope: 'person', path: 'profile.md' }])).toContain('person:profile.md');
   });
 });

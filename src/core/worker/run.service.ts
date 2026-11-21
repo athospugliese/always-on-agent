@@ -52,9 +52,13 @@ import {
 } from '../guards/limits.core';
 import {
   FULL_MEMORY_ACCESS,
+  missingRequiredFiles,
   readableScopes,
+  requiredFileKey,
+  requiredMemoryNotice,
   routineBudgetLimits,
   type MemoryAccess,
+  type RequiredFile,
   type Routine,
 } from '../routines/routine.core';
 import { RoutineRepository } from '../routines/routine.repository';
@@ -253,6 +257,13 @@ export class RunService {
       routineCapUsd: await this.routineCap(routine),
       timezone,
     });
+    if (routine !== null) {
+      const missing = missingRequiredFiles(routine.requiredFiles, await this.loadRequired(scope, routine));
+      if (missing.length > 0) {
+        await this.stopForRequiredMemory(frame, routine, missing);
+        return 'committed';
+      }
+    }
     return this.executeGuarded(frame, async () => {
       const preamble = buildMemoryPreamble(await this.loadMemory(scope, frame.context.scope.memoryAccess));
       return this.agent.execute(
@@ -266,6 +277,43 @@ export class RunService {
         frame.abort.signal,
       );
     });
+  }
+
+  private async loadRequired(scope: EventScope, routine: Routine): Promise<ReadonlyMap<string, string | null>> {
+    const loaded = new Map<string, string | null>();
+    for (const file of routine.requiredFiles) {
+      const memoryScope = readScopesFor(scope).find((candidate) => candidate.kind === file.scope);
+      const files = memoryScope === undefined ? new Map<string, string>() : await this.memory.load(memoryScope, [file.path]);
+      loaded.set(requiredFileKey(file), files.get(file.path) ?? null);
+    }
+    return loaded;
+  }
+
+  private async stopForRequiredMemory(
+    frame: RunFrame,
+    routine: Routine,
+    missing: ReadonlyArray<RequiredFile>,
+  ): Promise<void> {
+    const target = routine.alertTo ?? this.config.defaultReplyTo;
+    const notices = budgetNoticeDrafts([requiredMemoryNotice(routine.slug, missing)], target);
+    await this.db.transaction(async (tx) => {
+      await this.inbox.markDone(tx, frame.claimed.map((event) => event.id));
+      await this.outbox.insertDrafts(
+        tx,
+        frame.scope,
+        frame.runId,
+        notices,
+        { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
+        false,
+      );
+      await this.recordUsage(frame, 'failed', tx, [
+        { kind: 'requiredMemory', detail: missing.map(requiredFileKey).join(', ') },
+      ]);
+    });
+    if (notices.length > 0) {
+      await this.trigger.triggerDispatch();
+    }
+    this.logger.warn(`run skipped run=${frame.runId} routine=${routine.slug} missing=${missing.map(requiredFileKey).join(',')}`);
   }
 
   private async loadMemory(scope: EventScope, access: MemoryAccess): Promise<ReadonlyArray<ScopedMemory>> {

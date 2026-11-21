@@ -48,3 +48,14 @@ export const describeMemoryAccessError = (error: MemoryAccessError): string =>
 
 export const routineBudgetLimits = (limits: BudgetLimits, routineCapUsd: number | null): BudgetLimits =>
   routineCapUsd === null ? limits : { ...limits, perRunUsd: routineCapUsd, autoReleases: 0, capReason: 'routine_budget' };
+
+export const requiredFileKey = (file: RequiredFile): string => `${file.scope}:${file.path}`;
+
+export const missingRequiredFiles = (
+  required: ReadonlyArray<RequiredFile>,
+  loaded: ReadonlyMap<string, string | null>,
+): ReadonlyArray<RequiredFile> =>
+  required.filter((file) => (loaded.get(requiredFileKey(file)) ?? '').trim().length === 0);
+
+export const requiredMemoryNotice = (slug: string, missing: ReadonlyArray<RequiredFile>): string =>
+  `A rotina ${slug} não rodou: não consegui ler ${missing.map(requiredFileKey).join(', ')}. Ela não roda com valores padrão no lugar das suas preferências; crie ou corrija esses arquivos.`;

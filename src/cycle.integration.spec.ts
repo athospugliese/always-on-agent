@@ -817,6 +817,10 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const [receipt] = await db.select().from(runUsage).where(eq(runUsage.routineId, routine.id));
     expect(receipt).toMatchObject({ outcome: 'paused', initiatorKind: 'routine' });
     expect(receipt?.cuts).toEqual([{ kind: 'duration', detail: 'pausa' }]);
+    await db
+      .update(sessions)
+      .set({ status: 'active', pauseReason: null })
+      .where(eq(sessions.conversationId, routine.conversationId));
   });
 
   type ProbeOutcome = 'ok' | 'fail';
@@ -907,6 +911,31 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await waitFor(async () => (await retry())?.status === 'failed');
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     expect(await failures()).toHaveLength(1);
+  });
+
+  it('skips a routine run without calling the model when a required file is missing', async () => {
+    const routine = await importRoutine([
+      'reply_to: discord:chan-required',
+      'alert_to: discord:owner-dm',
+      'required_files:',
+      '  - person:nao-existe.md',
+    ]);
+    const callsBefore = model.calls.length;
+    await fireRoutine(routine.id);
+    const receiptsOf = () => db.select().from(runUsage).where(eq(runUsage.routineId, routine.id));
+    await waitFor(async () => (await receiptsOf()).length === 1);
+
+    expect(model.calls.length).toBe(callsBefore);
+    expect((await receiptsOf())[0]).toMatchObject({
+      outcome: 'failed',
+      cuts: [{ kind: 'requiredMemory', detail: 'person:nao-existe.md' }],
+    });
+    const notice = (await outboxOf(routine.conversationId)).find((row) =>
+      (row.body as { text: string }).text.includes('person:nao-existe.md'),
+    );
+    expect(notice?.body).toMatchObject({ address: 'owner-dm' });
+    const due = (await eventsOf(routine.conversationId)).filter((event) => event.kind === 'timer.due');
+    expect(due.every((event) => event.status === 'done')).toBe(true);
   });
 
   it('alerts the owner once for a routine occurrence that never ran', async () => {
