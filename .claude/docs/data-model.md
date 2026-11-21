@@ -71,13 +71,32 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | display_name | text | nome exibido no Discord (webhook `username`) |
 | avatar_url | text null | webhook `avatar_url` |
 | home_conversation_id | uuid | conversa própria do agente; rotinas e backfill usam ela |
-| status | text | `active` / `disabled` |
+| status | text | `active` / `disabled` / `archived` (ciclo de vida, abaixo) |
 | paused | bool default false | pausa só este agente: os eventos dele esperam `pending` |
 | read_only | bool default false | só leitura só para este agente |
 | created_at / updated_at | timestamptz | |
 
 - `UNIQUE (org_id, slug)`.
-- Um agente `disabled` não recebe evento: o roteamento o ignora.
+- `CHECK (status in ('active', 'disabled', 'archived'))`.
+- Uma linha de `agents` nunca é apagada: sessões, memória, `run_usage`, rotinas, timers e outbox apontam para ela.
+
+### Ciclo de vida do agente
+
+| Estado | Como entra | Quem muda | O `.md` |
+|---|---|---|---|
+| `active` | import de `agents/<slug>.md` (`npm run seed`) | | existe |
+| `disabled` | desligado à mão, para voltar depois | comando explícito | continua existindo; o import segue criando versões, sem mexer no `status` |
+| `archived` | aposentado | comando explícito | foi removido; o import recusa um arquivo com o slug de um agente arquivado até ele ser desarquivado |
+
+- `paused` e `read_only` (fatia 7) são controles de operação de um agente `active`, mudados por mensagem. `status` é o ciclo de vida, mudado só por comando. São independentes: desarquivar não mexe em `paused`.
+- Um agente que não está `active` (`disabled` ou `archived`):
+  - não aparece em `AgentDirectory.listActive`, então o roteamento e o classificador de controle não o enxergam e ele não recebe evento novo;
+  - não dispara timer nem rotina: o scheduler filtra `agents.status = 'active'` no SQL dos timers vencidos, junto do filtro de pausa. Os timers continuam `active`; ao voltar, ocorrências perdidas de schedule seguem a política atual (pular);
+  - não começa run: os eventos `pending` dele ficam como estão, sem retry. O worker não faz claim e o sweep não redispara a inbox;
+  - o heartbeat não alerta as rotinas dele.
+- `resolve` devolve `agentDisabled` ou `agentArchived`; `resolveVersion` também, então uma aprovação pendente de um agente arquivado não é retomada (expira em 24 h, como rejeição).
+- Remover `agents/<slug>.md` não muda o `status`. O import lista os agentes `active` ou `disabled` do banco que ficaram sem arquivo e só avisa; arquivar é sempre um comando explícito.
+- A diferença entre `disabled` e `archived` é a intenção e o import: `disabled` espera voltar e mantém o arquivo; `archived` saiu do catálogo, não gera o aviso de "sem arquivo" e bloqueia a reutilização do slug por engano.
 - O ponteiro para a versão ativa fica em `agent_active_versions`, e não como coluna aqui, para não criar FK circular entre `agents` e `agent_versions`.
 
 ## agent_versions
@@ -88,14 +107,17 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | agent_id | uuid FK agents | |
 | version | int | sequencial por agente, a partir de 1 |
 | instructions | text | prompt base |
+| description | text | ficha do agente: 1 a 2 frases sobre o que ele faz e quando chamá-lo. Lida pelo roteamento e pela delegação |
 | model | text | alias `fast` / `strong`, resolvido por run a partir de `OPENAI_MODEL_FAST` e `OPENAI_MODEL_STRONG` |
 | tool_names | text[] | subconjunto do `ToolRegistry` global |
 | tool_config | jsonb | configuração por tool: um objeto por nome de tool, no formato do schema `config` da própria tool (ex.: `{ "webhook_post": { "webhooks": ["releases"] } }`). Lida a cada run e validada no seed, na subida da app e na montagem do agente; trecho inválido ou para tool não selecionada falha a run como erro de configuração. Detalhes em `tools.md` |
 | created_at | timestamptz | |
 
-- `UNIQUE (agent_id, version)`. Linhas **imutáveis**: mudar instruções ou tools cria uma versão nova e move o ponteiro.
-- Import e export em Markdown com frontmatter (`agents/<slug>.md`): o frontmatter traz `slug`, `display_name`, `model`, `tools` e `tool_config`, e o corpo do arquivo é o `instructions`. O banco continua sendo a fonte da verdade.
-- O agente do SDK é montado por run a partir da versão ativa.
+- `UNIQUE (agent_id, version)`. Linhas **imutáveis**: mudar a ficha, as instruções, o modelo ou as tools cria uma versão nova e move o ponteiro.
+- `description` fica na versão, e não em `agents`, porque muda o comportamento (quem é escolhido pelo roteamento): precisa de histórico, de rollback pelo ponteiro e do portão de eval da fatia 9b. `display_name` e `avatar_url` são aparência e continuam em `agents`.
+- Migration: `description text not null default ''`, e o default é removido na mesma migration. As versões que já existem ficam com a ficha vazia (linhas imutáveis, sem backfill de texto); o primeiro `npm run seed` com `description` no arquivo cria a versão seguinte. Ficha vazia só existe em versão legada: o frontmatter exige de 1 a 400 caracteres.
+- Import e export em Markdown com frontmatter (`agents/<slug>.md`): o frontmatter traz `slug`, `display_name`, `description`, `model`, `tools` e `tool_config`, e o corpo do arquivo é o `instructions`. O arquivo é a fonte de autoria; o banco continua sendo a única fonte da verdade em runtime. Detalhes em `agents.md`.
+- O agente do SDK é montado por run a partir da versão ativa (`buildAgentSpec`).
 
 ## agent_active_versions
 

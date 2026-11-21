@@ -19,6 +19,7 @@ Referências e skills do projeto:
 - `.claude/prompts/fatia-8.md`: prompt de implementação da fatia 8 (sessão e memória em camadas).
 - `.claude/prompts/fatia-9a.md` e `.claude/prompts/fatia-9b.md`: prompts de implementação da fatia 9 (9a: observabilidade e segurança; 9b: evals).
 - `.claude/prompts/refactor-tools-types.md`: prompt do refactor de base (registry, `defineTool`, built-ins, types, schemas, branded IDs e skill vertical-slice).
+- `.claude/prompts/refactor-agent-directory.md`: prompt do catálogo de agentes (`AgentDirectory`, `AgentImportService`, `buildAgentSpec`, ficha e ciclo de vida). Roda depois do `refactor-tools-types.md`.
 - `.claude/docs/references-review.md`: revisão de projetos de referência (Tucano, OpenBot e outros) e o que não adotar.
 - Subagent `architecture-reviewer`: revisão do diff contra a arquitetura. Rodar antes de abrir PR.
 
