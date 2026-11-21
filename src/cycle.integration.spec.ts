@@ -36,7 +36,6 @@ import { RUNS_QUEUE, TriggerService } from './core/trigger/trigger.service';
 import { OrgRepository } from './core/org/org.repository';
 import { ChannelRegistry } from './core/outbox/channel.registry';
 import { ChatModule } from './features/chat/chat.module';
-import { MemoryModule } from './features/memory/memory.module';
 import { TimersModule } from './features/timers/timers.module';
 import { WebhooksModule } from './features/webhooks/webhooks.module';
 import { WebhookSender } from './features/webhooks/webhooks.sender';
@@ -169,7 +168,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     process.env.RUN_BUDGET_USD = '0.01';
     process.env.RUN_BUDGET_AUTO_RELEASES = '2';
     process.env.DISCORD_WEBHOOKS = '';
-    const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, MemoryModule, TimersModule, WebhooksModule] })
+    const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, TimersModule, WebhooksModule] })
       .overrideProvider(AGENT_MODEL)
       .useValue(() => model)
       .overrideProvider(WebhookSender)

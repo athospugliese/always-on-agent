@@ -2,8 +2,6 @@ import { z } from 'zod';
 import type { EventDescribeError, EventInput, InboxEvent } from '../../core/inbox';
 import { err, ok, type Result } from '../../core/shared';
 
-export const MAX_MESSAGE_LENGTH = 2000;
-
 const messagePayload = z.object({
   channelId: z.string().min(1),
   text: z.string(),

@@ -1,12 +1,11 @@
 import { z } from 'zod';
-import { quote } from '../../core/approval/approval.core';
-import { INSTRUCTIONS_PATH, planMemoryWrite, validateReadPath } from '../../core/memory/memory.core';
-import { describeMemoryError } from '../../core/memory/memory.errors';
-import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../core/memory/profile.core';
-import { describeMemoryAccessError } from '../../core/routines/routines.errors';
-import { err, ok } from '../../core/shared/result';
-import { defineTool } from '../../core/tools/define-tool';
-import type { ToolDefinition } from '../../core/tools/tool.types';
+import { quote } from '../../approval/approval.core';
+import { INSTRUCTIONS_PATH, planMemoryWrite, validateReadPath } from '../../memory/memory.core';
+import { describeMemoryError } from '../../memory/memory.errors';
+import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../memory/profile.core';
+import { describeMemoryAccessError } from '../../routines/routines.errors';
+import { err, ok } from '../../shared/result';
+import { defineTool } from '../define-tool';
 
 export const memoryReadTool = defineTool({
   name: 'memory_read',
@@ -82,5 +81,3 @@ export const memoryWriteTool = defineTool({
     return ok(`${path} gravado.`);
   },
 });
-
-export const MEMORY_TOOLS: ReadonlyArray<ToolDefinition> = [memoryReadTool, memoryListTool, memoryWriteTool];

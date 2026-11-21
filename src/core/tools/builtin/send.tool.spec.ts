@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { toolFailure } from '../../core/guards/tool-failure.core';
-import { fakeToolRunContext, runTool } from '../../testing/run-tool';
-import { MAX_MESSAGE_LENGTH } from './chat.core';
-import { sendTool } from './chat.tools';
+import { fakeToolRunContext, runTool } from '../../../testing/run-tool';
+import { toolFailure } from '../../guards/tool-failure.core';
+import { MAX_MESSAGE_LENGTH } from '../../outbox/outbox.core';
+import { sendTool } from './send.tool';
 
 describe('send', () => {
   it('is an external tool that never asks approval and stays in read-only mode', () => {

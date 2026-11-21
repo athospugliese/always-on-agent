@@ -1,11 +1,9 @@
 import { z } from 'zod';
-import { planSend } from '../../core/outbox/outbox.core';
-import { describeSendError } from '../../core/outbox/outbox.errors';
-import { err, ok } from '../../core/shared/result';
-import { defineTool } from '../../core/tools/define-tool';
-import type { ToolDefinition } from '../../core/tools/tool.types';
-import { REPLY_TOOL_NAME } from '../../core/tools/tools.core';
-import { MAX_MESSAGE_LENGTH } from './chat.core';
+import { MAX_MESSAGE_LENGTH, planSend } from '../../outbox/outbox.core';
+import { describeSendError } from '../../outbox/outbox.errors';
+import { err, ok } from '../../shared/result';
+import { defineTool } from '../define-tool';
+import { REPLY_TOOL_NAME } from '../tools.core';
 
 export const sendTool = defineTool({
   name: REPLY_TOOL_NAME,
@@ -30,5 +28,3 @@ export const sendTool = defineTool({
     return ok('Mensagem na fila da outbox.');
   },
 });
-
-export const CHAT_TOOLS: ReadonlyArray<ToolDefinition> = [sendTool];

@@ -255,7 +255,7 @@ export const describeApprovalWith = (definition: ToolDefinition | undefined, req
 | Subida da app (`AgentToolsAudit`, no `onApplicationBootstrap`, uma vez por versão ativa de agente ativo) | `logger.error` por agente; a app sobe e os outros agentes seguem | `logger.warn` |
 | Montagem do agente na run (`AgentService.buildAgent`) | a run falha como `configuration` (sem retry) com a mesma mensagem, sem chamar o modelo | nada |
 
-- O seed não importa as tools das features uma a uma: monta o catálogo com as listas exportadas pelas slices (`CHAT_TOOLS`, `MEMORY_TOOLS`, `TIMER_TOOLS`, `webhookTools([])`).
+- O seed não importa as tools das features uma a uma: monta o catálogo com `BUILTIN_TOOLS` do core mais as listas exportadas pelas slices (`TIMER_TOOLS`, `webhookTools([])`).
 - Um nome desconhecido já gravado no banco falha a run (antes era ignorado em silêncio). É a mudança pedida ("nome errado falha no load").
 - `AgentRepository.listActiveVersions()` devolve a versão ativa de cada agente ativo, para a conferência da subida.
 
@@ -383,8 +383,9 @@ src/testing/run-tool.ts
 ```
 
 - `src/core/registry/` deixa de existir: cada registry vai para o módulo do primitivo que ele serve.
-- `src/features/memory/` é removida (fica vazia depois dos built-ins). `src/features/chat/` fica com o `describeMessage` e o registro do handler de `message.received`.
-- `MAX_MESSAGE_LENGTH` vai de `chat.core.ts` para o core da outbox, porque o `send` passa a morar no core.
+- Os built-ins (`send`, `memory_read`, `memory_list`, `memory_write`) moram em `src/core/tools/builtin/` e são registrados pelo `CoreModule` (`BUILTIN_TOOLS`). Continuam declarados no `agents/*.md`: nada é injetado sozinho.
+- `src/features/memory/` não existe mais. `src/features/chat/` ficou com o `describeMessage` e o registro do handler de `message.received`.
+- `MAX_MESSAGE_LENGTH` mora em `src/core/outbox/outbox.core.ts`, porque o `send` mora no core.
 
 ### Regras
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { toolFailure } from '../../core/guards/tool-failure.core';
-import { PROFILE_OUTSIDE_PERSON } from '../../core/memory/profile.core';
-import type { MemoryAccess } from '../../core/routines/routine.core';
-import { fakeToolRunContext, FAKE_RUN_SCOPE, runTool } from '../../testing/run-tool';
+import { fakeToolRunContext, FAKE_RUN_SCOPE, runTool } from '../../../testing/run-tool';
+import { toolFailure } from '../../guards/tool-failure.core';
+import { PROFILE_OUTSIDE_PERSON } from '../../memory/profile.core';
+import type { MemoryAccess } from '../../routines/routine.core';
 import { memoryListTool, memoryReadTool, memoryWriteTool } from './memory.tools';
 
 describe('memory_read', () => {

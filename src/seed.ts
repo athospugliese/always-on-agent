@@ -21,10 +21,9 @@ import { OrgRepository } from './core/org/org.repository';
 import { RoutineImportService } from './core/routines/routine-import.service';
 import { RoutineRepository } from './core/routines/routine.repository';
 import { DEFAULT_AGENT_SLUG, DISCORD_SOURCE } from './features/discord/discord.core';
+import { BUILTIN_TOOLS } from './core/tools/builtin';
 import type { ToolDefinition } from './core/tools/tool.types';
 import { agentToolsFinding, REPLY_TOOL_NAME } from './core/tools/tools.core';
-import { CHAT_TOOLS } from './features/chat/chat.tools';
-import { MEMORY_TOOLS } from './features/memory/memory.tools';
 import { TIMER_TOOLS } from './features/timers/timers.tools';
 import { webhookTools } from './features/webhooks/webhooks.tools';
 import {
@@ -61,7 +60,7 @@ import {
 })
 class SeedModule {}
 
-const TOOL_CATALOG: ReadonlyArray<ToolDefinition> = [...CHAT_TOOLS, ...MEMORY_TOOLS, ...TIMER_TOOLS, ...webhookTools([])];
+const TOOL_CATALOG: ReadonlyArray<ToolDefinition> = [...BUILTIN_TOOLS, ...TIMER_TOOLS, ...webhookTools([])];
 
 const report = (line: string): void => {
   process.stdout.write(`${line}\n`);

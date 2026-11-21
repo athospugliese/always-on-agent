@@ -4,6 +4,8 @@ import type { DeliveryError, OutboxDraft } from './outbox.types';
 import { err, ok, type Result } from '../shared/result';
 import type { OutboxId } from '../shared/ids';
 
+export const MAX_MESSAGE_LENGTH = 2000;
+
 export const planSend = (
   text: string,
   replyTo: ReplyTarget | null,
