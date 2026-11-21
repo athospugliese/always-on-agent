@@ -27,6 +27,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ### Fixed
 - Teste de integração da preferência aprendida espera a resposta da segunda mensagem antes de terminar. Antes, a linha do pedido de aprovação na outbox satisfazia a espera cedo, e a run atrasada disputava o modelo roteirizado com o teste de follow-up, que falhava de forma intermitente desde as runs em paralelo da 6b.
 
+### Security
+- O tracing do `@openai/agents` fica desligado, e sem processadores registrados, em todo entrypoint (app, `npm run inject` e `npm run seed`). Um teste falha se um entrypoint novo não carregar o bootstrap primeiro. Antes, fora do ambiente de teste, o SDK enviava à OpenAI os traces das runs com o conteúdo das mensagens e das tools.
+
 ## [0.7.0] - 2026-11-20
 
 ### Added

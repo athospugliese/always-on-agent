@@ -1,3 +1,4 @@
+import './core/agent/tracing-bootstrap';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
