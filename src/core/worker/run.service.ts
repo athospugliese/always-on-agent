@@ -46,6 +46,8 @@ import { EventRouter } from '../inbox/event.router';
 import { TimerRepository } from '../scheduler/timer.repository';
 import { PostgresSession } from '../session/postgres-session';
 import { SessionRepository } from '../session/session.repository';
+import { checkpointedEventIds } from '../session/checkpoint.core';
+import { ToolRegistry } from '../tools/tool.registry';
 import { assertNever } from '../shared/assert-never';
 import { err } from '../shared/result';
 import { TriggerService } from '../trigger/trigger.service';
@@ -105,6 +107,7 @@ import {
 import { approvalIdOf, eventIdOf, runIdOf, type EventId, type RunId, type SessionId } from '../shared/ids';
 
 const RETRY_DELAY_MS = 5_000;
+const CHECKPOINT_SCAN = 200;
 const STOP_POLL_MS = 1_000;
 const READ_ONLY_REASON = 'O modo só leitura está ligado; peça de novo depois do "modo escrita".';
 
@@ -156,6 +159,7 @@ export class RunService {
     private readonly pendingWrites: PendingWritesRepository,
     private readonly controls: ControlRepository,
     private readonly stops: StopRequestRepository,
+    private readonly tools: ToolRegistry,
   ) {}
 
   async processInbox(key: InboxKey): Promise<void> {
@@ -281,6 +285,15 @@ export class RunService {
       this.logger.error(`run failed run=${runId} reason=${describeInputError(input.error)}`);
       return 'failed';
     }
+    const resumed = checkpointedEventIds(await this.sessions.trailingCheckpoints(sessionId, CHECKPOINT_SCAN), eventIds);
+    const fresh = claimed.filter((event) => !resumed.has(event.id));
+    const freshInput = fresh.length === claimed.length ? input : buildRunInput(fresh, this.describe, timezone, new Date());
+    const text = fresh.length === 0 || !freshInput.ok ? null : freshInput.value.text;
+    if (resumed.size > 0) {
+      this.logger.log(
+        `run resumes from checkpoint run=${runId} agent=${active.identity.slug} events=${String(resumed.size)} fresh=${String(fresh.length)}`,
+      );
+    }
     const now = new Date();
     const scope: EventScope = { ...base, personId };
     const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(now));
@@ -307,7 +320,7 @@ export class RunService {
       return this.agent.execute(
         active,
         preamble,
-        input.value.text,
+        text,
         frame.session,
         frame.context,
         this.runOptions(frame),
@@ -673,7 +686,19 @@ export class RunService {
       abort: new AbortController(),
       readOnly: mode.readOnly,
       startedAt: now,
-      session: new PostgresSession(sessionId, this.sessions),
+      session: new PostgresSession(
+        sessionId,
+        this.sessions,
+        mode.resuming
+          ? null
+          : {
+              write: (items, checkpoint) =>
+                this.db.transaction((tx) => this.sessions.append(tx, sessionId, items, checkpoint)),
+              runId,
+              eventIds: claimed.map((event) => event.id),
+              isReadTool: (name) => this.tools.find(name)?.toolClass === 'read',
+            },
+      ),
       context: new AgentRunContext(
         {
           event: scope,

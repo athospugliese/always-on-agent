@@ -71,7 +71,7 @@ export class AgentService {
   async execute(
     resolved: ResolvedAgent,
     preamble: string,
-    input: string,
+    input: string | null,
     session: PostgresSession,
     context: AgentRunContext,
     options: RunOptions,
@@ -87,14 +87,14 @@ export class AgentService {
       session.excludeFromHistory(preamble);
       const items: AgentInputItem[] = [
         { role: 'user', content: preamble },
-        { role: 'user', content: input },
+        ...(input === null ? [] : [{ role: 'user' as const, content: input }]),
       ];
       const result = await run(agent, items, {
         context: toRunContext(context),
         session,
         maxTurns: this.sdkMaxTurns(),
         signal,
-        callModelInputFilter: this.windowFilter(historyLength),
+        callModelInputFilter: this.windowFilter(historyLength, session),
       });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
@@ -134,7 +134,7 @@ export class AgentService {
         session,
         maxTurns: this.sdkMaxTurns(),
         signal,
-        callModelInputFilter: this.windowFilter(0),
+        callModelInputFilter: this.windowFilter(0, null),
       });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
@@ -169,9 +169,10 @@ export class AgentService {
     return approvalMessage(describeApprovalWith(this.tools.find(request.toolName), request));
   }
 
-  private windowFilter(historyLength: number): CallModelInputFilter {
-    return ({ modelData, context }) => {
+  private windowFilter(historyLength: number, session: PostgresSession | null): CallModelInputFilter {
+    return async ({ modelData, context }) => {
       runtimeOf({ context })?.trackLiveItems(modelData.input);
+      await session?.checkpointTurn(modelData.input.slice(historyLength));
       return { ...modelData, input: [...shapeWindow(modelData.input, this.config.window, historyLength)] };
     };
   }

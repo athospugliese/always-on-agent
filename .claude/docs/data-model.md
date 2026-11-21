@@ -319,7 +319,7 @@ Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + m
 
 ### Checkpoint por turno (fatia 8)
 
-- O SDK chama `Session.addItems` ao fim de cada turno. Se o turno só chamou tools `read` (ou nenhuma) e nenhum turno anterior da run encenou efeito, os itens dele são gravados na hora, numa transação curta, com `checkpoint` preenchido. Do primeiro turno com tool `stage` ou `external` em diante, tudo fica em buffer até o commit final, como hoje.
+- O SDK 0.22 só chama `Session.addItems` no fim da run (também quando ela falha), então o checkpoint não depende dele: antes de cada chamada ao modelo, o `callModelInputFilter` recebe a entrada inteira, e os itens novos da run desde a chamada anterior são gravados na hora, numa transação curta, com `checkpoint` preenchido, se só chamaram tools `read` (ou nenhuma) e nenhum turno anterior da run encenou efeito. O `addItems` do fim pula os itens que o checkpoint já gravou. A run retomada de uma aprovação não grava checkpoint. Do primeiro turno com tool `stage` ou `external` em diante, tudo fica em buffer até o commit final, como hoje.
 - Formato: `{ "format": 1, "runId": "<uuid>", "eventIds": ["<uuid>", ...], "turn": <n> }`. Um `format` desconhecido faz a retomada ignorar o checkpoint e refazer a run do zero (seguro; só mais caro).
 - Os itens de entrada da run (o texto dos eventos) entram no primeiro checkpoint, junto do primeiro turno.
 - Retry depois de crash: o claim devolve os mesmos eventos. Se a sessão termina em itens com `checkpoint.eventIds` igual ao lote, a run chama o SDK com entrada vazia: a janela já traz os eventos e as leituras gravadas. Se o lote mudou (evento novo entrou), os eventos que já estão no checkpoint não são reenviados; só os novos entram como entrada.

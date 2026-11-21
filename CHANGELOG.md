@@ -6,6 +6,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ## [Unreleased]
 
 ### Added
+- Checkpoint por turno: antes de cada chamada ao modelo, os turnos da run que só usaram tools de leitura são gravados na sessão numa transação curta, com uma marca versionada (`format: 1`). Uma run que morre no meio retoma do último checkpoint, sem reenviar o evento nem refazer as leituras; efeitos de escrita continuam só no commit final.
 - Tool `session_read` (leitura): relê trechos da própria sessão por posição (até 20 itens) ou o resto de um resultado cortado na janela por `call_id` e deslocamento, inclusive da run em andamento.
 - Tool `memory_search` (leitura): busca full-text do Postgres nas notas, na wiki e na sessão da conversa e devolve só metadados (caminho, título, data, tamanho e trecho), com até 20 resultados e 8 KB. Com a busca vazia, lista os arquivos.
 - Compactação reversível da sessão: quando a janela estimada passa de 24 mil tokens, uma run de sistema com o modelo rápido grava um item de resumo que cobre tudo menos os 20 itens mais recentes, sem apagar nada, e acrescenta os fatos duradouros a `notes/fatos.md` com evidência e status. O resumo guarda decisões, pendências, tarefas abertas e preferências, cita os itens de origem e descarta saídas repetidas; o custo entra em `run_usage` com iniciador `system`.

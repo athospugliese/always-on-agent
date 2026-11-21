@@ -682,6 +682,49 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       .where(and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'agent'), inArray(memory.path, ['notes/fatos.md', 'notes/index.md'])));
   });
 
+  it('resumes a crashed run from the checkpoint of its read-only turns without resending the input or redoing the reads', async () => {
+    const conversationId = conversation();
+    const path = `notes/checkpoint-${conversationId.slice(0, 8)}.md`;
+    await app.get(MemoryRepository).writeGuarded(
+      db,
+      { kind: 'person', orgId, agentId: mainAgentId, personId },
+      { path, content: 'conteúdo lido uma vez', expected: { kind: 'absent' } },
+      randomUUID,
+    );
+    const callsBefore = model.calls.length;
+    model.enqueue(
+      [functionCall('memory_read', { path }, { callId: `call-${randomUUID()}` })],
+      modelError(new Error('worker morreu')),
+      ...replyTurn('respondo depois do checkpoint'),
+    );
+    await inbox.enqueue(message(conversationId, `ck-${conversationId}`, 'leia a nota do checkpoint'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'), 30_000);
+
+    const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+    const items = await db
+      .select()
+      .from(sessionItems)
+      .where(eq(sessionItems.sessionId, session?.id ?? sessionIdOf(randomUUID())))
+      .orderBy(sessionItems.seq);
+    const asText = items.map((row) => JSON.stringify(row.item));
+    expect(asText.filter((text) => text.includes('leia a nota do checkpoint'))).toHaveLength(1);
+    expect(asText.filter((text) => text.includes('conteúdo lido uma vez'))).toHaveLength(1);
+    const checkpointed = items.filter((row) => row.checkpoint !== null);
+    expect(checkpointed.length).toBeGreaterThanOrEqual(3);
+    expect(checkpointed[0]?.checkpoint).toMatchObject({ format: 1, turn: 1 });
+    expect(items.filter((row) => row.checkpoint === null).length).toBeGreaterThan(0);
+
+    const retryCall = JSON.stringify(model.calls[callsBefore + 2]?.request.input);
+    expect(retryCall.split('leia a nota do checkpoint').length - 1).toBe(1);
+    expect(retryCall).toContain('conteúdo lido uma vez');
+    const readCallIds = model.calls
+      .slice(callsBefore)
+      .flatMap((call) => (typeof call.request.input === 'string' ? [] : call.request.input))
+      .flatMap((item) => ('type' in item && item.type === 'function_call' && item.name === 'memory_read' ? [item.callId] : []));
+    expect(new Set(readCallIds).size).toBe(1);
+    expect(await outboxOf(conversationId)).toHaveLength(1);
+  });
+
   it('searches notes and the session with Postgres full-text and rereads an old item by position', async () => {
     const conversationId = conversation();
     const sessionId = sessionIdOf(randomUUID());

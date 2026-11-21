@@ -8,6 +8,7 @@ import { parsePauseReason, type PauseReason } from '../guards/budget.core';
 import type { SessionState } from '../worker/worker.core';
 import type { StoredSessionItem } from './window.core';
 import type { SessionHit, SessionReadItem } from './session-read.core';
+import type { Checkpoint } from './checkpoint.core';
 import type { EventScope, InboxKey } from '../inbox/inbox.types';
 import { sessionIdOf, type AgentId, type ConversationId, type SessionId } from '../shared/ids';
 
@@ -175,7 +176,22 @@ export class SessionRepository {
     return (last?.seq ?? 0) + 1;
   }
 
-  async append(executor: Executor, sessionId: SessionId, items: ReadonlyArray<AgentInputItem>): Promise<void> {
+  async trailingCheckpoints(sessionId: SessionId, limit: number): Promise<ReadonlyArray<unknown>> {
+    const rows = await this.db
+      .select({ checkpoint: sessionItems.checkpoint })
+      .from(sessionItems)
+      .where(eq(sessionItems.sessionId, sessionId))
+      .orderBy(desc(sessionItems.seq))
+      .limit(limit);
+    return rows.map((row) => row.checkpoint);
+  }
+
+  async append(
+    executor: Executor,
+    sessionId: SessionId,
+    items: ReadonlyArray<AgentInputItem>,
+    checkpoint: Checkpoint | null = null,
+  ): Promise<void> {
     if (items.length === 0) {
       return;
     }
@@ -189,7 +205,7 @@ export class SessionRepository {
     const start = (last?.seq ?? 0) + 1;
     await executor
       .insert(sessionItems)
-      .values(items.map((item, index) => ({ sessionId, seq: start + index, item })));
+      .values(items.map((item, index) => ({ sessionId, seq: start + index, item, checkpoint })));
     await executor.update(sessions).set({ updatedAt: sql`now()` }).where(eq(sessions.id, sessionId));
   }
 
