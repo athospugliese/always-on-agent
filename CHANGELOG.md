@@ -6,6 +6,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ## [Unreleased]
 
 ### Added
+- Ficha do agente: `description` passa a ser obrigatória no frontmatter de `agents/*.md` (uma linha, até 400 caracteres, dizendo o que o agente faz e quando chamá-lo) e fica gravada na versão. `ferro` e `arquivista` ganham a ficha. O roteamento e o classificador de controle recebem a ficha de cada agente ativo; a escolha continua por menção ao nome.
 - Ciclo de vida do agente com comando: `npm run agent:status -- --agent=<slug> --status=<active|disabled|archived>` desliga, arquiva ou reativa um agente. Um agente desligado ou arquivado some da lista de agentes ativos, não recebe mensagem nova do roteamento, não dispara timer nem rotina e não começa run; os eventos pendentes dele ficam como estão, sem retry, e voltam a rodar quando ele é reativado. Um agente arquivado nunca é apagado, e o import recusa o arquivo dele até ser reativado.
 - O `npm run seed` avisa quando um agente existe no banco e não tem mais arquivo em `agents/`. Nada é arquivado sozinho.
 - Desenho do refactor de tools e tipos em `.claude/docs/tools.md`: factory `defineTool`, nova API do `ToolRegistry`, classes de tool, branded IDs e separação de contratos e erros por módulo.

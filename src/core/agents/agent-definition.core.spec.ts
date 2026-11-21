@@ -49,6 +49,17 @@ describe('parseAgentDefinition', () => {
     });
   });
 
+  it('requires a one-line card of at most 400 characters', () => {
+    const withCard = (line: string) => raw.replace('description: Agente geral. Chame para lembretes e avisos.', line);
+    const missing = parseAgentDefinition(raw.replace('description: Agente geral. Chame para lembretes e avisos.\n', ''));
+    expect(missing).toMatchObject({ ok: false, error: { kind: 'invalidFields' } });
+    expect(!missing.ok && missing.error.kind === 'invalidFields' && missing.error.issues.join(' ')).toContain('description');
+    expect(parseAgentDefinition(withCard('description: "   "')).ok).toBe(false);
+    expect(parseAgentDefinition(withCard(`description: ${'a'.repeat(401)}`)).ok).toBe(false);
+    expect(parseAgentDefinition(withCard('description: "uma linha\\noutra linha"')).ok).toBe(false);
+    expect(parseAgentDefinition(withCard(`description: ${'a'.repeat(400)}`)).ok).toBe(true);
+  });
+
   it('rejects a file without frontmatter', () => {
     expect(parseAgentDefinition('só texto')).toEqual({ ok: false, error: { kind: 'noFrontmatter' } });
   });

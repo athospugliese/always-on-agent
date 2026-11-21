@@ -17,7 +17,12 @@ import type { AgentImportError, DefinitionError } from './agents.errors';
 const frontmatterSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
   display_name: z.string().min(1),
-  description: z.string().trim().max(400).default(''),
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(400)
+    .regex(/^[^\n]+$/, 'use uma linha só'),
   avatar_url: z.url().nullish(),
   model: z.enum(MODEL_ALIASES),
   tools: z.array(z.string().min(1)).min(1),

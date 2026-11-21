@@ -39,10 +39,9 @@ export class ControlService {
       return;
     }
     const roster = await this.agents.listActive(event.scope.orgId);
-    const names = roster.map((agent) => ({ slug: agent.slug, displayName: agent.displayName }));
     const text = messageTextOf(event);
-    const byRules = classifyByRules(text, names);
-    const byModel = byRules === null ? await this.classifier.classify(text, names) : null;
+    const byRules = classifyByRules(text, roster);
+    const byModel = byRules === null ? await this.classifier.classify(text, roster) : null;
     const decision = decideControl(byRules, byModel);
     const effect = planControl(decision, event.scope.agentId, (slug) => roster.find((agent) => agent.slug === slug)?.id ?? null);
     await this.apply(event, decision.intent, effect);

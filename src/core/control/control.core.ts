@@ -1,3 +1,4 @@
+import type { AgentCard } from '../agents/agents.core';
 import { z } from 'zod';
 import { MESSAGE_RECEIVED, type InboxEvent, type NewEvent } from '../inbox/inbox.types';
 
@@ -27,7 +28,7 @@ export const controlClassificationSchema = z.object({
 
 export type ControlClassification = Readonly<z.infer<typeof controlClassificationSchema>>;
 
-export type AgentName = Readonly<{ slug: string; displayName: string }>;
+export type AgentName = Pick<AgentCard, 'slug' | 'displayName'>;
 
 export const needsControlClassification = (event: Pick<NewEvent, 'kind' | 'scope'>): boolean =>
   event.kind === MESSAGE_RECEIVED && event.scope.personId !== null;
