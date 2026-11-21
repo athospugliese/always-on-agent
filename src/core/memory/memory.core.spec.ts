@@ -7,6 +7,7 @@ import {
   latestWrites,
   mergeStaged,
   planMemoryWrite,
+  sourcesOf,
   validateReadPath,
   versionedWrites,
 } from './memory.core';
@@ -142,5 +143,21 @@ describe('versionedWrites', () => {
       startedAt,
     );
     expect(writes).toEqual([{ path: 'notes/a.md', content: 'dois', expected: { kind: 'exact', version: 'v1' } }]);
+  });
+});
+
+describe('sourcesOf', () => {
+  it('reads the session items cited in evidence lines and the paths in a frontmatter', () => {
+    const note = 'Prefere curto.\nEvidência: itens 3, 7 e 12.\nStatus: confirmado.\n- Outra. Evidência: item 3.';
+    expect(sourcesOf(note, 's1')).toEqual([
+      { sessionId: 's1', seq: 3 },
+      { sessionId: 's1', seq: 7 },
+      { sessionId: 's1', seq: 12 },
+    ]);
+    expect(sourcesOf('---\ntitle: X\nsources: [notes/a.md, "wiki/b.md", http://x]\n---\ncorpo', 's1')).toEqual([
+      { path: 'notes/a.md' },
+      { path: 'wiki/b.md' },
+    ]);
+    expect(sourcesOf('sem origem', 's1')).toEqual([]);
   });
 });

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { memory } from '../db/schema';
-import type { MemoryScope, MemoryScopeKind, MemoryWrite, VersionedFile, VersionedWrite } from './memory.core';
+import { sourcesOf, type MemoryScope, type MemoryScopeKind, type MemorySource, type MemoryWrite, type VersionedFile, type VersionedWrite } from './memory.core';
 import { titleOf, type MemoryHit } from './search.core';
 import type { AgentId, PersonId } from '../shared/ids';
 
@@ -93,13 +93,14 @@ export class MemoryRepository {
     scope: MemoryScope,
     write: VersionedWrite,
     newId: () => string,
+    sources: ReadonlyArray<MemorySource> = [],
   ): Promise<boolean> {
     const { expected } = write;
     switch (expected.kind) {
       case 'exact': {
         const updated = await executor
           .update(memory)
-          .set({ content: write.content, updatedAt: sql`now()` })
+          .set({ content: write.content, sources: [...sources], updatedAt: sql`now()` })
           .where(
             and(
               matchesScope(scope),
@@ -113,7 +114,7 @@ export class MemoryRepository {
       case 'absent': {
         const inserted = await executor
           .insert(memory)
-          .values(this.rowOf(scope, write, newId))
+          .values({ ...this.rowOf(scope, write, newId), sources: [...sources] })
           .onConflictDoNothing()
           .returning({ id: memory.id });
         return inserted.length > 0;
@@ -121,10 +122,10 @@ export class MemoryRepository {
       case 'notAfter': {
         const written = await executor
           .insert(memory)
-          .values(this.rowOf(scope, write, newId))
+          .values({ ...this.rowOf(scope, write, newId), sources: [...sources] })
           .onConflictDoUpdate({
             target: [memory.orgId, memory.scope, memory.agentId, memory.personId, memory.path],
-            set: { content: sql`excluded.content`, updatedAt: sql`now()` },
+            set: { content: sql`excluded.content`, sources: sql`excluded.sources`, updatedAt: sql`now()` },
             setWhere: lte(memory.updatedAt, expected.at),
           })
           .returning({ id: memory.id });
@@ -138,10 +139,12 @@ export class MemoryRepository {
     scope: MemoryScope,
     writes: ReadonlyArray<VersionedWrite>,
     newId: () => string,
+    sessionId: string | null = null,
   ): Promise<ReadonlyArray<string>> {
     const conflicts: string[] = [];
     for (const write of writes) {
-      if (!(await this.writeGuarded(executor, scope, write, newId))) {
+      const sources = sessionId === null ? [] : sourcesOf(write.content, sessionId);
+      if (!(await this.writeGuarded(executor, scope, write, newId, sources))) {
         conflicts.push(write.path);
       }
     }

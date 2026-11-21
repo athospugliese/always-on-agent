@@ -211,3 +211,25 @@ export const buildMemoryPreamble = (scopes: ReadonlyArray<ScopedMemory>, limits:
     cut,
   };
 };
+
+export type MemorySource = Readonly<{ sessionId: string; seq: number }> | Readonly<{ path: string }>;
+
+const EVIDENCE_ITEMS = /evid[êe]ncia\s*:[^\n]*/gi;
+const ITEM_NUMBERS = /\bitens?\s+((?:\d+\s*(?:[,–-]|e)\s*)*\d+)/gi;
+const SOURCE_PATHS = /^sources:\s*\[([^\]]*)\]/m;
+const SOURCE_PATH = /^(?:notes|wiki|tasks)\/[a-z0-9][a-z0-9._-]*\.md$/;
+
+const numbersIn = (text: string): ReadonlyArray<number> =>
+  [...text.matchAll(ITEM_NUMBERS)].flatMap((match) => (match[1] ?? '').split(/[^\d]+/).filter((part) => part !== '').map(Number));
+
+export const sourcesOf = (content: string, sessionId: string): ReadonlyArray<MemorySource> => {
+  const seqs = [...new Set([...content.matchAll(EVIDENCE_ITEMS)].flatMap((match) => numbersIn(match[0])))];
+  const paths = (SOURCE_PATHS.exec(content)?.[1] ?? '')
+    .split(',')
+    .map((part) => part.trim().replace(/^["']|["']$/g, ''))
+    .filter((path) => SOURCE_PATH.test(path));
+  return [
+    ...seqs.sort((left, right) => left - right).map((seq) => ({ sessionId, seq })),
+    ...[...new Set(paths)].map((path) => ({ path })),
+  ];
+};

@@ -386,7 +386,7 @@ export class RunService {
           { role: 'user', content: summaryText(summary.value.summary, plan.firstSeq, plan.coversThroughSeq) },
           plan.coversThroughSeq,
         );
-        await this.writeMemory(tx, scope, versionedWrites(writes, reads, now));
+        await this.writeMemory(tx, scope, versionedWrites(writes, reads, now), sessionId);
         await this.inbox.markDone(tx, eventIds);
         await this.recordUsage(frame, 'silent', tx);
       });
@@ -982,13 +982,13 @@ export class RunService {
         notifiesOnFailure(claimed),
         false,
       );
-      await this.writeMemory(tx, context.writeScope(), context.versioned(effects.memoryWrites));
+      await this.writeMemory(tx, context.writeScope(), context.versioned(effects.memoryWrites), sessionId);
       switch (deliveryWritesTarget(effects.drafts.length, outcome)) {
         case 'pending':
           await this.pendingWrites.insert(tx, runId, context.writeScope(), context.versioned(effects.deliveryWrites), randomUUID);
           break;
         case 'memory':
-          await this.writeMemory(tx, context.writeScope(), context.versioned(effects.deliveryWrites));
+          await this.writeMemory(tx, context.writeScope(), context.versioned(effects.deliveryWrites), sessionId);
           break;
         case 'carry':
         case 'drop':
@@ -1025,8 +1025,9 @@ export class RunService {
     executor: Executor,
     scope: ReturnType<AgentRunContext['writeScope']>,
     writes: ReturnType<AgentRunContext['versioned']>,
+    sessionId: SessionId | null = null,
   ): Promise<void> {
-    const conflicts = await this.memory.writeAllGuarded(executor, scope, writes, randomUUID);
+    const conflicts = await this.memory.writeAllGuarded(executor, scope, writes, randomUUID, sessionId);
     if (conflicts.length > 0) {
       throw new MemoryConflictError(conflicts);
     }

@@ -690,6 +690,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       .from(memory)
       .where(and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'agent'), eq(memory.path, 'notes/fatos.md')));
     expect(facts?.content).toContain('A pessoa prefere menos crypto no digest. Evidência: itens 3. Status: confirmado.');
+    expect(facts?.sources).toEqual([{ sessionId, seq: 3 }]);
     const compactions = (await eventsOf(conversationId)).filter((event) => event.kind === 'session.compact');
     expect(compactions.map((event) => event.status)).toEqual(['done']);
     const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));

@@ -488,6 +488,6 @@ Registro de cada run: uso, custo, desfecho, cortes e iniciador. Um por run, grav
 
 ## Origem e retenção
 
-- Nota, página da wiki e resumo guardam em `sources` (ou em `covers_through_seq`, no resumo) os itens da sessão de onde vieram.
+- Nota, página da wiki e resumo guardam em `sources` (ou em `covers_through_seq`, no resumo) os itens da sessão de onde vieram. O shell preenche `sources` a cada escrita por função pura (`sourcesOf`): os números de item das linhas `Evidência:` viram `{ sessionId, seq }` da sessão da run, e os caminhos do campo `sources` do frontmatter viram `{ path }`. Numa passada de dreaming, o `sessionId` gravado é o da sessão do dreaming, mesmo quando a evidência cita item de outra conversa (limite conhecido).
 - "Nunca apagar" vale dentro do prazo de retenção da tabela (política na fase 14).
 - Excluir uma pessoa (fase 14) expurga as sessões das conversas dela e todo arquivo de memória cujo `sources` aponta para itens dessas sessões, junto do escopo `person` dela.
