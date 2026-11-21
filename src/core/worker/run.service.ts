@@ -26,6 +26,7 @@ import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
 import { MemoryRepository } from '../memory/memory.repository';
+import { notifiesOnFailure } from '../outbox/delivery-failure.core';
 import { OutboxRepository } from '../outbox/outbox.repository';
 import { EventRouter } from '../registry/event.router';
 import { TimerRepository } from '../scheduler/timer.repository';
@@ -497,10 +498,14 @@ export class RunService {
       if (nextState !== null) {
         await this.sessions.setState(tx, frame.sessionId, nextState);
       }
-      await this.outbox.insertDrafts(tx, frame.scope, frame.runId, notices, {
-        name: frame.agent.identity.displayName,
-        avatarUrl: frame.agent.identity.avatarUrl,
-      });
+      await this.outbox.insertDrafts(
+        tx,
+        frame.scope,
+        frame.runId,
+        notices,
+        { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
+        notifiesOnFailure(frame.claimed),
+      );
       await this.recordUsage(frame, plan.outcome, tx, [plan.cut]);
     });
     if (notices.length > 0) {
@@ -585,10 +590,14 @@ export class RunService {
         await this.sessions.setPending(tx, frame.sessionId, null);
       }
       await this.inbox.markFailedWith(tx, eventIds);
-      await this.outbox.insertDrafts(tx, frame.scope, frame.runId, notices, {
-        name: frame.agent.identity.displayName,
-        avatarUrl: frame.agent.identity.avatarUrl,
-      });
+      await this.outbox.insertDrafts(
+        tx,
+        frame.scope,
+        frame.runId,
+        notices,
+        { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
+        notifiesOnFailure(frame.claimed),
+      );
       await this.recordUsage(frame, 'failed', tx);
     });
     if (notices.length > 0) {
@@ -606,10 +615,14 @@ export class RunService {
     const { scope, runId, sessionId, claimed, session, context } = frame;
     await this.db.transaction(async (tx) => {
       await session.commit(tx);
-      await this.outbox.insertDrafts(tx, scope, runId, effects.drafts, {
-        name: frame.agent.identity.displayName,
-        avatarUrl: frame.agent.identity.avatarUrl,
-      });
+      await this.outbox.insertDrafts(
+        tx,
+        scope,
+        runId,
+        effects.drafts,
+        { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
+        notifiesOnFailure(claimed),
+      );
       await this.memory.upsert(tx, context.writeScope(), effects.memoryWrites, randomUUID);
       if (deliveryWritesTarget(effects.drafts.length) === 'pending') {
         await this.pendingWrites.insert(tx, runId, context.writeScope(), effects.deliveryWrites, randomUUID);

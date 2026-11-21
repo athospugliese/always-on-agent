@@ -71,6 +71,7 @@ export class OutboxRepository {
     runId: string,
     drafts: ReadonlyArray<OutboxDraft>,
     identity: DeliveryIdentity,
+    notifyOnFailure = true,
   ): Promise<void> {
     if (drafts.length === 0) {
       return;
@@ -85,6 +86,7 @@ export class OutboxRepository {
         channel: draft.channel,
         kind: draft.kind,
         body: { ...draft.body, identity },
+        notifyOnFailure,
       })),
     );
   }

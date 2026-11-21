@@ -1,10 +1,11 @@
 import { BullModule } from '@nestjs/bullmq';
 import { OpenAIProvider } from '@openai/agents';
-import { Global, Inject, Module, type OnApplicationBootstrap } from '@nestjs/common';
+import { Global, Inject, Module, type OnApplicationBootstrap, type OnModuleInit } from '@nestjs/common';
 import { AGENT_MODEL, AgentService, type AgentModelResolver } from './agent/agent.service';
 import { AgentRepository } from './agents/agent.repository';
 import { modelNameFor } from './agents/agents.core';
 import { RunUsageRepository } from './usage/run-usage.repository';
+import { describeDeliveryFailure, OUTBOX_FAILED } from './outbox/delivery-failure.core';
 import { RoutineImportService } from './routines/routine-import.service';
 import { RoutineRepository } from './routines/routine.repository';
 import { PersonTimezoneService } from './memory/person-timezone.service';
@@ -98,12 +99,17 @@ const DISPATCH_INTERVAL_MS = 2_000;
     PersonTimezoneService,
   ],
 })
-export class CoreModule implements OnApplicationBootstrap {
+export class CoreModule implements OnModuleInit, OnApplicationBootstrap {
   constructor(
     private readonly trigger: TriggerService,
     private readonly sweeper: SweepService,
+    private readonly router: EventRouter,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
+
+  onModuleInit(): void {
+    this.router.register({ kind: OUTBOX_FAILED, describe: describeDeliveryFailure });
+  }
 
   async onApplicationBootstrap(): Promise<void> {
     await this.trigger.scheduleSweeps(this.config.sweepIntervalMs, DISPATCH_INTERVAL_MS);

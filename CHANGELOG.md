@@ -17,6 +17,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Teto de gasto da rotina: o declarado em `budget_usd` ou 4 vezes a mediana de custo das últimas 10 runs dela, com piso `ROUTINE_BUDGET_FLOOR_USD` (US$ 0,25) enquanto não houver 10 runs. Na rotina, o teto pausa direto, sem liberações automáticas.
 - Os cortes da run (liberação automática, pausas por teto, trava anti-loop, resultado de tool cortado) ficam registrados em `run_usage.cuts`.
 - `memory_write` com `after_delivery: true`: a escrita só vale se as mensagens da run forem entregues. Ela fica em `pending_memory_writes`, e o dispatcher a aplica na mesma transação do `markSent` da última mensagem da run, respeitando o fencing do lease. Uma falha definitiva de qualquer mensagem da run descarta as escritas. Se a run não envia nada, a escrita vale no commit da run.
+- Falha definitiva de entrega volta ao agente: o `markFailed` grava, na mesma transação, o evento `outbox.failed` na inbox da conversa de origem, com o texto que não chegou e o motivo, e dispara a run. A resposta a um `outbox.failed` sai com `notify_on_failure` desligado, para uma nova falha não gerar outro evento.
 
 ### Changed
 - O desfecho `completed` do registro de run se divide em `sent` (a run enfileirou mensagem) e `silent` (terminou sem mensagem). As linhas antigas foram migradas pelo que existe na outbox.

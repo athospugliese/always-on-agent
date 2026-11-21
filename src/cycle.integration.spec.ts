@@ -854,7 +854,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect((await outboxOf(conversationId))[0]?.status).toBe('sent');
   });
 
-  it('discards a delivery-dependent write when the delivery fails for good', async () => {
+  it('discards a delivery-dependent write and reports the failure to the agent once', async () => {
     probe.register();
     const conversationId = conversation();
     const path = `notes/marcador-${conversationId.slice(0, 8)}.md`;
@@ -863,10 +863,22 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path))).length === 1);
     await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
 
+    model.enqueue(...replyTurn('tentando de novo, mais curto'));
     probe.release('fail');
-    await waitFor(async () => (await outboxOf(conversationId))[0]?.status === 'failed');
     await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path)))[0]?.status === 'discarded');
     expect(await db.select().from(memory).where(eq(memory.path, path))).toHaveLength(0);
+
+    const failures = async () => (await eventsOf(conversationId)).filter((event) => event.kind === 'outbox.failed');
+    await waitFor(async () => (await failures())[0]?.status === 'done');
+    expect((await failures())[0]?.payload).toMatchObject({ text: 'resumo do dia', reason: 'canal recusou' });
+    const retry = async () => (await outboxOf(conversationId)).find((row) => (row.body as { text: string }).text === 'tentando de novo, mais curto');
+    await waitFor(async () => (await retry()) !== undefined);
+    expect((await retry())?.notifyOnFailure).toBe(false);
+
+    probe.release('fail');
+    await waitFor(async () => (await retry())?.status === 'failed');
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(await failures()).toHaveLength(1);
   });
 
   it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {
