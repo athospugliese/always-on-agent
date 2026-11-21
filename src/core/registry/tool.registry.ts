@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import type { Tool } from '@openai/agents';
-import type { AgentRunContext, SerializableRunContext } from '../agent/run-context';
-
-export type AgentTool = Tool<SerializableRunContext>;
+import type { AgentRunContext } from '../agent/run-context';
+import type { AgentTool } from '../tools/tool.types';
 
 export type ToolContribution = Readonly<{
   name: string;

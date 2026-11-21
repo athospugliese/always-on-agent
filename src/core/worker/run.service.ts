@@ -519,6 +519,7 @@ export class RunService {
           timezone: mode.timezone,
           replyTo: replyTo ?? this.config.defaultReplyTo,
           memoryAccess: mode.routine?.memoryAccess ?? FULL_MEMORY_ACCESS,
+          toolConfig: agent.version.toolConfig,
         },
         { memory: this.memory, timers: this.timers, newId: randomUUID },
       ),

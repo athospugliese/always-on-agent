@@ -69,6 +69,8 @@ export class AgentService {
       return this.toOutcome(result, context);
     } catch (error: unknown) {
       return this.failureOf(error, signal);
+    } finally {
+      options.guard.recordTruncations(context.cutOutputs());
     }
   }
 
@@ -98,6 +100,8 @@ export class AgentService {
       return this.toOutcome(result, context);
     } catch (error: unknown) {
       return this.failureOf(error, signal);
+    } finally {
+      options.guard.recordTruncations(context.cutOutputs());
     }
   }
 

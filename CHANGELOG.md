@@ -7,6 +7,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ### Added
 - Desenho do refactor de tools e tipos em `.claude/docs/tools.md`: factory `defineTool`, nova API do `ToolRegistry`, classes de tool, branded IDs e separação de contratos e erros por módulo.
+- Factory `defineTool` (ainda sem uso pelas tools atuais): a tool declara schema, classe (`read`, `stage`, `external`), aprovação, destino e config num lugar só e recebe o contexto da run pronto. A factory transforma erro esperado em falha marcada (conta para a trava anti-loop), valida o trecho de `tool_config` da tool e corta a saída acima de 40 KB já na saída da tool, com o aviso dentro do limite, de modo que um segundo corte não repete o aviso e o recibo da run continua com o corte `toolOutput`. Para testes, `runTool` e `fakeToolRunContext` executam uma tool sem o SDK.
 
 ### Changed
 - Imports só de tipo viram regra: `verbatimModuleSyntax` no `tsconfig.json` (com `module: preserve`; o SWC continua emitindo CommonJS) e `@typescript-eslint/consistent-type-imports` no ESLint.
