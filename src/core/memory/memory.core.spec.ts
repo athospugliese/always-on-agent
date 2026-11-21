@@ -3,6 +3,7 @@ import { err, ok } from '../shared/result';
 import {
   buildMemoryPreamble,
   expectedVersionFor,
+  injectedCutNotice,
   latestWrites,
   mergeStaged,
   planMemoryWrite,
@@ -51,9 +52,36 @@ describe('mergeStaged and latestWrites', () => {
   });
 });
 
+const WIDE = { maxLines: 1000, maxBytes: 1_000_000 };
+
 describe('buildMemoryPreamble', () => {
+  it('cuts the most general lines first when the injected context passes the cap and warns the agent', () => {
+    const notes = Array.from({ length: 10 }, (_, index) => `- notes/n${String(index)}.md`).join('\n');
+    const preamble = buildMemoryPreamble(
+      [
+        { kind: 'org', files: new Map([['instructions.md', 'regra da org']]) },
+        { kind: 'person', files: new Map([['notes/index.md', notes]]) },
+      ],
+      { maxLines: 5, maxBytes: 10_000 },
+    );
+    expect(preamble.cut).toBe(true);
+    expect(preamble.text).toContain(injectedCutNotice({ maxLines: 5, maxBytes: 10_000 }));
+    expect(preamble.text).not.toContain('regra da org');
+    expect(preamble.text).toContain('- notes/n9.md');
+  });
+
+  it('links the wiki index without loading its content', () => {
+    const preamble = buildMemoryPreamble(
+      [{ kind: 'agent', files: new Map([['wiki/index.md', '- [[deploy]]: segredo da página']]) }],
+      WIDE,
+    );
+    expect(preamble.cut).toBe(false);
+    expect(preamble.text).toContain('wiki/index.md existe');
+    expect(preamble.text).not.toContain('segredo da página');
+  });
+
   it('reports an empty memory when no scope has content', () => {
-    expect(buildMemoryPreamble([{ kind: 'agent', files: new Map() }])).toBe(
+    expect(buildMemoryPreamble([{ kind: 'agent', files: new Map() }], WIDE).text).toBe(
       'Memória carregada no início da run: (vazia)',
     );
   });
@@ -63,7 +91,7 @@ describe('buildMemoryPreamble', () => {
       { kind: 'person', files: new Map([['instructions.md', 'responda em inglês']]) },
       { kind: 'org', files: new Map([['instructions.md', 'responda em português']]) },
       { kind: 'agent', files: new Map([['notes/index.md', '- notes/crypto.md']]) },
-    ]);
+    ], WIDE).text;
     const sections = preamble.split('\n\n').slice(1);
     expect(sections).toEqual([
       'Em caso de conflito, a mais específica vence: pessoa vence agente, que vence organização.',
@@ -76,7 +104,7 @@ describe('buildMemoryPreamble', () => {
   it('skips files with no content', () => {
     const preamble = buildMemoryPreamble([
       { kind: 'agent', files: new Map([['instructions.md', '   '], ['notes/index.md', 'x']]) },
-    ]);
+    ], WIDE).text;
     expect(preamble).not.toContain('instructions.md');
     expect(preamble).toContain('notes/index.md');
   });

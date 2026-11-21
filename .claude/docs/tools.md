@@ -185,11 +185,11 @@ export const timerCancelTool = defineTool({
 
 ### Corte de saída
 
-- Hoje o corte acontece no `MeteredModel`, a cada chamada ao modelo: a sessão guarda a saída inteira e o corte é refeito a cada turno.
-- Depois: a factory corta na saída da tool, então a sessão já guarda o texto cortado. O `MeteredModel` continua cortando como rede (sessões antigas e saídas que não vêm da factory).
-- `truncateText` reserva o espaço do aviso dentro do limite, então cortar um texto já cortado não muda nada e o aviso não se repete. Vale enquanto o limite for maior que o próprio aviso (cerca de 170 bytes); o limite real é 40 KB.
-- O recibo (`run_usage.cuts`) continua com `toolOutput`: ao fim da run, o `AgentService` repassa `context.cutOutputs()` para `RunGuard.recordTruncations`, que guarda os IDs num conjunto. Uma chamada cortada pela factory e pelo `MeteredModel` conta uma vez.
-- O sentido do recibo muda entre runs: só a run que executou a tool registra o corte. Antes, toda run que reenviava ao modelo um resultado grande do histórico registrava de novo; agora a sessão já guarda o texto cortado.
+Desde a fatia 8, a sessão é o log e a janela é a visão (`data-model.md`, `session_items`):
+- A factory não corta mais em 40 KB. Ela guarda a saída inteira para a sessão, com um teto duro de 1 MB (`TOOL_OUTPUT_HARD_MAX_BYTES`) contra saída patológica, e anota o corte (`run.noteOutputCut`) quando a saída passa do limite da janela.
+- O corte acontece na montagem de cada chamada ao modelo, pelo `callModelInputFilter` puro (`shapeWindow`): o resultado acima de `TOOL_OUTPUT_MAX_BYTES` sai cortado, com o `call_id` e o deslocamento para ler o resto com `session_read`; o resultado com mais de `STALE_TOOL_RESULT_TURNS` turnos vira um marcador com o `call_id`.
+- O `MeteredModel` continua cortando em 40 KB como rede; depois do filtro, ele não muda nada.
+- O recibo (`run_usage.cuts`) continua com `toolOutput`, e só a run que executou a tool registra o corte.
 
 ### Helper de teste
 

@@ -1,12 +1,15 @@
 import type { EventScope } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
 import { parseProfile, PROFILE_PATH } from './profile.core';
+import { isTaskPath } from './task.core';
 import { describeProfileError, type MemoryError } from './memory.errors';
 import type { AgentId, OrgId, PersonId } from '../shared/ids';
 
 export const INSTRUCTIONS_PATH = 'instructions.md';
 export const NOTES_INDEX_PATH = 'notes/index.md';
-export const STARTUP_PATHS: ReadonlyArray<string> = [INSTRUCTIONS_PATH, NOTES_INDEX_PATH];
+export const WIKI_INDEX_PATH = 'wiki/index.md';
+export const INJECTED_PATHS: ReadonlyArray<string> = [INSTRUCTIONS_PATH, NOTES_INDEX_PATH];
+export const STARTUP_PATHS: ReadonlyArray<string> = [...INJECTED_PATHS, WIKI_INDEX_PATH];
 export const MAX_MEMORY_CONTENT = 20_000;
 
 const READABLE_PATH = /^(?:[a-z0-9][a-z0-9_-]*\/)*[a-z0-9][a-z0-9._-]*\.md$/;
@@ -84,7 +87,7 @@ export const planMemoryWrite = (path: string, content: string): Result<MemoryWri
   if (!readable.ok) {
     return readable;
   }
-  if (path !== INSTRUCTIONS_PATH && path !== PROFILE_PATH && !WRITABLE_NOTE.test(path)) {
+  if (path !== INSTRUCTIONS_PATH && path !== PROFILE_PATH && !WRITABLE_NOTE.test(path) && !isTaskPath(path)) {
     return err({ kind: 'readOnlyPath', path });
   }
   if (path === PROFILE_PATH) {
@@ -129,23 +132,57 @@ const describeStartupPath = (path: string): string => {
   return purpose === undefined ? path : `${path} (${purpose})`;
 };
 
+export type InjectedLimits = Readonly<{ maxLines: number; maxBytes: number }>;
+
+export type MemoryPreamble = Readonly<{ text: string; cut: boolean }>;
+
 const describeScope = (scoped: ScopedMemory): ReadonlyArray<string> =>
-  STARTUP_PATHS.flatMap((path) => {
+  INJECTED_PATHS.flatMap((path) => {
     const content = scoped.files.get(path)?.trim();
     return content === undefined || content === ''
       ? []
       : [`### ${SCOPE_TITLES[scoped.kind]} — ${describeStartupPath(path)}\n${content}`];
   });
 
-export const buildMemoryPreamble = (scopes: ReadonlyArray<ScopedMemory>): string => {
+const wikiLink = (scopes: ReadonlyArray<ScopedMemory>): ReadonlyArray<string> =>
+  scopes.some((scoped) => scoped.kind === 'agent' && (scoped.files.get(WIKI_INDEX_PATH)?.trim() ?? '') !== '')
+    ? [`### Wiki do agente\n${WIKI_INDEX_PATH} existe. Abra com memory_read quando a pergunta cruzar mais de uma nota.`]
+    : [];
+
+const encoder = new TextEncoder();
+
+const fitsInjected = (lines: ReadonlyArray<string>, limits: InjectedLimits): boolean =>
+  lines.length <= limits.maxLines && encoder.encode(lines.join('\n')).length <= limits.maxBytes;
+
+export const injectedCutNotice = (limits: InjectedLimits): string =>
+  `Aviso: a memória carregada passou do teto (${String(limits.maxLines)} linhas ou ${String(Math.floor(limits.maxBytes / 1024))} KB) e o começo foi cortado. Desça o detalhe para uma nota (notes/<tema>.md) e deixe no índice e nas instruções só uma linha com o link.`;
+
+const keepTail = (lines: ReadonlyArray<string>, limits: InjectedLimits): ReadonlyArray<string> => {
+  let start = 0;
+  while (start < lines.length && !fitsInjected(lines.slice(start), limits)) {
+    start += 1;
+  }
+  return lines.slice(start);
+};
+
+export const buildMemoryPreamble = (scopes: ReadonlyArray<ScopedMemory>, limits: InjectedLimits): MemoryPreamble => {
   const ordered = MEMORY_SCOPE_ORDER.flatMap((kind) => scopes.filter((scoped) => scoped.kind === kind));
   const sections = ordered.flatMap(describeScope);
-  if (sections.length === 0) {
-    return 'Memória carregada no início da run: (vazia)';
+  const link = wikiLink(ordered);
+  if (sections.length === 0 && link.length === 0) {
+    return { text: 'Memória carregada no início da run: (vazia)', cut: false };
   }
-  return [
+  const header = [
     'Memória carregada no início da run, da mais geral para a mais específica.',
     'Em caso de conflito, a mais específica vence: pessoa vence agente, que vence organização.',
-    ...sections,
-  ].join('\n\n');
+  ];
+  const lines = sections.join('\n\n').split('\n');
+  const kept = keepTail(lines, limits);
+  const cut = kept.length < lines.length;
+  return {
+    text: [...header, ...(cut ? [injectedCutNotice(limits)] : []), kept.join('\n'), ...link]
+      .filter((part) => part !== '')
+      .join('\n\n'),
+    cut,
+  };
 };

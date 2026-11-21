@@ -11,6 +11,7 @@ import {
 } from '../../core/scheduler';
 import { err, ok, timerIdOf } from '../../core/shared';
 import { defineTool, type ToolDefinition, type ToolRunContext } from '../../core/tools';
+import { isTaskPath } from '../../core/memory';
 import { describeDueAtError, resolveDueAt } from './timers.core';
 
 const NOTE_INSTRUCTIONS = 'A nota do timer é a instrução para você mesmo no futuro: escreva o que fazer e o contexto necessário.';
@@ -43,15 +44,23 @@ export const timerFollowupTool = defineTool({
     note: z.string().describe('O que fazer quando o timer vencer.'),
     in_minutes: z.number().int().positive().nullable(),
     at: z.string().nullable(),
+    task: z
+      .string()
+      .nullable()
+      .default(null)
+      .describe('Arquivo da tarefa que o retorno continua (tasks/<nome>.md); a run do retorno recebe o estado dela.'),
   }),
   toolClass: 'stage',
   approval: 'never',
-  execute: async ({ note, in_minutes: inMinutes, at }, { run }) => {
+  execute: async ({ note, in_minutes: inMinutes, at, task }, { run }) => {
     const dueAt = resolveDueAt({ inMinutes, at }, run.scope.now);
     if (!dueAt.ok) {
       return err(describeDueAtError(dueAt.error));
     }
-    const planned = planFollowup({ note, dueAt: dueAt.value }, await scopeFor(run));
+    if (task !== null && !isTaskPath(task)) {
+      return err(`Tarefa inválida: ${task}. Use tasks/<nome>.md.`);
+    }
+    const planned = planFollowup({ note, dueAt: dueAt.value, task }, await scopeFor(run));
     if (!planned.ok) {
       return err(describeTimerError(planned.error));
     }

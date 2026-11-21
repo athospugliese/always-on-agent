@@ -20,6 +20,7 @@ import { describeInputError } from '../inbox/inbox.errors';
 import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
+import { activeTaskBlock, parseActiveTask } from '../memory/task.core';
 import { MemoryRepository } from '../memory/memory.repository';
 import { MemoryConflictError } from '../memory/memory.errors';
 import { notifiesOnFailure } from '../outbox/delivery-failure.core';
@@ -80,6 +81,7 @@ import {
   planDeferral,
   planRunOutcome,
   planSessionState,
+  taskPathsOf,
   type PendingState,
   type RunOutcome,
   type StagedEffects,
@@ -277,7 +279,7 @@ export class RunService {
       }
     }
     return this.executeGuarded(frame, async () => {
-      const preamble = buildMemoryPreamble(await this.loadMemory(scope, frame.context.scope.memoryAccess));
+      const preamble = await this.preambleFor(frame);
       return this.agent.execute(
         active,
         preamble,
@@ -326,6 +328,35 @@ export class RunService {
       await this.trigger.triggerDispatch();
     }
     this.logger.warn(`run skipped run=${frame.runId} routine=${routine.slug} missing=${missing.map(requiredFileKey).join(',')}`);
+  }
+
+  private async preambleFor(frame: RunFrame): Promise<string> {
+    const access = frame.context.scope.memoryAccess;
+    const memoryPreamble = buildMemoryPreamble(await this.loadMemory(frame.scope, access), this.config.injected);
+    if (memoryPreamble.cut) {
+      frame.guard.noteCut({
+        kind: 'injectedContext',
+        detail: `${String(this.config.injected.maxLines)} linhas / ${String(this.config.injected.maxBytes)} bytes`,
+      });
+    }
+    const taskBlock = await this.activeTasks(frame.scope, access, taskPathsOf(frame.claimed));
+    return taskBlock === null ? memoryPreamble.text : `${memoryPreamble.text}\n\n${taskBlock}`;
+  }
+
+  private async activeTasks(scope: EventScope, access: MemoryAccess, paths: ReadonlyArray<string>): Promise<string | null> {
+    if (paths.length === 0) {
+      return null;
+    }
+    const found = new Map<string, string>();
+    for (const memoryScope of readableScopes(readScopesFor(scope), access)) {
+      for (const [path, content] of await this.memory.load(memoryScope, paths)) {
+        found.set(path, content);
+      }
+    }
+    return activeTaskBlock(
+      [...found].map(([path, content]) => parseActiveTask(path, content)),
+      paths.filter((path) => !found.has(path)),
+    );
   }
 
   private async loadMemory(scope: EventScope, access: MemoryAccess): Promise<ReadonlyArray<ScopedMemory>> {

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { fakeToolRunContext, runTool, type FakeToolRunContext } from '../../testing/run-tool';
 import { toRunContext, type SerializableRunContext } from '../agent/run-context';
 import { isMarkedToolFailure, toolFailure } from '../guards/tool-failure.core';
-import { MAX_TOOL_OUTPUT_BYTES, truncatedCallIds, truncateToolOutputs } from '../guards/tool-output.core';
+import { MAX_TOOL_OUTPUT_BYTES, TOOL_OUTPUT_HARD_MAX_BYTES } from '../guards/tool-output.core';
 import { err, ok } from '../shared/result';
 import { CONFIG_NOT_ACCEPTED, defineTool, NO_RUN_CONTEXT } from './define-tool';
 import type { ToolDefinition } from './tool.types';
@@ -214,12 +214,17 @@ describe('defineTool', () => {
   });
 
   describe('output cut', () => {
-    it('cuts an output above the limit and notes the cut with the call id', async () => {
+    it('keeps a whole output above the window limit for the session and notes the cut with the call id', async () => {
       const context = fakeToolRunContext();
       const output = await bigTool.run({ bytes: MAX_TOOL_OUTPUT_BYTES + 1 }, context, 'call-9');
-      expect(byteLength(output)).toBeLessThanOrEqual(MAX_TOOL_OUTPUT_BYTES);
-      expect(output).toContain('Resultado cortado');
+      expect(output).toBe('x'.repeat(MAX_TOOL_OUTPUT_BYTES + 1));
       expect(context.cutOutputs()).toEqual(['call-9']);
+    });
+
+    it('cuts only an output above the hard limit', async () => {
+      const output = await bigTool.run({ bytes: TOOL_OUTPUT_HARD_MAX_BYTES + 1 }, fakeToolRunContext(), 'call-9');
+      expect(byteLength(output)).toBeLessThanOrEqual(TOOL_OUTPUT_HARD_MAX_BYTES);
+      expect(output).toContain('Resultado cortado');
     });
 
     it('leaves an output at the limit alone and notes nothing', async () => {
@@ -236,11 +241,6 @@ describe('defineTool', () => {
       expect(context.cutOutputs()).toEqual(['id-1', 'id-2']);
     });
 
-    it('produces a text that the cut of the model request does not cut again', async () => {
-      const output = await bigTool.run({ bytes: 3 * MAX_TOOL_OUTPUT_BYTES }, fakeToolRunContext(), 'call-9');
-      const items = [{ type: 'function_call_result', callId: 'call-9', output }];
-      expect(truncatedCallIds(items, truncateToolOutputs(items))).toEqual([]);
-    });
   });
 
   describe('approval', () => {
@@ -319,7 +319,7 @@ describe('defineTool', () => {
     it('notes a cut output under the call id of the SDK', async () => {
       const context = fakeToolRunContext();
       const { outputs } = await callThroughSdk(bigTool, { bytes: MAX_TOOL_OUTPUT_BYTES + 1 }, context, 'call-7');
-      expect(outputs.map((output) => byteLength(output.text) <= MAX_TOOL_OUTPUT_BYTES)).toEqual([true]);
+      expect(outputs.map((output) => byteLength(output.text))).toEqual([MAX_TOOL_OUTPUT_BYTES + 1]);
       expect(context.cutOutputs()).toEqual(['call-7']);
     });
 

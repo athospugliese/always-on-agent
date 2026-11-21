@@ -6,6 +6,7 @@ import { DB, type Database, type Executor } from '../db/db.module';
 import { sessionItems, sessions } from '../db/schema';
 import { parsePauseReason, type PauseReason } from '../guards/budget.core';
 import type { SessionState } from '../worker/worker.core';
+import type { StoredSessionItem } from './window.core';
 import type { EventScope, InboxKey } from '../inbox/inbox.types';
 import { sessionIdOf, type AgentId, type ConversationId, type SessionId } from '../shared/ids';
 
@@ -90,13 +91,23 @@ export class SessionRepository {
       .where(eq(sessions.id, sessionId));
   }
 
-  async loadItems(sessionId: SessionId): Promise<ReadonlyArray<AgentInputItem>> {
+  async loadItems(sessionId: SessionId): Promise<ReadonlyArray<StoredSessionItem<AgentInputItem>>> {
     const rows = await this.db
-      .select({ item: sessionItems.item })
+      .select({
+        seq: sessionItems.seq,
+        kind: sessionItems.kind,
+        coversThroughSeq: sessionItems.coversThroughSeq,
+        item: sessionItems.item,
+      })
       .from(sessionItems)
       .where(eq(sessionItems.sessionId, sessionId))
       .orderBy(asc(sessionItems.seq));
-    return rows.map((row) => row.item as AgentInputItem);
+    return rows.map((row) => ({
+      seq: row.seq,
+      kind: row.kind === 'summary' ? 'summary' : 'item',
+      coversThroughSeq: row.coversThroughSeq,
+      item: row.item as AgentInputItem,
+    }));
   }
 
   async append(executor: Executor, sessionId: SessionId, items: ReadonlyArray<AgentInputItem>): Promise<void> {
@@ -117,18 +128,4 @@ export class SessionRepository {
     await executor.update(sessions).set({ updatedAt: sql`now()` }).where(eq(sessions.id, sessionId));
   }
 
-  async removeLast(executor: Executor, sessionId: SessionId, count: number): Promise<void> {
-    if (count === 0) {
-      return;
-    }
-    await executor.execute(sql`
-      delete from session_items where session_id = ${sessionId} and seq in (
-        select seq from session_items where session_id = ${sessionId} order by seq desc limit ${count}
-      )`);
-  }
-
-
-  async clear(executor: Executor, sessionId: SessionId): Promise<void> {
-    await executor.delete(sessionItems).where(eq(sessionItems.sessionId, sessionId));
-  }
 }

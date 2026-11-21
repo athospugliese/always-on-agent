@@ -2,11 +2,12 @@ import type { AgentInputItem, Session } from '@openai/agents';
 import type { Executor } from '../db/db.module';
 import type { SessionRepository } from './session.repository';
 import type { SessionId } from '../shared/ids';
+import { sliceFromSummary } from './window.core';
 
 export class PostgresSession implements Session {
   private persisted: ReadonlyArray<AgentInputItem> | null = null;
   private staged: ReadonlyArray<AgentInputItem> = [];
-  private removedPersisted = 0;
+  private hiddenPersisted = 0;
   private cleared = false;
   private transientTexts: ReadonlySet<string> = new Set();
 
@@ -41,7 +42,7 @@ export class PostgresSession implements Session {
     }
     const lastPersisted = (await this.visiblePersisted()).at(-1);
     if (lastPersisted !== undefined) {
-      this.removedPersisted += 1;
+      this.hiddenPersisted += 1;
     }
     return lastPersisted;
   }
@@ -53,15 +54,10 @@ export class PostgresSession implements Session {
   }
 
   async commit(executor: Executor): Promise<void> {
-    if (this.cleared) {
-      await this.repository.clear(executor, this.sessionId);
-    } else {
-      await this.repository.removeLast(executor, this.sessionId, this.removedPersisted);
-    }
     await this.repository.append(executor, this.sessionId, this.staged);
     this.persisted = [...(await this.visiblePersisted()), ...this.staged];
     this.staged = [];
-    this.removedPersisted = 0;
+    this.hiddenPersisted = 0;
     this.cleared = false;
   }
 
@@ -73,7 +69,7 @@ export class PostgresSession implements Session {
     if (this.cleared) {
       return [];
     }
-    this.persisted ??= await this.repository.loadItems(this.sessionId);
-    return this.persisted.slice(0, this.persisted.length - this.removedPersisted);
+    this.persisted ??= sliceFromSummary(await this.repository.loadItems(this.sessionId));
+    return this.persisted.slice(0, this.persisted.length - this.hiddenPersisted);
   }
 }

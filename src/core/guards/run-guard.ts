@@ -117,6 +117,10 @@ export class RunGuard {
     return this.halt({ kind: 'paused', reason, spentUsd }, pausedRunNote(reason));
   }
 
+  noteCut(entry: RunCut): void {
+    this.cut(entry);
+  }
+
   private cut(entry: RunCut): void {
     this.recordedCuts = [...this.recordedCuts, entry];
   }

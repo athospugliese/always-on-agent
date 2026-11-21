@@ -1,5 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Agent, run, RunContext, RunState, type AgentInputItem, type Model, type RunToolApprovalItem } from '@openai/agents';
+import {
+  Agent,
+  run,
+  RunContext,
+  RunState,
+  type AgentInputItem,
+  type CallModelInputFilter,
+  type Model,
+  type RunToolApprovalItem,
+} from '@openai/agents';
+import { shapeWindow } from '../session/window.core';
 import type { ModelAlias, ResolvedAgent } from '../agents/agents.core';
 import {
   approvalMessage,
@@ -72,12 +82,19 @@ export class AgentService {
         return { kind: 'failed', failure: 'configuration', reason: built.error };
       }
       const agent = built.value;
+      const historyLength = (await session.getItems()).length;
       session.excludeFromHistory(preamble);
       const items: AgentInputItem[] = [
         { role: 'user', content: preamble },
         { role: 'user', content: input },
       ];
-      const result = await run(agent, items, { context: toRunContext(context), session, maxTurns: this.sdkMaxTurns(), signal });
+      const result = await run(agent, items, {
+        context: toRunContext(context),
+        session,
+        maxTurns: this.sdkMaxTurns(),
+        signal,
+        callModelInputFilter: this.windowFilter(historyLength),
+      });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
       return this.failureOf(error, signal);
@@ -112,7 +129,12 @@ export class AgentService {
           state.reject(item, { message: REJECTION_MESSAGE });
         }
       }
-      const result = await run(agent, state, { session, maxTurns: this.sdkMaxTurns(), signal });
+      const result = await run(agent, state, {
+        session,
+        maxTurns: this.sdkMaxTurns(),
+        signal,
+        callModelInputFilter: this.windowFilter(0),
+      });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
       return this.failureOf(error, signal);
@@ -123,6 +145,13 @@ export class AgentService {
 
   describeApproval(request: ApprovalRequest): string {
     return approvalMessage(describeApprovalWith(this.tools.find(request.toolName), request));
+  }
+
+  private windowFilter(historyLength: number): CallModelInputFilter {
+    return ({ modelData }) => ({
+      ...modelData,
+      input: [...shapeWindow(modelData.input, this.config.window, historyLength)],
+    });
   }
 
   private sdkMaxTurns(): number {

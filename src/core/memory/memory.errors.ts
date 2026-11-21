@@ -33,7 +33,7 @@ export const describeMemoryError = (error: MemoryError): string => {
     case 'invalidPath':
       return `Path inválido: ${error.path}. Use minúsculas, sem "..", terminando em .md.`;
     case 'readOnlyPath':
-      return `Sem permissão de escrita em ${error.path}. Só instructions.md, profile.md e notes/<nome>.md podem ser gravados.`;
+      return `Sem permissão de escrita em ${error.path}. Só instructions.md, profile.md, notes/<nome>.md e tasks/<nome>.md podem ser gravados.`;
     case 'tooLarge':
       return `Conteúdo com ${String(error.length)} caracteres; o limite é ${String(error.maxLength)}. Resuma.`;
     case 'secretDetected':

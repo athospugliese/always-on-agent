@@ -61,7 +61,7 @@ describe('memory_write', () => {
       toolFailure(PROFILE_OUTSIDE_PERSON),
     );
     expect(await runTool(memoryWriteTool, { path: 'sent/recent.md', content: 'a' }, fakeToolRunContext())).toBe(
-      toolFailure('Sem permissão de escrita em sent/recent.md. Só instructions.md, profile.md e notes/<nome>.md podem ser gravados.'),
+      toolFailure('Sem permissão de escrita em sent/recent.md. Só instructions.md, profile.md, notes/<nome>.md e tasks/<nome>.md podem ser gravados.'),
     );
     expect(denied.stagedMemory()).toEqual([]);
     expect(withoutPerson.stagedMemory()).toEqual([]);

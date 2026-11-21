@@ -308,11 +308,11 @@ Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + m
 
 ### A sessão é um log; a janela é uma visão (fatia 8)
 
-- Nenhum item é apagado nem reescrito. O `popItem` e o `clearSession` do SDK só afetam o que a run ainda não gravou; o que já está no banco fica.
+- Nenhum item é apagado nem reescrito. Desde a fatia 8 o `SessionRepository` não tem `delete` em `session_items`. O `popItem` e o `clearSession` do SDK só afetam o que a run ainda não gravou; o que já está no banco fica.
 - A janela de cada run é montada por função pura (`buildWindow`) a partir dos itens da sessão:
   1. último `summary` (se houver) + itens com `seq > covers_through_seq`;
-  2. resultado de tool com mais de `stale_tool_result_turns` turnos vira o marcador `[Resultado antigo omitido: item <seq>. Releia com session_read.]`;
-  3. resultado acima de `tool_output_bytes` é cortado na janela, com `item <seq>, deslocamento <bytes>` para buscar o resto com `session_read`.
+  2. a cada chamada ao modelo (`callModelInputFilter`, função pura `shapeWindow`), resultado de tool **do histórico** (runs anteriores) com mais de `stale_tool_result_turns` turnos vira um marcador com o `call_id` ("releia com `session_read`"). Resultados da run em andamento ficam inteiros na janela (salvo o corte de bytes), para a trava anti-loop continuar comparando saídas iguais;
+  3. resultado acima de `tool_output_bytes` é cortado na janela, com o `call_id` e o deslocamento em bytes para buscar o resto com `session_read`. O `call_id` vale também para resultados da run em andamento, que ainda não têm `seq`.
 - A sessão guarda o resultado inteiro da tool. O corte de 40 KB sai da factory e vai para a janela. A factory mantém um teto duro (`TOOL_OUTPUT_HARD_MAX_BYTES`, 1 MB) contra saída patológica, com o mesmo aviso de hoje.
 - Ordem da janela, estável primeiro: instruções do agente e tools (prefixo do SDK) → resumo → itens da sessão → contexto injetado (memória) → bloco "tarefa ativa" → eventos da run. O contexto injetado entra como itens transitórios, nunca gravados na sessão, como o preâmbulo de hoje.
 - Compactação: quando a estimativa de tokens da janela (função pura, caracteres ÷ 4) passa de `compaction_tokens`, a run, depois do commit, grava um evento `session.compact` na inbox da própria conversa (`source='system'`, `source_id = compact:<sessionId>:<último seq>`, dedupe). A run desse evento (iniciador `system`, sem `send`) lê os itens desde o último resumo, salva fatos importantes na memória e grava um item `summary` que cobre tudo menos os últimos `window_recent_items` itens. O resumo traz, ao fim, `Origem: itens <primeiro>–<último>`.
@@ -354,6 +354,7 @@ Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + m
   - `wiki/index.md`: uma linha por página, `- [[<slug>]]: <resumo curto>`.
   - Lint por função pura (`lintWiki`): link para página inexistente e página sem link de entrada (fora o índice) viram tarefas da passada seguinte, gravadas em `wiki/_lint.md`.
   - Teto de tamanho: se os bytes da wiki passarem de `DREAM_WIKI_MAX_RATIO` (0,5) × bytes das notas e dos resumos do agente, a passada recebe a ordem de fundir e resumir em vez de criar.
+- `tasks/<nome>.md`: estado de uma tarefa, com frontmatter `status` e a seção `## Progresso` (uma linha `- ` por entrada). Um follow-up pode apontar para a tarefa (`timer_followup` com `task`); a run do retorno recebe o bloco "tarefa ativa" com o status e a última entrada.
 - `profile.md` no escopo `person`: frontmatter com dados da pessoa que o shell lê sem passar pelo modelo. Hoje só `timezone` (IANA, ex.: `America/Sao_Paulo`), com fallback no `DEFAULT_TIMEZONE`. Usado no cabeçalho dos eventos e na expansão da RRULE.
 - Ordem no prompt: **org → agente → pessoa**, a mais específica por último. Conflito explícito: pessoa vence agente, que vence org.
 - A escrita em escopo `org` exige aprovação (hoje vale a regra de `instructions.md`; papel de admin entra na fase 14).

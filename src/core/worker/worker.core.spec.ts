@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePendingState, maxAttemptsOf, planAbort, planDeferral, planRunOutcome, planSessionState } from './worker.core';
+import { decodePendingState, maxAttemptsOf, planAbort, planDeferral, planRunOutcome, planSessionState, taskPathsOf } from './worker.core';
 import { agentVersionIdOf, approvalIdOf } from '../shared/ids';
 
 const draft = { channel: 'discord', kind: 'message' as const, body: { address: 'c', text: 'oi' } };
@@ -140,5 +140,17 @@ describe('planSessionState', () => {
     const active = { status: 'active', pendingState: null, pauseReason: null };
     expect(planSessionState({ ...run, resuming: true })).toEqual(active);
     expect(planSessionState({ ...run, clearsPause: true })).toEqual(active);
+  });
+});
+
+describe('taskPathsOf', () => {
+  it('collects the task paths of the follow-ups in the batch, once each', () => {
+    const due = (task: string | null) => ({
+      kind: 'timer.due',
+      payload: { timerId: 't', timerKind: 'followup', dueAt: '2026-01-05T12:00:00.000Z', note: 'n', replyTo: null, task },
+    });
+    expect(
+      taskPathsOf([due('tasks/a.md'), due('tasks/a.md'), due(null), due('notes/x.md'), { kind: 'message.received', payload: {} }]),
+    ).toEqual(['tasks/a.md']);
   });
 });

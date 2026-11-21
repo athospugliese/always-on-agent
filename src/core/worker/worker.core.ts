@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { ApprovalRequest } from '../approval/approval.core';
 import type { PauseReason } from '../guards/budget.core';
 import { replyTargetSchema, type ReplyTarget } from '../inbox/inbox.types';
-import type { TimerOp } from '../scheduler/scheduler.core';
+import { TIMER_DUE, timerDuePayloadSchema, type TimerOp } from '../scheduler/scheduler.core';
+import { isTaskPath } from '../memory/task.core';
 import type { OutboxDraft } from '../outbox/outbox.types';
 import {
   agentVersionIdSchema,
@@ -204,3 +205,16 @@ export const planSessionState = (run: Readonly<{
   }
   return run.resuming || run.clearsPause ? { status: 'active', pendingState: null, pauseReason: null } : null;
 };
+
+export const taskPathsOf = (events: ReadonlyArray<Readonly<{ kind: string; payload: unknown }>>): ReadonlyArray<string> => [
+  ...new Set(
+    events.flatMap((event) => {
+      if (event.kind !== TIMER_DUE) {
+        return [];
+      }
+      const parsed = timerDuePayloadSchema.safeParse(event.payload);
+      const task = parsed.success ? (parsed.data.task ?? null) : null;
+      return task !== null && isTaskPath(task) ? [task] : [];
+    }),
+  ),
+];

@@ -18,7 +18,7 @@ export const MAX_ACTIVE_TIMERS = 50;
 
 export type TimerKind = 'followup' | 'schedule';
 
-export type TimerPayload = Readonly<{ note: string; replyTo: ReplyTarget | null }>;
+export type TimerPayload = Readonly<{ note: string; replyTo: ReplyTarget | null; task?: string | null }>;
 
 export type Timer = Readonly<{
   id: TimerId;
@@ -56,6 +56,7 @@ export const timerDuePayloadSchema = z.object({
   note: z.string(),
   replyTo: replyTargetSchema.nullable(),
   routineId: z.string().transform(routineIdOf).optional(),
+  task: z.string().nullable().optional(),
 });
 
 export type TimerDuePayload = Readonly<z.infer<typeof timerDuePayloadSchema>>;
@@ -73,6 +74,7 @@ export const planTimerFire = (timer: Timer, now: Date, routine: RoutineFire | nu
     note: routine?.initialMessage ?? timer.payload.note,
     replyTo: routine?.replyTo ?? timer.payload.replyTo,
     ...(routine === null ? {} : { routineId: routine.id }),
+    ...(routine === null && (timer.payload.task ?? null) !== null ? { task: timer.payload.task } : {}),
   };
   const timezone = routine?.timezone ?? timer.timezone;
   const event: NewEvent = {
@@ -104,7 +106,7 @@ export const applyTimerOps = (active: ReadonlyArray<Timer>, ops: ReadonlyArray<T
     }
   }, active);
 
-export type FollowupRequest = Readonly<{ note: string; dueAt: Date }>;
+export type FollowupRequest = Readonly<{ note: string; dueAt: Date; task?: string | null }>;
 export type ScheduleRequest = Readonly<{ note: string; rrule: string; timezone: string }>;
 
 export type TimerScope = Readonly<{
@@ -141,7 +143,7 @@ export const planFollowup = (request: FollowupRequest, scope: TimerScope): Resul
     dueAt: request.dueAt,
     rrule: null,
     timezone: null,
-    payload: { note: note.value, replyTo: scope.replyTo },
+    payload: { note: note.value, replyTo: scope.replyTo, task: request.task ?? null },
     createdAt: scope.now,
     routineId: null,
   });
