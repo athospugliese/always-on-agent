@@ -114,6 +114,7 @@ recebe evento(s) → trabalha dentro de uma **sessão** (transcript de mensagens
 
 - O handler grava o evento no Postgres (`UNIQUE (agent_id, source, source_id)`) e então faz
   `queue.add('run', { agentId, conversationId }, { jobId: \`run-${agentId}-${conversationId}\` })`. O jobId fixo junta gatilhos repetidos (o BullMQ proíbe `:` em jobId).
+- O gatilho leva prioridade (`runPriorityOf`): evento de pessoa e `approval.decided` = 1, recuperação (sweep e retry) = 5, timers e rotinas = 10. Um evento de pessoa sobe a prioridade do gatilho que já estava na fila para aquela conversa.
 - O processor pega `pg_try_advisory_lock(hashtextextended('<agentId>:<conversationId>', 0))`, lê **todos** os eventos pendentes daquele par, executa uma run e marca os eventos.
 - A mesma mensagem pode virar um evento para mais de um agente: o dedupe é por agente, e o roteamento escolhe os agentes por função pura (nome do agente no texto → agente padrão, hoje global em `DISCORD_DEFAULT_AGENT` → ignorar).
 - Um sweep periódico re-enfileira as inboxes com eventos pendentes antigos (defesa contra perda no Redis).

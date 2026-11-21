@@ -59,7 +59,12 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - Lote com duas pessoas na mesma conversa lê e escreve na memória da primeira. Só vale a partir do multiusuário real (fase 14).
 - `agent_versions.tool_config` é gravado e ainda não lido: a lista de webhooks continua global, então todo agente com `webhook_post` alcança todos os webhooks. Fecha com as classes de tool (fase 9).
 - Tracing do SDK: mitigado em 2026-11-21. O `@openai/agents` envia traces à OpenAI por padrão, com conteúdo (`traceIncludeSensitiveData ?? true`), salvo `NODE_ENV=test` ou `OPENAI_AGENTS_DISABLE_TRACING=1`. `src/core/agent/tracing-bootstrap.ts` remove os processadores (`setTraceProcessors([])`) e chama `setTracingDisabled(true)`; é o primeiro import de `main.ts`, `inject-event.ts` e `seed.ts`. O teste do bootstrap roda um processo filho com `NODE_ENV=production` e confere o tracing ligado sem o bootstrap e desligado com ele. `src/entrypoints.spec.ts` falha se um arquivo de `src/` que não seja spec, core ou module deixar de importar o bootstrap na primeira linha. Sem traces até a fatia 9a, que registra explicitamente um processador que grava no Postgres.
-- `memory_write` em `instructions.md` sem approval: prompt injection persistente se a run ler conteúdo externo (digest). Na fatia 4, colocar `needsApproval` para `instructions.md`.
+- Orçamento mensal (6c): cada run lê o gasto do mês uma vez, no início. Com `RUN_CONCURRENCY` 5, conversas paralelas do mesmo agente podem passar do teto juntas, e o aviso de 80% pode sair duas vezes ou nenhuma.
+- Run morta no meio (`kill -9`) não grava recibo em `run_usage`: os tokens já gastos ficam fora do mensal.
+- Recibo ignora gravação de cache e preço de contexto longo (acima de 272 mil tokens), que o uso do SDK não separa.
+- Trava anti-loop conta só as chamadas feitas na run atual (por `callId`). Um loop que atravessa aprovações (uma chamada por run) não é visto.
+- O comando `continue` é lido do `payload.text` do `message.received`, que é tipo do core. Se uma slice nova trouxer mensagens com outro formato, o `continue` dela não é reconhecido.
+- Erros de tool só contam para a trava de 8 seguidos quando a tool devolve `toolFailure(...)` (prefixo `Erro: `) ou quando o SDK reporta exceção ou timeout. Tool nova precisa usar o helper.
 - Timezone vem de `DEFAULT_TIMEZONE` (env). O `CLAUDE.md` pede timezone na memória do usuário: ler de `instructions.md`/notas com fallback no env (fazer junto com o digest).
 
 ## Roadmap de fatias
@@ -71,7 +76,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 5. [x] Robustez: matar o worker no meio da run → retry sem duplicar. Fechada em 2026-11-15 (v0.5.0).
 6a. [x] Base de engenharia: CI, banco de teste separado, seeds. Fechada em 2026-11-20 (v0.6.0).
 6b. [x] Agentes como entidade: migration com org, pessoa e agente padrão, lock por agente e conversa, tools por agente. Fechada em 2026-11-20 (v0.7.0).
-6c. [ ] Guardas de run: uso, orçamento, anti-loop, corte de resultado de tool, prioridade para pessoas (v0.8.0).
+6c. [x] Guardas de run: uso, orçamento, anti-loop, corte de resultado de tool, prioridade para pessoas. Fechada em 2026-11-21 (v0.8.0).
 7. [ ] Automações confiáveis: rotina em arquivo, fuso da pessoa, tetos visíveis, efeito só após a entrega, heartbeat (v0.9.0). Prompt: `.claude/prompts/fatia-7.md`.
 8. [ ] Sessão e memória em camadas: compactação reversível, releitura e busca, checkpoint por turno, tempo até a primeira resposta, contexto injetado com teto, wiki por agente mantida por dreaming (v0.10.0). Prompt: `.claude/prompts/fatia-8.md`.
 9a. [ ] Observabilidade e segurança: spans do SDK no Postgres, linha do tempo e replay de run, métricas e alertas, feedback, classes de tool, decisão de aprovação, limites de ambiente (v0.11.0). Prompt: `.claude/prompts/fatia-9a.md`.
@@ -132,3 +137,12 @@ e esperar aprovação antes de uma ação de escrita.
   - Prova real no Discord, no mesmo canal: Arquivista respondeu em português com a identidade dele; Ferrobô respondeu em inglês (o `instructions.md` da fatia 2, só na memória dele) e **não viu** a nota do Arquivista. Duas sessões na mesma `conversation_id`, uma por agente. Aprovação pedida e aprovada pelos botões **dentro da mensagem de webhook**, com retomada em `version=1`.
   - architecture-reviewer: 16 achados, nenhum invariante do núcleo quebrado. 12 corrigidos, 2 documentados como risco aceito, 2 recusados (reescrever migration já aplicada; agente padrão por canal, que depende de `conversations` na fase 10).
   - Achado que virou bug real: `this.worker` não existe no `onModuleInit` do processor. A concorrência do worker é configurada no `onApplicationBootstrap`. Sem `RUN_CONCURRENCY`, o BullMQ rodava 1 run por vez e as conversas em paralelo não aconteciam.
+- 2026-11-21: 6a, 6b, plano das fatias 7 a 9b e correção de tracing mergeados na `main` (PRs #5 a #9). O CI de push na `main` falhou por um teste instável que as runs em paralelo da 6b expuseram; corrigido no PR #8.
+- 2026-11-21: fatia 6c fechada (branch `feat/slice-6c-run-guards`, v0.8.0).
+  - Decisões do usuário: teto de US$ 0,25 por resposta e US$ 10 por mês por agente (env, iguais para todos até a fase 8); "até 2 liberações automáticas" = a run segue sozinha 2 vezes com aviso e pausa na 3ª; mensal estourado pausa cada run nova, e `continue` libera uma.
+  - Preço de cache conferido na página de preços da OpenAI em 2026-11-21: luna 0,10 / 0,01 / 0,50 e sol 2,00 / 0,10 / 10,00 por MTok (entrada, cache, saída).
+  - Desenho: um `MeteredModel` embrulha o modelo de cada run e consulta o `RunGuard` antes de cada chamada. Parar = devolver uma resposta sintética com uma nota, para a run terminar normalmente, a sessão guardar a nota e o `continue` retomar pelo histórico, sem serializar RunState.
+  - verify-cycle com a app real e o modelo real (via `npm run inject`, canal falso, nada entregue no Discord): checks 1, 2, 3, 5 (`kill -9`, recuperado em 11 s, 1 resposta) e 9 PASS; check 12 PASS com `MONTHLY_BUDGET_USD=0.000001` (pausa sem chamar o modelo, mensagem comum esperou, `continue` liberou as duas num lote). Checks 4, 6, 7, 8, 10, 11 e 13 cobertos pelos testes de integração (19/19). Unitários: 169.
+  - architecture-reviewer: 16 achados, nenhum invariante do núcleo quebrado. Corrigidos 13, entre eles o HIGH: retomada de aprovação com orçamento estourado violava o `CHECK` da sessão e falhava em loop. Ficaram como risco: gasto mensal lido no início da run, run morta sem recibo e loop que atravessa aprovações. Depois do fechamento, entraram o teste da ordem real na fila (com a fila pausada, a pessoa fica à frente da rotina) e o aviso no canal quando a run liberada por `continue` falha.
+  - Variáveis novas com padrão no código (`RUN_BUDGET_USD`, `MONTHLY_BUDGET_USD`, `RUN_BUDGET_AUTO_RELEASES`). Pendente: acrescentá-las ao `.env.example` (o agente não tem permissão de ler nem escrever nesse arquivo).
+  - Risco do `instructions.md` sem aprovação removido da lista: o `needsApproval` em `memory_write` para `instructions.md` existe desde a fatia 4.

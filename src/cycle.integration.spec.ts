@@ -1,7 +1,10 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { ConsoleLogger, type INestApplicationContext } from '@nestjs/common';
+import { getQueueToken } from '@nestjs/bullmq';
 import { Test } from '@nestjs/testing';
+import type { Queue } from 'bullmq';
+import { Usage, UserError, type AgentOutputItem } from '@openai/agents';
 import { assistantMessage, functionCall, modelError, ScriptedModel } from '@openai/agents/testing';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -19,11 +22,14 @@ import {
   orgs,
   outbox,
   people,
+  runUsage,
   sessionItems,
   sessions,
   timers,
 } from './core/db/schema';
+import { RUN_PRIORITY, runJobId } from './core/inbox/inbox.core';
 import { InboxService } from './core/inbox/inbox.service';
+import { RUNS_QUEUE, TriggerService } from './core/trigger/trigger.service';
 import { OrgRepository } from './core/org/org.repository';
 import { ChatModule } from './features/chat/chat.module';
 import { MemoryModule } from './features/memory/memory.module';
@@ -32,6 +38,9 @@ import { WebhooksModule } from './features/webhooks/webhooks.module';
 import { WebhookSender } from './features/webhooks/webhooks.sender';
 import { SchedulerService } from './core/scheduler/scheduler.service';
 import { SweepService } from './core/worker/sweep.service';
+import { APP_CONFIG } from './core/config/config.module';
+import type { AppConfig } from './core/config/config.core';
+import { costOf, priceOf } from './core/usage/model-pricing.core';
 
 const replyTurn = (text: string) => [
   [functionCall('send', { text }, { callId: `call-${randomUUID()}` })],
@@ -120,6 +129,8 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
   beforeAll(async () => {
     process.env.RUN_TRIGGER_DELAY_MS = '500';
+    process.env.RUN_BUDGET_USD = '0.01';
+    process.env.RUN_BUDGET_AUTO_RELEASES = '2';
     process.env.DISCORD_WEBHOOKS = '';
     const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, MemoryModule, TimersModule, WebhooksModule] })
       .overrideProvider(AGENT_MODEL)
@@ -161,6 +172,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       await db.delete(sessions).where(inArray(sessions.id, sessionIds));
     }
     await db.delete(outbox).where(eq(outbox.orgId, orgId));
+    await db.delete(runUsage).where(eq(runUsage.orgId, orgId));
     await db.delete(memory).where(eq(memory.orgId, orgId));
     await db.delete(timers).where(eq(timers.orgId, orgId));
     await db.delete(events).where(eq(events.orgId, orgId));
@@ -189,6 +201,46 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? ''));
     expect(items.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('records the run usage priced by the model table', async () => {
+    const conversationId = conversation();
+    const turnUsage = () =>
+      new Usage({
+        requests: 1,
+        inputTokens: 12_000,
+        outputTokens: 300,
+        totalTokens: 12_300,
+        inputTokensDetails: { cached_tokens: 8_000 },
+      });
+    model.enqueue(
+      { usage: turnUsage(), output: [functionCall('send', { text: 'custo medido' }, { callId: `call-${randomUUID()}` })] },
+      { usage: turnUsage(), output: [assistantMessage('ok')] },
+    );
+    await inbox.enqueue(message(conversationId, `usage-${conversationId}`, 'oi'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+
+    const [event] = await eventsOf(conversationId);
+    const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    const modelName = app.get<AppConfig>(APP_CONFIG).modelFast;
+    const price = priceOf(modelName);
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({
+      agentId: mainAgentId,
+      runId: event?.runId,
+      originEventId: event?.id,
+      model: modelName,
+      modelCalls: 2,
+      inputTokens: 24_000,
+      cachedInputTokens: 16_000,
+      outputTokens: 600,
+      outcome: 'completed',
+    });
+    expect(price.ok).toBe(true);
+    const expected = price.ok
+      ? costOf(price.value, { inputTokens: 24_000, cachedInputTokens: 16_000, outputTokens: 600 })
+      : Number.NaN;
+    expect(receipts[0]?.costUsd).toBeCloseTo(expected, 8);
   });
 
   it('ignores a duplicate source id', async () => {
@@ -421,5 +473,249 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     model.enqueue(...replyTurn('postado'));
     await decide(waiting, pending?.id ?? '', 'approved', `hold-ok-${waiting}`);
     await waitFor(async () => (await sessionOf(waiting))?.status === 'active');
+  });
+
+  const pricedTurn = (outputTokens: number, output: AgentOutputItem[]) => ({
+    usage: new Usage({ requests: 1, inputTokens: 0, outputTokens, totalTokens: outputTokens }),
+    output,
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 1_500));
+  const textsOf = async (conversationId: string) =>
+    (await outboxOf(conversationId)).map((row) => (row.body as { text: string }).text);
+
+  it('pauses a response after two automatic releases and waits for continue', async () => {
+    const conversationId = conversation();
+    const sendCall = (text: string) => [functionCall('send', { text }, { callId: `call-${randomUUID()}` })];
+    model.enqueue(
+      pricedTurn(24_000, sendCall('parte um')),
+      pricedTurn(24_000, sendCall('parte dois')),
+      pricedTurn(24_000, sendCall('parte três')),
+    );
+    await inbox.enqueue(message(conversationId, `budget-${conversationId}`, 'faça o trabalho longo'));
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'paused');
+
+    const paused = await sessionOf(conversationId);
+    expect(paused?.pauseReason).toBe('response');
+    const texts = await textsOf(conversationId);
+    expect(texts.slice(0, 3)).toEqual(['parte um', 'parte dois', 'parte três']);
+    expect(texts.filter((text) => text.includes('Sigo sozinho'))).toHaveLength(2);
+    expect(texts.filter((text) => text.includes('Mande "continue"'))).toHaveLength(1);
+    const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(receipt?.outcome).toBe('paused');
+    expect(receipt?.modelCalls).toBe(3);
+
+    const callsWhilePaused = model.calls.length;
+    await inbox.enqueue(message(conversationId, `budget-wait-${conversationId}`, 'ainda aí?'));
+    await settle();
+    expect(model.calls.length).toBe(callsWhilePaused);
+    expect((await eventsOf(conversationId)).filter((event) => event.status === 'pending')).toHaveLength(1);
+
+    model.enqueue(...replyTurn('retomei de onde parei'));
+    await inbox.enqueue(message(conversationId, `budget-go-${conversationId}`, 'continue'));
+    await waitFor(async () => (await textsOf(conversationId)).includes('retomei de onde parei'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+
+    expect(await sessionOf(conversationId)).toMatchObject({ status: 'active', pauseReason: null });
+    const resumedInput = JSON.stringify(model.lastCall?.request.input);
+    expect(resumedInput).toContain('Run pausada pelo orçamento');
+    expect(resumedInput).toContain('ainda aí?');
+    expect(resumedInput).toContain('continue');
+  });
+
+  it('warns on a repeated tool call and cuts the run on the fifth repeat', async () => {
+    const conversationId = conversation();
+    const listCall = () => [functionCall('memory_list', {}, { callId: `call-${randomUUID()}` })];
+    const callsBefore = model.calls.length;
+    model.enqueue(listCall(), listCall(), listCall(), listCall(), listCall());
+    await inbox.enqueue(message(conversationId, `loop-${conversationId}`, 'liste a memória até achar algo'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+
+    const runCalls = model.calls.slice(callsBefore);
+    expect(runCalls).toHaveLength(5);
+    expect(JSON.stringify(runCalls[3]?.request.input)).toContain('Aviso do sistema');
+    expect(JSON.stringify(runCalls[2]?.request.input)).not.toContain('Aviso do sistema');
+    const texts = await textsOf(conversationId);
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain('`memory_list` se repetiu 5 vezes');
+    const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(receipt?.outcome).toBe('stopped');
+    expect((await sessionOf(conversationId))?.status).toBe('active');
+    const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+    const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? ''));
+    expect(JSON.stringify(items.map((row) => row.item))).toContain('Run parada pela trava anti-loop');
+  });
+
+  it('cuts a tool result above 40 KB before it reaches the model', async () => {
+    const conversationId = conversation();
+    const noteId = randomUUID();
+    await db.insert(memory).values({
+      id: noteId,
+      orgId,
+      scope: 'agent',
+      agentId: mainAgentId,
+      personId: null,
+      path: 'notes/grande.md',
+      content: 'linha de log\n'.repeat(5_000),
+    });
+    try {
+      const callsBefore = model.calls.length;
+      model.enqueue(
+        [functionCall('memory_read', { path: 'notes/grande.md' }, { callId: `call-${randomUUID()}` })],
+        [assistantMessage('li o começo')],
+      );
+      await inbox.enqueue(message(conversationId, `big-${conversationId}`, 'leia notes/grande.md'));
+      await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+
+      const secondCall = JSON.stringify(model.calls[callsBefore + 1]?.request.input);
+      expect(secondCall).toContain('Resultado cortado: a tool devolveu 64 KB, acima do limite de 40 KB');
+      expect(secondCall.length).toBeLessThan(50 * 1024);
+    } finally {
+      await db.delete(memory).where(eq(memory.id, noteId));
+    }
+  });
+
+  it('raises a queued routine run to person priority when a person writes', async () => {
+    const conversationId = conversation();
+    const key = { agentId: mainAgentId, conversationId };
+    const runs = app.get<Queue>(getQueueToken(RUNS_QUEUE));
+    await app.get(TriggerService).triggerRun(key, RUN_PRIORITY.routine);
+    expect((await runs.getJob(runJobId(key)))?.priority).toBe(RUN_PRIORITY.routine);
+
+    model.enqueue(...replyTurn('pessoa na frente'));
+    await inbox.enqueue(message(conversationId, `prio-${conversationId}`, 'oi'));
+    expect((await runs.getJob(runJobId(key)))?.priority).toBe(RUN_PRIORITY.person);
+    await waitFor(async () => (await outboxOf(conversationId)).length === 1);
+  });
+
+  const spendMonthlyBudget = async (agentId: string): Promise<string> => {
+    const id = randomUUID();
+    await db.insert(runUsage).values({
+      id,
+      runId: randomUUID(),
+      orgId,
+      agentId,
+      agentVersionId: randomUUID(),
+      conversationId: randomUUID(),
+      originEventId: null,
+      model: 'gpt-6-luna',
+      modelCalls: 1,
+      inputTokens: 0,
+      cachedInputTokens: 0,
+      outputTokens: 0,
+      durationMs: 0,
+      costUsd: 10,
+      outcome: 'completed',
+    });
+    return id;
+  };
+
+  it('applies an approved action once and pauses the resumed run when the monthly budget ran out meanwhile', async () => {
+    const conversationId = conversation();
+    model.enqueue([
+      functionCall('webhook_post', { webhook: 'anuncios', content: 'Pausa depois da aprovação' }, { callId: `call-${randomUUID()}` }),
+    ]);
+    await inbox.enqueue(message(conversationId, `resume-budget-${conversationId}`, 'anuncie'));
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'awaiting_approval');
+    const [pending] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
+    const spentId = await spendMonthlyBudget(mainAgentId);
+    try {
+      await decide(conversationId, pending?.id ?? '', 'approved', `resume-budget-ok-${conversationId}`);
+      await waitFor(async () => (await sessionOf(conversationId))?.status === 'paused');
+      expect(await sessionOf(conversationId)).toMatchObject({ pauseReason: 'monthly', pendingState: null });
+      await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+      await waitFor(() => Promise.resolve(posted.some((post) => post.text === 'Pausa depois da aprovação')));
+      expect(posted.filter((post) => post.text === 'Pausa depois da aprovação')).toHaveLength(1);
+      const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+      expect(receipts.map((receipt) => receipt.outcome).sort()).toEqual(['deferred', 'paused']);
+    } finally {
+      await db.delete(runUsage).where(eq(runUsage.id, spentId));
+    }
+  });
+
+  it('drops repeated sends when a loop of identical send calls is cut', async () => {
+    const conversationId = conversation();
+    const echo = () => [functionCall('send', { text: 'eco' }, { callId: `call-${randomUUID()}` })];
+    model.enqueue(echo(), echo(), echo(), echo(), echo());
+    await inbox.enqueue(message(conversationId, `echo-${conversationId}`, 'repita'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    const texts = await textsOf(conversationId);
+    expect(texts.filter((text) => text === 'eco')).toHaveLength(1);
+    expect(texts.some((text) => text.includes('`send` se repetiu 5 vezes'))).toBe(true);
+  });
+
+  it('tells the channel when the run released by continue fails, and stays paused', async () => {
+    const conversationId = conversation();
+    const spentId = await spendMonthlyBudget(otherAgentId);
+    try {
+      await inbox.enqueue(message(conversationId, `fail-${conversationId}`, 'oi', otherAgentId));
+      await waitFor(async () => (await db.select().from(sessions).where(eq(sessions.conversationId, conversationId)))[0]?.status === 'paused');
+
+      model.enqueue({ type: 'error', error: new UserError('modelo mal configurado') });
+      await inbox.enqueue(message(conversationId, `fail-go-${conversationId}`, 'continue', otherAgentId));
+      await waitFor(async () => (await textsOf(conversationId)).some((text) => text.includes('Não consegui retomar')));
+
+      const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+      expect(session?.status).toBe('paused');
+      const released = (await eventsOf(conversationId)).find((event) => event.sourceId === `fail-go-${conversationId}`);
+      expect(released?.status).toBe('failed');
+    } finally {
+      await db.delete(runUsage).where(eq(runUsage.id, spentId));
+    }
+  });
+
+  it('runs a person event ahead of a routine trigger waiting in the queue', async () => {
+    const runs = app.get<Queue>(getQueueToken(RUNS_QUEUE));
+    const routineKey = { agentId: otherAgentId, conversationId: conversation() };
+    const personConversation = conversation();
+    const personKey = { agentId: mainAgentId, conversationId: personConversation };
+    await runs.pause();
+    try {
+      await app.get(TriggerService).triggerRun(routineKey, RUN_PRIORITY.routine);
+      model.enqueue(...replyTurn('a pessoa vem primeiro'));
+      await inbox.enqueue(message(personConversation, `order-${personConversation}`, 'oi'));
+      const prioritizedIds = async () => (await runs.getJobs(['prioritized'], 0, -1, true)).map((job) => job.id);
+      await waitFor(async () => {
+        const ids = await prioritizedIds();
+        return ids.includes(runJobId(routineKey)) && ids.includes(runJobId(personKey));
+      });
+      const ids = await prioritizedIds();
+      expect(ids.indexOf(runJobId(personKey))).toBeLessThan(ids.indexOf(runJobId(routineKey)));
+    } finally {
+      await runs.resume();
+    }
+    await waitFor(async () => (await outboxOf(personConversation)).length === 1);
+  });
+
+  it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {
+    const conversationId = conversation();
+    const spentId = await spendMonthlyBudget(otherAgentId);
+    try {
+      const callsBefore = model.calls.length;
+      await inbox.enqueue(message(conversationId, `month-${conversationId}`, 'oi', otherAgentId));
+      await waitFor(async () => (await db.select().from(sessions).where(eq(sessions.conversationId, conversationId)))[0]?.status === 'paused');
+      expect(model.calls.length).toBe(callsBefore);
+      const [pausedSession] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+      expect(pausedSession?.pauseReason).toBe('monthly');
+      expect((await textsOf(conversationId)).some((text) => text.includes('orçamento mensal deste agente acabou'))).toBe(true);
+
+      model.enqueue(...replyTurn('liberado uma vez'));
+      await inbox.enqueue(message(conversationId, `month-go-${conversationId}`, 'continue', otherAgentId));
+      await waitFor(async () => (await textsOf(conversationId)).includes('liberado uma vez'));
+      await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+      const [released] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+      expect(released?.status).toBe('active');
+
+      await inbox.enqueue(message(conversationId, `month-again-${conversationId}`, 'e agora?', otherAgentId));
+      await waitFor(async () => (await db.select().from(sessions).where(eq(sessions.conversationId, conversationId)))[0]?.status === 'paused');
+
+      await db.delete(runUsage).where(eq(runUsage.id, spentId));
+      model.enqueue(...replyTurn('mês novo, orçamento novo'));
+      await inbox.enqueue(message(conversationId, `month-new-${conversationId}`, 'ainda pausado?', otherAgentId));
+      await waitFor(async () => (await textsOf(conversationId)).includes('mês novo, orçamento novo'));
+      const [renewed] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+      expect(renewed).toMatchObject({ status: 'active', pauseReason: null });
+    } finally {
+      await db.delete(runUsage).where(eq(runUsage.id, spentId));
+    }
   });
 });

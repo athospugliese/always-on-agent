@@ -2,6 +2,7 @@ import { tool } from '@openai/agents';
 import { z } from 'zod';
 import { runtimeOf } from '../../core/agent/run-context';
 import { describeWebhookError, planWebhookPost } from './webhooks.core';
+import { toolFailure } from '../../core/guards/tool-failure.core';
 
 export const buildWebhookPostTool = (available: ReadonlyArray<string>) =>
   tool({
@@ -15,11 +16,11 @@ export const buildWebhookPostTool = (available: ReadonlyArray<string>) =>
     execute: ({ webhook, content }, runContext): string => {
       const context = runtimeOf(runContext);
       if (context === undefined) {
-        return 'Contexto da run indisponível.';
+        return toolFailure('Contexto da run indisponível.');
       }
       const planned = planWebhookPost(webhook, content, available);
       if (!planned.ok) {
-        return describeWebhookError(planned.error);
+        return toolFailure(describeWebhookError(planned.error));
       }
       context.queue(planned.value);
       return `Mensagem aprovada e na fila para o webhook ${webhook}.`;

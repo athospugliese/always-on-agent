@@ -1,5 +1,14 @@
+import { APPROVAL_DECIDED } from '../approval/approval.core';
 import { collectResults, err, ok, type Result } from '../shared/result';
-import { SUPPORTED_SCHEMA_VERSIONS, type EventInput, type EventScope, type InboxEvent, type InboxKey, type ReplyTarget } from './inbox.types';
+import {
+  SUPPORTED_SCHEMA_VERSIONS,
+  type EventInput,
+  type EventScope,
+  type InboxEvent,
+  type InboxKey,
+  type NewEvent,
+  type ReplyTarget,
+} from './inbox.types';
 
 export const inboxKeyOf = (scope: EventScope): InboxKey => ({
   agentId: scope.agentId,
@@ -9,6 +18,13 @@ export const inboxKeyOf = (scope: EventScope): InboxKey => ({
 export const inboxKeyText = (key: InboxKey): string => `${key.agentId}:${key.conversationId}`;
 
 export const runJobId = (key: InboxKey): string => `run-${key.agentId}-${key.conversationId}`;
+
+export const RUN_PRIORITY = { person: 1, recovery: 5, routine: 10 } as const;
+
+export type RunPriority = (typeof RUN_PRIORITY)[keyof typeof RUN_PRIORITY];
+
+export const runPriorityOf = (event: Pick<NewEvent, 'kind' | 'scope'>): RunPriority =>
+  event.kind === APPROVAL_DECIDED || event.scope.personId !== null ? RUN_PRIORITY.person : RUN_PRIORITY.routine;
 
 export const sameInboxKey = (left: InboxKey, right: InboxKey): boolean =>
   left.agentId === right.agentId && left.conversationId === right.conversationId;
@@ -29,8 +45,11 @@ export type BuildRunInputError =
 
 export type DescribeEvent = (event: InboxEvent) => Result<EventInput, BuildRunInputError>;
 
-const formatLine = (event: InboxEvent, input: EventInput): string =>
-  `[${event.createdAt.toISOString()}] ${event.kind}: ${input.text}`;
+export const eventTimeHeader = (at: Date, timezone: string): string =>
+  `${at.toISOString()} · ${at.toLocaleString('pt-BR', { timeZone: timezone })} ${timezone}`;
+
+const formatLine = (event: InboxEvent, input: EventInput, timezone: string): string =>
+  `[${eventTimeHeader(event.createdAt, timezone)}] ${event.kind}: ${input.text}`;
 
 export const orderBatch = (events: ReadonlyArray<InboxEvent>): ReadonlyArray<InboxEvent> =>
   [...events].sort(
@@ -40,6 +59,8 @@ export const orderBatch = (events: ReadonlyArray<InboxEvent>): ReadonlyArray<Inb
 export const buildRunInput = (
   events: ReadonlyArray<InboxEvent>,
   describe: DescribeEvent,
+  timezone: string,
+  now: Date,
 ): Result<RunInput, BuildRunInputError> => {
   if (events.length === 0) {
     return err({ kind: 'emptyBatch' });
@@ -58,10 +79,12 @@ export const buildRunInput = (
     return described;
   }
   const inputs = described.value;
-  const lines = ordered.map((event, index) => formatLine(event, inputs[index] ?? { text: '', replyTo: null }));
+  const lines = ordered.map((event, index) =>
+    formatLine(event, inputs[index] ?? { text: '', replyTo: null }, timezone),
+  );
   const replyTo: ReplyTarget | null = inputs.findLast((input) => input.replyTo !== null)?.replyTo ?? null;
   return ok({
-    text: ['Novos eventos desde a última run:', ...lines].join('\n'),
+    text: ['Novos eventos desde a última run:', ...lines, `Agora: ${eventTimeHeader(now, timezone)}`].join('\n'),
     replyTo,
     eventIds: ordered.map((event) => event.id),
   });

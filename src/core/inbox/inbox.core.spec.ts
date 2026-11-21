@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../shared/result';
-import { buildRunInput, type DescribeEvent } from './inbox.core';
+import { buildRunInput, RUN_PRIORITY, runPriorityOf, type DescribeEvent } from './inbox.core';
 import type { InboxEvent } from './inbox.types';
 
 const event = (id: string, at: string, payload: unknown, kind = 'message.received'): InboxEvent => ({
@@ -27,7 +27,7 @@ const describeText: DescribeEvent = (inboxEvent) => {
 
 describe('buildRunInput', () => {
   it('rejects an empty batch', () => {
-    expect(buildRunInput([], describeText)).toEqual(err({ kind: 'emptyBatch' }));
+    expect(buildRunInput([], describeText, 'UTC', new Date('2026-11-15T10:00:00Z'))).toEqual(err({ kind: 'emptyBatch' }));
   });
 
   it('merges a batch in chronological order and keeps the latest reply target', () => {
@@ -38,14 +38,17 @@ describe('buildRunInput', () => {
         event('c', '2026-11-15T10:00:03Z', { text: 'terceira' }),
       ],
       describeText,
+      'America/Sao_Paulo',
+      new Date('2026-11-15T10:05:00Z'),
     );
     expect(result).toEqual(
       ok({
         text: [
           'Novos eventos desde a última run:',
-          '[2026-11-15T10:00:01.000Z] message.received: primeira',
-          '[2026-11-15T10:00:02.000Z] message.received: segunda',
-          '[2026-11-15T10:00:03.000Z] message.received: terceira',
+          '[2026-11-15T10:00:01.000Z · 15/11/2026, 07:00:01 America/Sao_Paulo] message.received: primeira',
+          '[2026-11-15T10:00:02.000Z · 15/11/2026, 07:00:02 America/Sao_Paulo] message.received: segunda',
+          '[2026-11-15T10:00:03.000Z · 15/11/2026, 07:00:03 America/Sao_Paulo] message.received: terceira',
+          'Agora: 2026-11-15T10:05:00.000Z · 15/11/2026, 07:05:00 America/Sao_Paulo',
         ].join('\n'),
         replyTo: { channel: 'discord', address: 'c2' },
         eventIds: ['a', 'b', 'c'],
@@ -54,7 +57,22 @@ describe('buildRunInput', () => {
   });
 
   it('returns the first describe error', () => {
-    const result = buildRunInput([event('x', '2026-11-15T10:00:00Z', {}, 'mystery')], describeText);
+    const result = buildRunInput([event('x', '2026-11-15T10:00:00Z', {}, 'mystery')], describeText, 'UTC', new Date('2026-11-15T10:00:00Z'));
     expect(result).toEqual(err({ kind: 'unknownEventKind', eventId: 'x', eventKind: 'mystery' }));
+  });
+});
+
+describe('runPriorityOf', () => {
+  const scope = { orgId: 'o', agentId: 'a', conversationId: 'c', personId: null };
+
+  it('puts events from a person and approval decisions ahead of routines', () => {
+    expect(runPriorityOf({ kind: 'message.received', scope: { ...scope, personId: 'p' } })).toBe(RUN_PRIORITY.person);
+    expect(runPriorityOf({ kind: 'approval.decided', scope })).toBe(RUN_PRIORITY.person);
+    expect(runPriorityOf({ kind: 'timer.due', scope })).toBe(RUN_PRIORITY.routine);
+  });
+
+  it('ranks recovery between people and routines, with lower numbers first in BullMQ', () => {
+    expect(RUN_PRIORITY.person).toBeLessThan(RUN_PRIORITY.recovery);
+    expect(RUN_PRIORITY.recovery).toBeLessThan(RUN_PRIORITY.routine);
   });
 });

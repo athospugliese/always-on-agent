@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-21
+
 ### Added
 - Plano incorpora o artigo "Building effective agent automations": marcador por fonte, fonte ilegível nunca vira silêncio, efeito só depois da entrega, heartbeat de rotina, tetos de turnos, tempo e gasto visíveis e fuso da pessoa.
 - Fatia 7 (automações confiáveis) no plano e no roadmap, com prompt de implementação.
@@ -16,6 +18,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Plano incorpora o guia de CISO, a observabilidade com OpenTelemetry e "Effective harnesses for long-running agents": spans do próprio SDK gravados no Postgres, trace que atravessa aprovação e delegação, conteúdo atrás de flags, ficha de risco, lista de conteúdo não confiável, pausa por agente e modo só leitura, delegação que não amplia capacidade e tarefa de objetivo como checklist.
 - Plano incorpora "Harness design for long-running apps" e "Effective context engineering for AI agents": juiz com limite por critério, exemplos-âncora e concordância medida, troca de modelo com ablação das guardas, padrão de prompt de agente, critério de pronto e verificação separada no modo objetivo, limpeza de resultados antigos de tool na janela, resultado cortado com referência e tools sem sobreposição.
 - Fatia 7 ganha "pare" para interromper a run, pausar tudo, escopo da rotina como âncora de autorização e iniciador no registro de run; fatia 8 ganha checkpoint com versão e origem na memória derivada.
+- Toda run grava um recibo em `run_usage`, na mesma transação dos efeitos: modelo, chamadas ao modelo, tokens de entrada, de cache e de saída, duração, custo, desfecho e evento de origem. Runs que voltam para retry ou falham também deixam recibo.
+- Custo calculado pela tabela de preço de cada modelo (US$ por milhão de tokens, com preço próprio para a entrada lida do cache): gpt-6-luna a 0,10 / 0,01 / 0,50 e gpt-6.1-sol a 2,00 / 0,10 / 10,00, conferidos na página de preços da OpenAI em 2026-11-21.
+- Orçamento por resposta: ao passar de `RUN_BUDGET_USD` (US$ 0,25), a run segue sozinha até `RUN_BUDGET_AUTO_RELEASES` vezes (2), com aviso no canal a cada liberação. Na vez seguinte, ela para antes de chamar o modelo de novo, grava uma nota de pausa na sessão, avisa no canal e deixa a conversa `paused`.
+- Orçamento mensal por agente (`MONTHLY_BUDGET_USD`, US$ 10, no mês UTC): estourado, toda run nova fica `paused` antes de chamar o modelo, com aviso no canal. Aviso no canal na run que passa de 80% do mês.
+- Comando `continue` (sozinho ou depois do nome do agente) libera uma conversa `paused`: a run seguinte recebe o lote inteiro, com o histórico da sessão, um teto por resposta novo e o orçamento mensal dispensado. Enquanto isso, as outras mensagens da conversa esperam sem chamar o modelo, e as outras conversas seguem.
+- Trava anti-loop na run: a mesma chamada de tool com o mesmo resultado leva um aviso ao modelo a partir da 3ª vez e corta a run na 5ª; oito chamadas de tool seguidas com erro também cortam. A run cortada grava uma nota na sessão, avisa no canal o motivo e deixa a conversa ativa. As decisões ficam em funções puras.
+- Resultado de tool acima de 40 KB chega ao modelo cortado no limite, com aviso para refazer a chamada com um filtro mais estreito. O corte vale para cada chamada ao modelo; a sessão guarda o resultado inteiro.
+- Prioridade no gatilho das runs: eventos de pessoa e `approval.decided` passam à frente de timers e rotinas no BullMQ, e a recuperação (sweep e retry) fica no meio. Uma mensagem de pessoa sobe a prioridade do gatilho de rotina que já estava na fila para a mesma conversa.
+- Checks 12 (orçamento pausa e `continue` libera) e 13 (loop cortado) no verify-cycle.
 
 ### Changed
 - Dreaming sai do fora de escopo da PoC e entra na fatia 8, que passa a se chamar "Sessão e memória em camadas".
@@ -23,6 +34,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Classes de tool (leitura, escrita interna, sensível) antecipadas do digest para a fatia 9.
 - Fatia 9 dividida em 9a (observabilidade e segurança, v0.11.0) e 9b (evals, v0.12.0), cada uma com seu prompt.
 - Referências a fases no modelo de dados e na memória do projeto, vindas da fatia 6b, atualizadas para a numeração nova (Conversas = 10, Multiusuário = 14).
+- O modelo de cada run passa por um medidor que registra o uso de toda chamada. O resolver de modelo devolve uma instância do `OpenAIProvider` em vez do nome.
+- A app não sobe se `OPENAI_MODEL_FAST` ou `OPENAI_MODEL_STRONG` apontar para um modelo sem preço na tabela.
+- A hora vai no cabeçalho de cada evento da run, em UTC e no fuso local (`[2026-11-15T10:00:01.000Z · 15/11/2026, 07:00:01 America/Sao_Paulo]`), e a linha "Agora:" sai do topo da entrada para o fim, depois dos eventos. Um lote liberado horas depois continua sabendo a hora atual.
+- Tools das slices devolvem erros esperados com o prefixo `Erro: ` (`toolFailure`), para a trava de 8 erros seguidos enxergá-los, além das exceções e timeouts do SDK.
+- `run_usage` aceita um recibo por run (`UNIQUE (run_id)`): um retry depois do commit não conta o custo duas vezes.
+- O estado final da sessão (aprovação pendente, pausa ou ativa) sai de uma função pura e é gravado num único `UPDATE`. Uma retomada de aprovação que bate no orçamento aplica a ação aprovada uma vez e deixa a conversa `paused`, em vez de falhar em loop.
+- Uma pausa `monthly` sai sozinha no primeiro evento depois que o gasto do mês fica abaixo do teto. Decisões de aprovação que chegam com a conversa pausada são descartadas.
+- O comando `continue` só vale sozinho ou depois do slug ou do nome do agente ("não continue" não libera).
+- Ao cortar um loop de chamadas idênticas, mensagens repetidas na outbox saem uma vez só.
+- Valores abaixo de um centavo aparecem com 6 casas nos avisos de orçamento.
+- Quando a run liberada por `continue` falha, o canal recebe um aviso, e a conversa continua pausada à espera de um novo `continue`.
 
 ### Fixed
 - Teste de integração da preferência aprendida espera a resposta da segunda mensagem antes de terminar. Antes, a linha do pedido de aprovação na outbox satisfazia a espera cedo, e a run atrasada disputava o modelo roteirizado com o teste de follow-up, que falhava de forma intermitente desde as runs em paralelo da 6b.

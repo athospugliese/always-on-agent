@@ -8,6 +8,7 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 | **inbox** | Conjunto de events `pending` de um par agente e conversa | queue |
 | **trigger** | Job BullMQ `run-<agentId>-<conversationId>` que só acorda o worker | event, task |
 | **run** | Uma execução do agente que consome um lote de events | job, execution, turn |
+| **run usage** | Recibo de tokens, duração e custo de uma run (`run_usage`), calculado pela tabela de preço do modelo | billing, cost log |
 | **turn** | Uma chamada ao modelo dentro de uma run (`maxTurns`) | step, run |
 | **session** | Transcript persistido (`session_items`) de um agente numa conversa | conversation, thread, context |
 | **memory** | Arquivos duráveis por escopo (`memory`) | state, notes (genérico) |
@@ -21,7 +22,9 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 | **timer** | Disparo futuro: `followup` (uma vez) ou `schedule` (recorrente) | cron, reminder |
 | **scheduler** | Processo que transforma timers vencidos em events | cron |
 | **approval** | Pedido diferido de autorização para uma tool | confirmation |
-| **deferred** | Run encerrada aguardando approval | paused, blocked |
+| **deferred** | Run encerrada aguardando approval | blocked, paused (que é outro estado) |
+| **paused** | Sessão parada por orçamento (`sessions.status = 'paused'`), aguardando o comando `continue` | deferred, blocked, suspended |
+| **budget** | Tetos de custo: por resposta (com liberações automáticas) e mensal por agente | quota, limit (genérico) |
 | **outbox** | Mensagens a entregar (`outbox`) | notifications |
 | **dispatcher** | Processo que entrega a outbox no canal | sender |
 | **channel** | Meio de entrada e saída com o usuário (Discord etc.) | provider |

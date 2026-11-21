@@ -5,6 +5,7 @@ import { AgentRunContext } from '../agent/run-context';
 import { AgentRepository } from '../agents/agent.repository';
 import {
   describeAgentLookupError,
+  modelNameFor,
   scopeForAgent,
   type AgentIdentity,
   type ResolvedAgent,
@@ -19,8 +20,8 @@ import {
 import { ApprovalRepository } from '../approval/approval.repository';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
-import { DB, type Database } from '../db/db.module';
-import { buildRunInput, personOfBatch, type BuildRunInputError, type DescribeEvent } from '../inbox/inbox.core';
+import { DB, type Database, type Executor } from '../db/db.module';
+import { buildRunInput, orderBatch, personOfBatch, type BuildRunInputError, type DescribeEvent } from '../inbox/inbox.core';
 import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
@@ -33,6 +34,19 @@ import { SessionRepository } from '../session/session.repository';
 import { assertNever } from '../shared/assert-never';
 import { err } from '../shared/result';
 import { TriggerService } from '../trigger/trigger.service';
+import {
+  budgetNoticeDrafts,
+  hasContinueCommand,
+  releaseFailedNotice,
+  startOfUtcMonth,
+  type PauseReason,
+} from '../guards/budget.core';
+import { distinctDrafts, planGuardOutcome } from '../guards/guard-outcome.core';
+import { RunGuard } from '../guards/run-guard';
+import { priceOf } from '../usage/model-pricing.core';
+import { RunMeter } from '../usage/run-meter';
+import { RunUsageRepository } from '../usage/run-usage.repository';
+import { usageReceipt, type RunUsageOutcome } from '../usage/usage.core';
 import { RunLockService } from './run-lock.service';
 import {
   decodePendingState,
@@ -40,6 +54,7 @@ import {
   planAbort,
   planDeferral,
   planRunOutcome,
+  planSessionState,
   type PendingState,
   type RunOutcome,
   type StagedEffects,
@@ -47,10 +62,11 @@ import {
 
 const RETRY_DELAY_MS = 5_000;
 
-const describeNow = (now: Date, timezone: string): string =>
-  `Agora: ${now.toISOString()} (${now.toLocaleString('pt-BR', { timeZone: timezone })} em ${timezone}).`;
-
 export type RunResult = 'idle' | 'committed' | 'retry' | 'failed';
+
+type PauseRelease = Readonly<{ clearsPause: boolean; monthlyWaived: boolean }>;
+
+const SAME_PAUSE: PauseRelease = { clearsPause: false, monthlyWaived: false };
 
 type RunFrame = Readonly<{
   scope: EventScope;
@@ -61,6 +77,10 @@ type RunFrame = Readonly<{
   session: PostgresSession;
   context: AgentRunContext;
   resuming: boolean;
+  clearsPause: boolean;
+  meter: RunMeter;
+  guard: RunGuard;
+  startedAt: Date;
 }>;
 
 const describeInputError = (error: BuildRunInputError): string => {
@@ -94,6 +114,7 @@ export class RunService {
     private readonly agent: AgentService,
     private readonly locks: RunLockService,
     private readonly trigger: TriggerService,
+    private readonly usage: RunUsageRepository,
   ) {}
 
   async processInbox(key: InboxKey): Promise<void> {
@@ -124,7 +145,38 @@ export class RunService {
     if (open.pendingState !== null) {
       return this.runAwaitingApproval(base, active, runId, open.id, open.pendingState);
     }
-    return this.runFresh(base, active, runId, open.id);
+    if (open.pauseReason !== null) {
+      return this.runPaused(base, active, runId, open.id, open.pauseReason);
+    }
+    return this.runFresh(base, active, runId, open.id, SAME_PAUSE);
+  }
+
+  private async runPaused(
+    base: EventScope,
+    active: ResolvedAgent,
+    runId: string,
+    sessionId: string,
+    reason: PauseReason,
+  ): Promise<RunResult> {
+    const key: InboxKey = { agentId: base.agentId, conversationId: base.conversationId };
+    const staleDecisions = await this.inbox.claimPending(key, runId, [APPROVAL_DECIDED]);
+    if (staleDecisions.length > 0) {
+      await this.inbox.markDone(this.db, staleDecisions.map((event) => event.id));
+      this.logger.warn(`approval decisions ignored (session paused) agent=${base.agentId} count=${String(staleDecisions.length)}`);
+    }
+    if (reason === 'monthly') {
+      const spent = await this.usage.spentSince(base.agentId, startOfUtcMonth(new Date()));
+      if (spent < this.config.budget.monthlyUsd) {
+        this.logger.log(`monthly budget renewed agent=${active.identity.slug} conversation=${base.conversationId}`);
+        return this.runFresh(base, active, runId, sessionId, { clearsPause: true, monthlyWaived: false });
+      }
+    }
+    const pending = await this.inbox.pendingOf(key);
+    if (!hasContinueCommand(pending, [active.identity.slug, active.identity.displayName])) {
+      return 'idle';
+    }
+    this.logger.log(`run released by continue agent=${active.identity.slug} conversation=${base.conversationId}`);
+    return this.runFresh(base, active, runId, sessionId, { clearsPause: true, monthlyWaived: true });
   }
 
   private async runFresh(
@@ -132,6 +184,7 @@ export class RunService {
     active: ResolvedAgent,
     runId: string,
     sessionId: string,
+    release: PauseRelease,
   ): Promise<RunResult> {
     const key: InboxKey = { agentId: base.agentId, conversationId: base.conversationId };
     const all = await this.inbox.claimPending(key, runId);
@@ -153,7 +206,7 @@ export class RunService {
     this.logger.log(
       `run start run=${runId} agent=${active.identity.slug} conversation=${base.conversationId} events=${String(claimed.length)}`,
     );
-    const input = buildRunInput(claimed, this.describe);
+    const input = buildRunInput(claimed, this.describe, this.config.defaultTimezone, new Date());
     if (!input.ok) {
       await this.inbox.markFailed(eventIds);
       this.logger.error(`run failed run=${runId} reason=${describeInputError(input.error)}`);
@@ -161,15 +214,22 @@ export class RunService {
     }
     const now = new Date();
     const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
-    const frame = this.frame(scope, active, runId, sessionId, claimed, input.value.replyTo, now, false);
-    return this.guard(frame, async () => {
+    const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(now));
+    const frame = this.frame(scope, active, runId, sessionId, claimed, input.value.replyTo, now, {
+      resuming: false,
+      ...release,
+      monthSpentBeforeUsd: monthSpent,
+    });
+    return this.executeGuarded(frame, async () => {
       const preamble = buildMemoryPreamble(await this.loadMemory(scope));
       return this.agent.execute(
         active,
         preamble,
-        `${describeNow(now, this.config.defaultTimezone)}\n${input.value.text}`,
+        input.value.text,
         frame.session,
         frame.context,
+        frame.meter,
+        frame.guard,
       );
     });
   }
@@ -223,9 +283,15 @@ export class RunService {
       `run resume run=${runId} agent=${active.identity.slug} version=${String(resumeAgent.value.version.version)} decisions=${String(plan.verdicts.size)}`,
     );
     const scope: EventScope = { ...base, personId: personOfBatch(claimed) };
-    const frame = this.frame(scope, resumeAgent.value, runId, sessionId, claimed, replyTo, new Date(), true);
-    return this.guard(frame, () =>
-      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context),
+    const resumedAt = new Date();
+    const monthSpent = await this.usage.spentSince(scope.agentId, startOfUtcMonth(resumedAt));
+    const frame = this.frame(scope, resumeAgent.value, runId, sessionId, claimed, replyTo, resumedAt, {
+      resuming: true,
+      ...SAME_PAUSE,
+      monthSpentBeforeUsd: monthSpent,
+    });
+    return this.executeGuarded(frame, () =>
+      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter, frame.guard),
     );
   }
 
@@ -300,15 +366,20 @@ export class RunService {
     claimed: ReadonlyArray<InboxEvent>,
     replyTo: ReplyTarget | null,
     now: Date,
-    resuming: boolean,
+    mode: PauseRelease & Readonly<{ resuming: boolean; monthSpentBeforeUsd: number }>,
   ): RunFrame {
+    const meter = this.meterFor(agent);
     return {
       scope,
       agent,
       runId,
       sessionId,
       claimed,
-      resuming,
+      resuming: mode.resuming,
+      clearsPause: mode.clearsPause,
+      meter,
+      guard: new RunGuard(meter, this.config.budget, mode.monthSpentBeforeUsd, mode.monthlyWaived),
+      startedAt: now,
       session: new PostgresSession(sessionId, this.sessions),
       context: new AgentRunContext(
         {
@@ -323,7 +394,7 @@ export class RunService {
     };
   }
 
-  private async guard(frame: RunFrame, execute: () => Promise<RunOutcome>): Promise<RunResult> {
+  private async executeGuarded(frame: RunFrame, execute: () => Promise<RunOutcome>): Promise<RunResult> {
     const eventIds = frame.claimed.map((event) => event.id);
     try {
       return await this.apply(frame, await execute());
@@ -337,14 +408,10 @@ export class RunService {
         error instanceof Error ? error.stack : error,
       );
       if (abort.kind === 'fail') {
-        await this.db.transaction(async (tx) => {
-          if (frame.resuming) {
-            await this.sessions.setPending(tx, frame.sessionId, null);
-          }
-          await this.inbox.markFailedWith(tx, eventIds);
-        });
+        await this.failRun(frame, eventIds);
         return 'failed';
       }
+      await this.recordUsage(frame, 'retry');
       await this.inbox.release(eventIds);
       await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
       return 'retry';
@@ -352,20 +419,32 @@ export class RunService {
   }
 
   private async apply(frame: RunFrame, outcome: RunOutcome): Promise<RunResult> {
-    const { scope, runId, sessionId, claimed } = frame;
+    const { scope, runId, claimed } = frame;
     const eventIds = claimed.map((event) => event.id);
     const plan = planRunOutcome(
       outcome,
       maxAttemptsOf(claimed.map((event) => event.attempts)),
       this.config.runMaxAttempts,
     );
+    const guarded = planGuardOutcome(
+      {
+        stop: frame.guard.stop(),
+        releaseNotices: frame.guard.releaseNotices(),
+        monthSpentBeforeUsd: frame.guard.monthSpentBeforeUsd,
+        runCostUsd: frame.meter.costUsd(),
+      },
+      this.config.budget,
+    );
+    const notices = budgetNoticeDrafts(guarded.notices, frame.context.replyTo);
     switch (plan.kind) {
-      case 'commit':
-        await this.commit(frame, plan, null);
+      case 'commit': {
+        const drafts = [...(guarded.dropRepeatedDrafts ? distinctDrafts(plan.drafts) : plan.drafts), ...notices];
+        await this.commit(frame, { ...plan, drafts }, null, guarded.outcome, guarded.pause);
         this.logger.log(
-          `run done run=${runId} agent=${scope.agentId} outbox=${String(plan.drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)}${plan.note ? ` note=${plan.note}` : ''}`,
+          `run ${guarded.label} run=${runId} agent=${scope.agentId} outbox=${String(drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)} cost=${frame.meter.costUsd().toFixed(6)}${plan.note ? ` note=${plan.note}` : ''}`,
         );
         return 'committed';
+      }
       case 'defer': {
         const deferral = planDeferral(
           plan.state,
@@ -379,8 +458,10 @@ export class RunService {
         );
         await this.commit(
           frame,
-          { ...plan.effects, drafts: [...plan.effects.drafts, ...deferral.drafts] },
+          { ...plan.effects, drafts: [...plan.effects.drafts, ...notices, ...deferral.drafts] },
           deferral,
+          'deferred',
+          null,
         );
         this.logger.log(
           `run deferred run=${runId} agent=${scope.agentId} approvals=${plan.requests.map((request) => request.toolName).join(',')}`,
@@ -388,17 +469,13 @@ export class RunService {
         return 'committed';
       }
       case 'retry':
+        await this.recordUsage(frame, 'retry');
         await this.inbox.release(eventIds);
         await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
         this.logger.warn(`run retry run=${runId} agent=${scope.agentId} reason=${plan.reason}`);
         return 'retry';
       case 'fail':
-        await this.db.transaction(async (tx) => {
-          if (frame.resuming) {
-            await this.sessions.setPending(tx, sessionId, null);
-          }
-          await this.inbox.markFailedWith(tx, eventIds);
-        });
+        await this.failRun(frame, eventIds);
         this.logger.error(`run failed run=${runId} agent=${scope.agentId} reason=${plan.reason}`);
         return 'failed';
       default:
@@ -406,10 +483,30 @@ export class RunService {
     }
   }
 
+  private async failRun(frame: RunFrame, eventIds: ReadonlyArray<string>): Promise<void> {
+    const notices = frame.clearsPause ? budgetNoticeDrafts([releaseFailedNotice], frame.context.replyTo) : [];
+    await this.db.transaction(async (tx) => {
+      if (frame.resuming) {
+        await this.sessions.setPending(tx, frame.sessionId, null);
+      }
+      await this.inbox.markFailedWith(tx, eventIds);
+      await this.outbox.insertDrafts(tx, frame.scope, frame.runId, notices, {
+        name: frame.agent.identity.displayName,
+        avatarUrl: frame.agent.identity.avatarUrl,
+      });
+      await this.recordUsage(frame, 'failed', tx);
+    });
+    if (notices.length > 0) {
+      await this.trigger.triggerDispatch();
+    }
+  }
+
   private async commit(
     frame: RunFrame,
     effects: StagedEffects,
     deferral: Readonly<{ approvals: ReturnType<typeof planDeferral>['approvals']; pendingState: string }> | null,
+    outcome: RunUsageOutcome,
+    pause: PauseReason | null,
   ): Promise<void> {
     const { scope, runId, sessionId, claimed, session, context } = frame;
     await this.db.transaction(async (tx) => {
@@ -422,11 +519,18 @@ export class RunService {
       await this.timers.applyOps(tx, scope, effects.timerOps);
       if (deferral !== null) {
         await this.approvals.insert(tx, scope, sessionId, deferral.approvals);
-        await this.sessions.setPending(tx, sessionId, deferral.pendingState);
-      } else if (frame.resuming) {
-        await this.sessions.setPending(tx, sessionId, null);
+      }
+      const nextState = planSessionState({
+        deferredState: deferral?.pendingState ?? null,
+        pause,
+        resuming: frame.resuming,
+        clearsPause: frame.clearsPause,
+      });
+      if (nextState !== null) {
+        await this.sessions.setState(tx, sessionId, nextState);
       }
       await this.inbox.markDone(tx, claimed.map((event) => event.id));
+      await this.recordUsage(frame, outcome, tx);
     });
     if (effects.drafts.length > 0) {
       await this.trigger.triggerDispatch();
@@ -436,6 +540,35 @@ export class RunService {
         await this.trigger.triggerTickAt(op.timer.id, op.timer.dueAt, new Date());
       }
     }
+  }
+
+  private meterFor(agent: ResolvedAgent): RunMeter {
+    const model = modelNameFor(agent.version.model, this.config);
+    const price = priceOf(model);
+    if (!price.ok) {
+      throw new Error(`No price for model ${model}; the config should have rejected it`);
+    }
+    return new RunMeter(model, price.value);
+  }
+
+  private async recordUsage(frame: RunFrame, outcome: RunUsageOutcome, executor: Executor = this.db): Promise<void> {
+    const receipt = usageReceipt(
+      {
+        id: randomUUID(),
+        runId: frame.runId,
+        orgId: frame.scope.orgId,
+        agentId: frame.scope.agentId,
+        agentVersionId: frame.agent.version.id,
+        conversationId: frame.scope.conversationId,
+        originEventId: orderBatch(frame.claimed)[0]?.id ?? null,
+        model: frame.meter.model,
+      },
+      frame.meter.totals(),
+      frame.meter.costUsd(),
+      Date.now() - frame.startedAt.getTime(),
+      outcome,
+    );
+    await this.usage.insert(receipt, executor);
   }
 
   private readonly describe: DescribeEvent = (event) => {

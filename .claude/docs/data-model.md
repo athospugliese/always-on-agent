@@ -158,14 +158,18 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | org_id | uuid | |
 | agent_id | uuid | |
 | conversation_id | uuid | |
-| status | text | `active` / `awaiting_approval` / `closed` |
+| status | text | `active` / `awaiting_approval` / `paused` / `closed` |
 | pending_state | text null | JSON `{ state, callIds, replyTo, agentVersionId }`; `state` = `RunState.toString()` quando aguarda aprovação |
+| pause_reason | text null | `response` (a run passou do teto por resposta depois das liberações automáticas) / `monthly` (o agente passou do orçamento mensal); preenchido só com `status = 'paused'` |
 | pending_version | int default 0 | consumo atômico da aprovação |
 | created_at / updated_at | timestamptz | |
 
-- Uma sessão `active` ou `awaiting_approval` por par: `UNIQUE (agent_id, conversation_id) WHERE status <> 'closed'`.
+- Uma sessão aberta (`active`, `awaiting_approval` ou `paused`) por par: `UNIQUE (agent_id, conversation_id) WHERE status <> 'closed'`.
 - Um agente tem um transcript por conversa, não um global. O transcript canônico da conversa (`conversation_messages`) entra na fase 10.
 - `agentVersionId` no `pending_state`: a retomada usa a versão gravada. Se ela não existir mais, a aprovação é rejeitada com mensagem clara, em vez de falhar.
+- `paused`: a run anterior parou por orçamento, gravou uma nota de pausa na sessão e avisou no canal. Os eventos da conversa esperam, como em `awaiting_approval`, até chegar uma mensagem com o comando `continue` (sozinho ou depois do slug ou do nome do agente). Essa mensagem libera uma run, que recebe o lote inteiro e começa com o histórico da sessão, um teto por resposta novo e o orçamento mensal dispensado. Uma pausa `monthly` também sai sozinha no primeiro evento depois que o gasto do mês fica abaixo do teto (mês novo ou teto maior). Decisões de aprovação que chegam com a sessão pausada são descartadas. Só a conversa pausada espera.
+- O estado final da sessão (`status`, `pending_state` e `pause_reason`) é decidido por função pura (`planSessionState`) e gravado num único `UPDATE` na transação da run.
+- `CHECK ((pause_reason is null) = (status <> 'paused'))`.
 
 ## session_items
 
@@ -223,6 +227,35 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 - `discord-agent` é **at-least-once**: a rota de webhook do Discord não aceita `nonce`/`enforce_nonce`, então um crash entre o POST e o `markSent` repete a mensagem. Só o canal `discord` tem entrega exatamente-uma-vez.
 - A identidade sai do `body`, e não do `agent_id`, para a mensagem já entregue não mudar de nome quando o agente for renomeado.
 - `webhook`: at-least-once (risco aceito). Um crash entre o POST e o `markSent` repete o post.
+
+## run_usage
+
+Um recibo por run, gravado na mesma transação dos efeitos da run (ou sozinho, quando a run volta para retry).
+
+| coluna | tipo | nota |
+|---|---|---|
+| id | uuid PK | |
+| run_id | uuid | |
+| org_id | uuid | |
+| agent_id | uuid | |
+| agent_version_id | uuid | versão que rodou |
+| conversation_id | uuid | |
+| origin_event_id | uuid null | primeiro evento do lote, na ordem da run; nulo se a run não consumiu evento |
+| model | text | nome resolvido do modelo (`gpt-6-luna`), não o alias |
+| model_calls | int | chamadas ao modelo na run |
+| input_tokens | int | entrada total, incluindo a lida do cache |
+| cached_input_tokens | int | parte da entrada lida do cache |
+| output_tokens | int | saída, incluindo raciocínio |
+| duration_ms | int | |
+| cost_usd | numeric(14,8) | custo pela tabela de preço do modelo: entrada sem cache, entrada do cache e saída com preços próprios |
+| outcome | text | `completed` / `deferred` / `paused` / `stopped` / `retry` / `failed` |
+| created_at | timestamptz | |
+
+- `UNIQUE (run_id)`: um recibo por run; a gravação usa `on conflict do nothing`, para um retry depois do commit não contar o custo duas vezes.
+- `INDEX (agent_id, created_at)`: soma do mês corrente (UTC) para o orçamento mensal.
+- Uma run morta no meio (`kill -9`) não deixa recibo: os tokens já gastos nela ficam fora da soma do mês.
+- A tabela de preço fica no core (`model-pricing.core.ts`), por modelo e em US$ por milhão de tokens. Um modelo sem preço na tabela impede a app de subir.
+- A gravação de cache (`cache write`) e o preço de contexto longo (acima de 272 mil tokens de entrada) não entram no cálculo: o uso do SDK não separa esses tokens.
 
 ## approvals
 

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { TriggerService } from '../trigger/trigger.service';
-import { inboxKeyOf } from './inbox.core';
+import { inboxKeyOf, runPriorityOf } from './inbox.core';
 import { InboxRepository } from './inbox.repository';
 import type { NewEvent } from './inbox.types';
 
@@ -26,7 +26,7 @@ export class InboxService {
     this.logger.log(
       `event enqueued agent=${key.agentId} conversation=${key.conversationId} source=${event.source} kind=${event.kind}`,
     );
-    await this.trigger.triggerRun(key);
+    await this.trigger.triggerRun(key, runPriorityOf(event));
     return 'enqueued';
   }
 }
