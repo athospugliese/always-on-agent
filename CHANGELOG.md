@@ -60,6 +60,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Skill `vertical-slice` reescrita para o código atual: estrutura da slice, `defineTool`, registro no module, IDs e tipos, anti-patterns novos e o passo a passo de criar uma tool com teste via `runTool`. Glossário, doc do SDK, `tools.md` e `CLAUDE.md` descrevem definição de tool, classe de tool, tool built-in e branded ID.
 
 ### Fixed
+- Correções da revisão da fatia 8: a run retomada do checkpoint confere a versão da memória desde a leitura original; uma escrita `after_delivery` de um arquivo que a run também grava na hora não é mais descartada; a expectativa "arquivo não existia" sobrevive até a entrega; a compactação espera quando o lote tem mensagem de pessoa; a sessão recarrega do banco depois do commit; a run retomada de aprovação marca como antigos os resultados do histórico.
 - Os scripts `seed`, `inject` e `agent:status` passam a mostrar a mensagem do erro e a sair com código 1. Antes saía só "Unhandled rejection object", com código 0.
 - Um arquivo de agente com erro (ou de um agente arquivado) deixa de interromper o `npm run seed`: os outros agentes, as rotinas e a memória de base são processados, e os erros saem listados no fim.
 - A rotina de um agente desligado ou arquivado é pulada pelo seed, em vez de abortá-lo.

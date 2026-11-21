@@ -94,7 +94,7 @@ export class PostgresSession implements Session {
 
   async commit(executor: Executor): Promise<void> {
     await this.repository.append(executor, this.sessionId, this.staged);
-    this.persisted = [...(await this.visiblePersisted()), ...this.staged];
+    this.persisted = null;
     this.staged = [];
     this.hiddenPersisted = 0;
     this.cleared = false;

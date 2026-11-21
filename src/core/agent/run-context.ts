@@ -48,11 +48,14 @@ export class AgentRunContext implements ToolRunContext {
   private readonly outputCuts: string[] = [];
   private readonly readVersions = new Map<string, MemoryVersion | null>();
   private readonly liveResults = new Map<string, string>();
+  private readsSince: Date;
 
   constructor(
     readonly scope: RunScope,
     private readonly stores: RunStores,
-  ) {}
+  ) {
+    this.readsSince = scope.now;
+  }
 
   toJSON(): Readonly<{ agentId: string; conversationId: string; runId: string }> {
     return {
@@ -149,7 +152,20 @@ export class AgentRunContext implements ToolRunContext {
   }
 
   versioned(writes: ReadonlyArray<MemoryWrite>): ReadonlyArray<VersionedWrite> {
-    return versionedWrites(writes, this.readVersions, this.scope.now);
+    return versionedWrites(writes, this.readVersions, this.readsSince);
+  }
+
+  versionedAfter(writes: ReadonlyArray<MemoryWrite>, writtenNow: ReadonlyArray<MemoryWrite>, commitAt: Date): ReadonlyArray<VersionedWrite> {
+    const rewritten = new Set(writtenNow.map((write) => write.path));
+    return this.versioned(writes).map((write) =>
+      rewritten.has(write.path) ? { ...write, expected: { kind: 'notAfter', at: commitAt } } : write,
+    );
+  }
+
+  resumeReadsFrom(checkpointAt: Date): void {
+    if (checkpointAt < this.readsSince) {
+      this.readsSince = checkpointAt;
+    }
   }
 
   writeScope(): MemoryScope {

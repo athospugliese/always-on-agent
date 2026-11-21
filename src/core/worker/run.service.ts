@@ -271,6 +271,11 @@ export class RunService {
       return 'committed';
     }
     const compactions = claimed.filter((event) => event.kind === SESSION_COMPACT);
+    const others = claimed.filter((event) => event.kind !== SESSION_COMPACT);
+    if (compactions.length > 0 && others.some((event) => event.scope.personId !== null)) {
+      await this.inbox.unclaim(this.db, compactions.map((event) => event.id));
+      return this.runFresh(base, active, runId, sessionId, release);
+    }
     if (compactions.length > 0) {
       await this.inbox.unclaim(
         this.db,
@@ -294,6 +299,7 @@ export class RunService {
     const fresh = claimed.filter((event) => !resumed.has(event.id));
     const freshInput = fresh.length === claimed.length ? input : buildRunInput(fresh, this.describe, timezone, new Date());
     const text = fresh.length === 0 || !freshInput.ok ? null : freshInput.value.text;
+    const checkpointAt = resumed.size === 0 ? null : await this.sessions.firstCheckpointAt(sessionId, [...resumed]);
     if (resumed.size > 0) {
       this.logger.log(
         `run resumes from checkpoint run=${runId} agent=${active.identity.slug} events=${String(resumed.size)} fresh=${String(fresh.length)}`,
@@ -313,6 +319,9 @@ export class RunService {
       timezone,
       readOnly: isReadOnly(await this.controls.controlsFor(scope.orgId, scope.agentId)),
     });
+    if (checkpointAt !== null) {
+      frame.context.resumeReadsFrom(checkpointAt);
+    }
     if (routine !== null) {
       const missing = missingRequiredFiles(routine.requiredFiles, await this.loadRequired(scope, routine));
       if (missing.length > 0) {
@@ -985,10 +994,21 @@ export class RunService {
       await this.writeMemory(tx, context.writeScope(), context.versioned(effects.memoryWrites), sessionId);
       switch (deliveryWritesTarget(effects.drafts.length, outcome)) {
         case 'pending':
-          await this.pendingWrites.insert(tx, runId, context.writeScope(), context.versioned(effects.deliveryWrites), randomUUID);
+          await this.pendingWrites.insert(
+            tx,
+            runId,
+            context.writeScope(),
+            context.versionedAfter(effects.deliveryWrites, effects.memoryWrites, new Date()),
+            randomUUID,
+          );
           break;
         case 'memory':
-          await this.writeMemory(tx, context.writeScope(), context.versioned(effects.deliveryWrites), sessionId);
+          await this.writeMemory(
+            tx,
+            context.writeScope(),
+            context.versionedAfter(effects.deliveryWrites, effects.memoryWrites, new Date()),
+            sessionId,
+          );
           break;
         case 'carry':
         case 'drop':

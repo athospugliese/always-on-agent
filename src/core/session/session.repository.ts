@@ -248,6 +248,20 @@ export class SessionRepository {
     return (last?.seq ?? 0) + 1;
   }
 
+  async firstCheckpointAt(sessionId: SessionId, eventIds: ReadonlyArray<string>): Promise<Date | null> {
+    const [row] = await this.db
+      .select({ at: sql<Date | null>`min(${sessionItems.createdAt})` })
+      .from(sessionItems)
+      .where(
+        and(
+          eq(sessionItems.sessionId, sessionId),
+          sql`${sessionItems.checkpoint} is not null`,
+          sql`${sessionItems.checkpoint}->'eventIds' ?| ${sql.raw(`array[${eventIds.map((id) => `'${id.replace(/[^0-9a-f-]/g, '')}'`).join(',')}]`)}`,
+        ),
+      );
+    return row?.at === null || row?.at === undefined ? null : new Date(row.at);
+  }
+
   async trailingCheckpoints(sessionId: SessionId, limit: number): Promise<ReadonlyArray<unknown>> {
     const rows = await this.db
       .select({ checkpoint: sessionItems.checkpoint })

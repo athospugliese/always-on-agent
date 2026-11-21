@@ -122,6 +122,7 @@ export class AgentService {
         return { kind: 'failed', failure: 'configuration', reason: built.error };
       }
       const agent = built.value;
+      const historyLength = (await session.getItems()).length;
       const state = await RunState.fromStringWithContext(agent, savedState, new RunContext(toRunContext(context)), {
         contextStrategy: 'replace',
       });
@@ -137,7 +138,7 @@ export class AgentService {
         session,
         maxTurns: this.limitsOf(resolved).maxTurns + 1,
         signal,
-        callModelInputFilter: this.windowFilter(this.limitsOf(resolved), 0, null),
+        callModelInputFilter: this.windowFilter(this.limitsOf(resolved), historyLength, null),
       });
       return this.toOutcome(result, context);
     } catch (error: unknown) {

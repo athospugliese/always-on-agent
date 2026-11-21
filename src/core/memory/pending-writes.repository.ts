@@ -8,10 +8,14 @@ import type { RunId } from '../shared/ids';
 
 export type PendingWrite = Readonly<{ id: string; scope: MemoryScope; write: VersionedWrite }>;
 
+const ABSENT_VERSION = '-infinity';
+
 const expectedOfStored = (row: Readonly<{ expectedUpdatedAt: string | null; createdAt: Date }>): ExpectedVersion =>
   row.expectedUpdatedAt === null
     ? { kind: 'notAfter', at: row.createdAt }
-    : { kind: 'exact', version: row.expectedUpdatedAt };
+    : row.expectedUpdatedAt === ABSENT_VERSION
+      ? { kind: 'absent' }
+      : { kind: 'exact', version: row.expectedUpdatedAt };
 
 @Injectable()
 export class PendingWritesRepository {
@@ -35,7 +39,8 @@ export class PendingWritesRepository {
         personId: scope.kind === 'person' ? scope.personId : null,
         path: write.path,
         content: write.content,
-        expectedUpdatedAt: write.expected.kind === 'exact' ? write.expected.version : null,
+        expectedUpdatedAt:
+          write.expected.kind === 'exact' ? write.expected.version : write.expected.kind === 'absent' ? ABSENT_VERSION : null,
       })),
     );
   }
