@@ -24,6 +24,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - O agente não cancela pelo `timer_cancel` o timer de uma rotina; ele é gerido pelo import.
 - O parser de frontmatter (agentes e rotinas) virou um helper compartilhado do core.
 
+### Fixed
+- Um resultado de tool em texto que não passou de 40 KB não conta mais como cortado, e um resultado cortado entra uma vez só nos cortes da run, não uma vez por chamada ao modelo.
+
 ## [0.8.0] - 2026-11-21
 
 ### Added

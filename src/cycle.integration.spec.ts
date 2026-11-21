@@ -512,6 +512,12 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
     expect(receipt?.outcome).toBe('paused');
     expect(receipt?.modelCalls).toBe(3);
+    expect(receipt?.cuts).toEqual([
+      { kind: 'responseBudget', detail: 'liberação automática 1' },
+      { kind: 'responseBudget', detail: 'liberação automática 2' },
+      { kind: 'responseBudget', detail: 'pausa' },
+    ]);
+    expect(receipt?.initiatorKind).toBe('person');
 
     const callsWhilePaused = model.calls.length;
     await inbox.enqueue(message(conversationId, `budget-wait-${conversationId}`, 'ainda aí?'));
@@ -548,6 +554,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(texts[0]).toContain('`memory_list` se repetiu 5 vezes');
     const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
     expect(receipt?.outcome).toBe('stopped');
+    expect(receipt?.cuts).toEqual([{ kind: 'repeatedCall', detail: 'memory_list' }]);
     expect((await sessionOf(conversationId))?.status).toBe('active');
     const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? ''));
@@ -578,6 +585,9 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       const secondCall = JSON.stringify(model.calls[callsBefore + 1]?.request.input);
       expect(secondCall).toContain('Resultado cortado: a tool devolveu 64 KB, acima do limite de 40 KB');
       expect(secondCall.length).toBeLessThan(50 * 1024);
+      const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+      expect(receipt?.cuts).toEqual([{ kind: 'toolOutput', detail: '1 resultado(s) acima de 40 KB' }]);
+      expect(receipt?.outcome).toBe('silent');
     } finally {
       await db.delete(memory).where(eq(memory.id, noteId));
     }

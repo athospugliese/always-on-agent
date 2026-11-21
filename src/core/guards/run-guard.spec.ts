@@ -103,4 +103,12 @@ describe('RunGuard', () => {
     expect(guard.stop()).toMatchObject({ kind: 'paused', reason: 'routine_budget' });
     expect(guard.releaseNotices()).toEqual([]);
   });
+
+  it('records a cut tool result once, however many calls carry it', () => {
+    const guard = guardWith(new RunMeter('m', price));
+    guard.recordTruncations(['c1']);
+    guard.recordTruncations(['c1']);
+    guard.recordTruncations([]);
+    expect(guard.cuts()).toEqual([{ kind: 'toolOutput', detail: '1 resultado(s) acima de 40 KB' }]);
+  });
 });

@@ -10,7 +10,7 @@ import {
   type StreamEvent,
 } from '@openai/agents';
 import type { RunGuard } from '../guards/run-guard';
-import { truncateToolOutputs } from '../guards/tool-output.core';
+import { truncatedCallIds, truncateToolOutputs } from '../guards/tool-output.core';
 import type { RunMeter } from '../usage/run-meter';
 import type { ModelCallUsage } from '../usage/usage.core';
 
@@ -47,11 +47,6 @@ const prepareRequest = (request: ModelRequest, warning: string | null): ModelReq
   return { ...request, input: warning === null ? items : [...items, { role: 'user', content: warning }] };
 };
 
-const countChanged = (before: ModelRequest['input'], after: ModelRequest['input']): number =>
-  typeof before === 'string' || typeof after === 'string'
-    ? 0
-    : before.filter((item, index) => after[index] !== item).length;
-
 export class MeteredModel implements Model {
   constructor(
     private readonly inner: Model,
@@ -66,7 +61,11 @@ export class MeteredModel implements Model {
       return stoppedResponse(verdict.note);
     }
     const prepared = prepareRequest(request, verdict.warning);
-    this.guard.recordTruncations(countChanged(request.input, prepared.input));
+    this.guard.recordTruncations(
+      typeof request.input === 'string' || typeof prepared.input === 'string'
+        ? []
+        : truncatedCallIds(request.input, prepared.input),
+    );
     const response = await this.inner.getResponse(prepared);
     this.meter.record(callUsageOf(response.usage));
     return response;

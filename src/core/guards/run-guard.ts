@@ -34,6 +34,7 @@ export class RunGuard {
   private stopped: GuardStop | null = null;
   private stopNote: string | null = null;
   private earlierCallIds: ReadonlySet<string> | null = null;
+  private truncated: ReadonlySet<string> = new Set();
 
   constructor(private readonly options: RunGuardOptions) {}
 
@@ -68,10 +69,8 @@ export class RunGuard {
     return { kind: 'proceed', warning: loop.kind === 'warn' ? loopWarning(loop.toolName, loop.repeats) : null };
   }
 
-  recordTruncations(count: number): void {
-    if (count > 0) {
-      this.cut({ kind: 'toolOutput', detail: `${String(count)} resultado(s) acima de 40 KB` });
-    }
+  recordTruncations(callIds: ReadonlyArray<string>): void {
+    this.truncated = new Set([...this.truncated, ...callIds]);
   }
 
   releaseNotices(): ReadonlyArray<string> {
@@ -79,7 +78,9 @@ export class RunGuard {
   }
 
   cuts(): ReadonlyArray<RunCut> {
-    return this.recordedCuts;
+    return this.truncated.size === 0
+      ? this.recordedCuts
+      : [...this.recordedCuts, { kind: 'toolOutput', detail: `${String(this.truncated.size)} resultado(s) acima de 40 KB` }];
   }
 
   stop(): GuardStop | null {
