@@ -862,6 +862,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
   const probe = (() => {
     const waiting: Array<(outcome: ProbeOutcome) => void> = [];
     const ready: ProbeOutcome[] = [];
+    let registered = false;
     return {
       release(outcome: ProbeOutcome): void {
         const next = waiting.shift();
@@ -872,6 +873,10 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
         }
       },
       register(): void {
+        if (registered) {
+          return;
+        }
+        registered = true;
         const deliver = (): Promise<DeliveryResult> =>
           new Promise<DeliveryResult>((resolve) => {
             const early = ready.shift();

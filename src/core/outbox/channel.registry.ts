@@ -6,6 +6,9 @@ export class ChannelRegistry {
   private readonly senders = new Map<string, ChannelSender>();
 
   register(sender: ChannelSender): void {
+    if (this.senders.has(sender.channel)) {
+      throw new Error(`Channel sender already registered for channel ${sender.channel}`);
+    }
     this.senders.set(sender.channel, sender);
   }
 

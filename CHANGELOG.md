@@ -16,6 +16,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Os IDs de entidade (org, pessoa, agente, versão de agente, conversa, evento, run, sessão, aprovação, timer, rotina e outbox) ganham um tipo próprio cada: trocar um pelo outro deixa de compilar. A marca entra nas fronteiras (colunas do Drizzle, SQL cru, Discord, `randomUUID`, payloads validados e jobs da fila), e o ESLint barra o `as <X>Id` fora de `src/core/shared/ids.ts`.
 - Cada módulo do core separa o contrato e os erros do resto: os tipos que uma slice usa ficam em `<módulo>.types.ts` (inbox e outbox) e os erros com a sua descrição em `<módulo>.errors.ts` (inbox, outbox, memória, scheduler, agentes e rotinas). O `EventRouter` passa a morar na inbox e o `ChannelRegistry` na outbox. As regras de core puro do ESLint passam a valer também para esses arquivos.
 
+### Fixed
+- Registrar dois senders para o mesmo canal passa a falhar na subida da app, em vez de o segundo substituir o primeiro calado.
+
 ## [0.9.0] - 2026-11-21
 
 ### Added
