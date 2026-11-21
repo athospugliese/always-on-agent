@@ -1,0 +1,173 @@
+# Revisão de referências (2026-11-20)
+
+Estudo de projetos e fontes parecidos com o nosso, para alimentar o plano em `coworkers-plan.md`.
+As ideias adotadas foram levadas ao plano (§8). Aqui fica o que cada fonte faz e as conclusões, para consulta.
+
+Fidelidade: os fatos vêm das páginas e do código lidos. Trechos que a ferramenta só devolveu resumidos ficaram marcados como "resumo" nas leituras originais e podem ter erros. Os valores de algumas constantes não foram vistos.
+
+## 1. Tucano (eduwxyz/tucano)
+
+App desktop (Electron, SQLite local), Apache-2.0, v0.2.43 (2026-11-19). Roda uma "equipe" de agentes sobre CLIs que o usuário já assina (Claude Code, Codex e outras), sem chave de API. Também tem modo servidor (Docker, multiusuário) e um "nó local" que liga o computador da pessoa ao servidor só por conexão de saída.
+
+Lido: `docs/spec-mvp.md` (até a §17 na íntegra), `CHANGELOG.md`, `docs/server.md`, `docs/local-node.md`, `src/core/{db,runs,router,gateway,memory}.ts`.
+
+### Como funciona
+
+- **Run:** cada turno abre a CLI como processo novo. Ao pedir aprovação ou fazer uma pergunta, o turno termina, e a resposta vira um turno novo. Runs em `running` viram `interrupted` ao reabrir o app, com retomada até 12 h depois. São até 4 runs simultâneas, e até 6 quando a resposta é para uma pessoa.
+- **Contexto:**
+  - Blocos fixos para o cache, com a hora no cabeçalho de cada mensagem, não no topo (92% de cache medido).
+  - Resultado de tool cortado em 40 KB, com aviso para estreitar a busca.
+  - No máximo 3 imagens por resultado e 6 por turno.
+- **Router:**
+  - Modelo pequeno, sem tools, com timeout de 60 s.
+  - Entrada:
+    - um roster com handle, papel e conectores de cada agente;
+    - as últimas 10 mensagens, cada uma cortada em início e fim de 800 caracteres;
+    - um resumo de uma linha das outras threads.
+  - Saída: JSON `{handles, todos, reason}`, com no máximo 2 handles. O parse é tolerante (texto livre, não schema).
+  - O router não concede nada: só vê quais conectores cada agente tem.
+- **Menções e passagem de vez:**
+  - Uma `@` da pessoa aciona até 3 agentes, sem passar pelo router.
+  - Quando um agente menciona outro, uma triagem decide se a passagem vale. Agradecimento e confirmação não passam. Agente ocupado só recebe se houver novidade.
+  - Cadeia de agentes padrão: 3 (configurável de 1 a 10).
+- **Delegação (`pedir`):**
+  - Tabela `delegations`, com estado `open`, `done`, `failed` ou `cancelled`.
+  - Prazos: cutucão aos 4 min, desistência aos 10 min, expiração aos 60 min.
+  - As flags `told`, `late_told` e `parked_told` garantem que cada aviso sai uma vez só.
+  - O trabalho acontece numa thread do executor; o resultado volta à origem.
+- **Modo objetivo:**
+  - Os agentes passam a vez até alguém chamar `concluir_objetivo`.
+  - Para em 12 respostas, numa resposta repetida, numa resposta que não passa a vez nem conclui, ou numa falha.
+  - O estado fica só em memória e se perde ao fechar o app.
+- **Travas anti-loop por run:**
+  - mesma chamada com o mesmo resultado: aviso na 3ª, parada na 5ª;
+  - 8 erros de tool seguidos: parada;
+  - 20 min sem sinal: parada.
+- **Aprovação:**
+  - Tools têm classe `read`, `write` ou `sensitive`.
+  - Hash da chamada canônica (conector, tool, argumentos). Quem executa é o app, com a chamada guardada, nunca o modelo. Uma chamada diferente gera outro pedido.
+  - Recusa aceita motivo. Alto risco exige segurar o botão 1,5 s.
+  - "Aprovar e sempre permitir" nunca vale para alto risco.
+  - Piso de classe vindo do servidor do conector (`cls_floor`), que a configuração local não afrouxa.
+  - Tool nova de um conector entra desligada (`is_new`).
+- **Memória:**
+  - Itens curtos (até 500 caracteres) com escopo pessoa, agente ou projeto. Memória aprendida numa DM fica privada (`private_to`).
+  - Estados: `active`, `pending`, `archived` e `forgotten`.
+  - A extração só aceita o que a própria pessoa disse ou confirmou, com evidência por número de mensagem.
+  - O que foi esquecido entra no prompt de extração e não volta.
+  - Atualizar arquiva a versão anterior.
+  - Busca por BM25.
+- **Resumo de conversa:** consolida em lotes ao passar de N mensagens e mantém as últimas. Threads são resumidas quando ficam quietas por 10 min com pelo menos 3 mensagens novas. O resultado é descartado se a conversa mudou durante a chamada.
+- **Custo:**
+  - Um recibo por turno, com tokens, cache, ms, custo e o item de trabalho.
+  - Orçamento mensal de tokens por agente, em que o cache lido conta 10%.
+  - Teto por resposta, com pausa e "Continuar" (até 2 automáticos). Aviso a 80%.
+- **Rotinas:** checagem a cada 30 s. Uma rotina perdida roda uma vez só se for de menos de 12 h; nunca acumula; é pulada se a anterior ainda roda. "Pausar tudo" para respostas, rotinas e repasses.
+- **Servidor e multiusuário:**
+  - Papéis `owner`, `admin` e `member`. Convite com expiração. Chave de dispositivo guardada por hash.
+  - Código de pareamento de 10 min.
+  - Bloqueio após 20 tokens errados em 10 min.
+  - Segredos com AES-256-GCM.
+  - Container `read_only` e `cap_drop ALL`.
+  - Dados de quem sai da equipe são apagados após 30 dias.
+- **Testes:** motor falso (`TUCANO_FAKE_ENGINES=1`), saídas reais de CLI gravadas como fixtures e teste `e2e-kill-restart`.
+
+### Conclusões
+
+O ponto mais maduro do Tucano é a governança: aprovação da chamada exata, classes e pisos de tool, memória com evidência, orçamento e travas anti-loop.
+
+A arquitetura de processo não se aplica ao nosso stack com API: CLI por turno, sessões `--resume` e SQLite local.
+
+A spec está desatualizada em relação ao código: as tabelas `runs` e `steps` não existem, e o router não usa schema.
+
+## 2. OpenBot (CopilotKit/OpenBot)
+
+Workspace self-hosted de "AI coworkers" (MIT): servidor Bun + Hono + Postgres, agentes de qualquer framework via AG-UI, canais Slack, Teams e web. Memória e threads ficam no CopilotKit Intelligence, que tem licença paga para produção.
+
+Lido: `docs/{how-openbot-works,approvals,routines,coworkers,automatic-learning,configuration,architecture}.md`.
+
+### Como funciona
+
+- **Aprovações:**
+  - São um gate de política com cartões, não uma fila durável. Não há estados, expiração nem serialização documentados.
+  - Tipos que sempre perguntam: apagar, enviar a outras pessoas, compartilhar, publicar, pagar, trocar senha.
+  - Ordem de decisão: tipo de ação → regras (a mais restritiva vence) → auto-review → modo vigilante.
+  - Respostas possíveis:
+    - permitir uma vez;
+    - permitir nesta conversa: mesmo bot, tool, destino e conta, só naquela conversa;
+    - sempre aqui: vira regra;
+    - negar.
+  - O tipo é reconhecido pelo nome da ação, nunca pelo conteúdo.
+  - O admin pode fechar um tipo para todos.
+- **Rotinas:**
+  - Formulário com opções fixas, sem RRULE.
+  - Intervalo mínimo de 15 min e no máximo 20 rotinas ativas por pessoa.
+  - Regra de fadiga: avisa na primeira falha depois de um sucesso e desliga após 10 falhas seguidas.
+  - Janelas perdidas são puladas.
+  - O líder do sweep é eleito por advisory lock. O disparo é reivindicado em `work_items` com uma chave do minuto devido.
+  - A rotina roda como a pessoa que a criou.
+- **Bots:**
+  - O role é só prompt. Tools vêm de `plugin_grants`.
+  - Visibilidade privada ou pública; a publicação para o time é revogável.
+  - Chaves são de escrita única.
+  - Não há versionamento de bot.
+- **Handoff (`message_bot`):**
+  - Os parâmetros são tipados: tarefa, restrições e critério de boa resposta.
+  - Destino, origem e profundidade são decididos pelo servidor, a partir de uma asserção de execução assinada.
+  - Concessão direcional: "Bots it can ask".
+  - Profundidade máxima padrão 1, e 3 handoffs por run. Os dois recusam em vez de truncar.
+  - A resposta entra na conversa literalmente, com atribuição ao bot, sem novo passe do modelo.
+  - Cada hop é uma linha em `work_items`, com lease renovado durante a execução.
+  - `ask_person` está sempre disponível.
+- **Conversa em grupo:** uma thread por bot e uma transcrição compartilhada.
+- **Aprendizado:**
+  - Propõe skills a partir de conversas concluídas.
+  - Na edição team, exige revisão. Aprovações e rejeições vão para a auditoria.
+  - Guidance aprendido nunca concede tools.
+- **Auditoria:**
+  - Toda linha tem `initiator_kind` (`person`, `routine`, `handoff`, `memory` ...) e `initiator_id`, com o filtro "nobody watching".
+  - Export CSV com teto de linhas e proteção contra fórmula.
+- **Operação:**
+  - Evento `agent.stream_stalled` quando a execução fica 60 s sem sinal.
+  - `LISTEN/NOTIFY` no Postgres funciona só como dica: o ouvinte relê a linha.
+  - Escritas na API exigem `Idempotency-Key`.
+- **Identidade:**
+  - Better Auth com OIDC/SAML e SCIM.
+  - Admins iniciais definidos por variável de ambiente.
+  - Organização inexistente e organização da qual a pessoa não é membro recebem a mesma resposta.
+- **Custo:** não há teto de custo, só limites de contagem.
+
+### Conclusões
+
+O OpenBot é forte em produto, identidade e auditoria. Quatro pontos se destacam: procedência do iniciador, fadiga de rotina, escopo das permissões de aprovação e handoff tipado com resposta literal.
+
+Ele não tem aprovação durável nem limite de custo. Nisso, nossa PoC já vai além.
+
+## 3. Outras fontes
+
+| Fonte | O que aproveitar | URL |
+|---|---|---|
+| MCP `ToolAnnotations` | `readOnlyHint`, `destructiveHint` (true por padrão), `idempotentHint` e `openWorldHint` como base das classes de tool. São hints e não valem quando vêm de servidor não confiável. | https://modelcontextprotocol.io/specification/2025-06-18/schema |
+| A2A | Estados da task: `submitted`, `working`, `input-required`, `auth-required`, `completed`, `failed`, `canceled` e `rejected`. `contextId` agrupa tasks. Agent Card com skills e esquemas de segurança. Notificação não é entrega confiável. | https://a2a-protocol.org/latest/specification/ |
+| CaMeL / Dual LLM | O modelo com privilégios não lê conteúdo não confiável. Dados com origem marcada. Política determinística antes da ação. | https://simonwillison.net/2025/Apr/11/camel/ |
+| Letta memory blocks | Bloco com `label`, `description`, `limit` e `read_only`. Bloco compartilhado é last-write-wins, por isso o recomendado é read-only. | https://docs.letta.com/guides/agents/memory-blocks |
+| Letta sleep-time | Consolidação de memória em segundo plano, com memória versionada. | https://docs.letta.com/guides/agents/architectures/sleeptime |
+| LangGraph interrupts | Ao retomar, o código antes do interrupt roda de novo. Confirma o nosso desenho de efeitos em buffer com commit único. | https://docs.langchain.com/oss/javascript/langgraph/interrupts |
+| DBOS | ID do workflow como chave de idempotência; sleep durável no banco. | https://docs.dbos.dev/typescript/tutorials/workflow-tutorial |
+| Inngest AgentKit | Router híbrido: regras por código primeiro, modelo só para o resto, com `callCount` no estado. | https://agentkit.inngest.com/concepts/routers |
+| Graphiti (Zep) | Fato com validade temporal: uma contradição invalida o fato antigo sem apagar. | https://help.getzep.com/graphiti/getting-started/overview |
+| mem0 | Escrita sem dedupe gera duplicatas. Normalizar e deduplicar sempre. | https://docs.mem0.ai/core-concepts/memory-operations/add |
+
+Ficaram sem verificação: Temporal, Restate, AutoGen, CrewAI, Mastra, OpenHands, Agno, AG-UI e MCP authorization.
+
+## 4. Não adotar
+
+- **Segundo motor de durabilidade** (Temporal, DBOS, Restate) e o **grafo/checkpointer do LangGraph**. Duplicam a fonte da verdade, e o Postgres com inbox e transação única já cobre isso.
+- **Grafo de conhecimento completo e banco vetorial.** Infra pesada, contra o princípio de guardar ponteiros e não conteúdo. Validade temporal e BM25 bastam por agora.
+- **CaMeL completo** (interpretador restrito). Basta marcar a origem dos dados com uma política pura.
+- **Classificador de LLM como única defesa contra prompt injection.** Pode ser uma camada extra, nunca a barreira principal.
+- **Router 100% LLM ou chat em grupo livre** (estilo AutoGen). Usar router híbrido com limites.
+- **Confiar em annotations de MCP de terceiros** para liberar escrita.
+- **Memória compartilhada gravável por vários agentes.**
+- **Notificação ou push como entrega.** A entrega continua sendo outbox → inbox.
+- **Arquitetura de processo do Tucano** (CLI por turno, `--resume`) e **aprovação sem estado do OpenBot**.

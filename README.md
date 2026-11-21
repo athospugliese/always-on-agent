@@ -35,7 +35,9 @@ npm install
 cp .env.example .env
 docker compose up -d
 npx drizzle-kit migrate
-npm run build && npm start
+npm run build
+npm run seed
+npm start
 ```
 
 Preencha no `.env` pelo menos:
@@ -44,6 +46,8 @@ Preencha no `.env` pelo menos:
 - `DISCORD_OWNER_ID`: o único usuário cujas mensagens viram eventos.
 
 O bot responde a DMs e menções.
+
+`npm run seed` é idempotente: ele garante a memória base do usuário dono (`instructions.md` e `notes/index.md`) sem sobrescrever o que já estiver gravado.
 
 Para testar sem o Discord, injete um evento direto na inbox:
 
@@ -57,6 +61,12 @@ npm run inject -- --owner=<discordUserId> --channel=<channelId> --text="oi"
 npm test                  # unitários (pure core)
 npm run test:integration  # ponta a ponta com modelo roteirizado; requer Postgres e Redis
 ```
+
+Os testes de integração usam o banco `agent_test` e um `QUEUE_PREFIX` próprio, então podem rodar com a app no ar.
+O banco é criado na primeira subida do container do Postgres e, se já existir volume, pela preparação da suíte, que também aplica as migrations.
+Para apontar para outro banco, use `TEST_DATABASE_URL` — a suíte recusa qualquer banco cujo nome não termine em `_test`.
+
+O mesmo conjunto roda no CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)), com Postgres e Redis como services e sem nenhum segredo.
 
 ## Estrutura
 

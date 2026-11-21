@@ -65,7 +65,6 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
   beforeAll(async () => {
     process.env.RUN_TRIGGER_DELAY_MS = '500';
     process.env.DISCORD_WEBHOOKS = '';
-    process.env.QUEUE_PREFIX = 'agent-test';
     const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, MemoryModule, TimersModule, WebhooksModule] })
       .overrideProvider(AGENT_MODEL)
       .useValue(model)

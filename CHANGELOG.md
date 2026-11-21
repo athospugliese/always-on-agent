@@ -5,8 +5,31 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-20
+
 ### Added
+- Plano técnico de longo prazo para evoluir a PoC a um espaço de AI coworkers: modelo de dados, conexão entre agentes, ambiente e fases.
+- Lacunas de implementação do plano (execução, dados, agentes, segurança, operação), cada uma com proposta e fase.
+- Decisões do plano: inbox e lock por agente e conversa; bot único do Discord com identidade por agente via webhook.
+- Plano incorpora ideias do Tucano e do OpenBot: roteador com modelo barato, classes de tool, aprovação da chamada exata, memória com origem e esquecimento, modo objetivo, gateway MCP por agente, desfazer e resumo de conversa.
+- Revisão completa de referências (Tucano, OpenBot, MCP, A2A, CaMeL, Letta, LangGraph, DBOS, AgentKit, Graphiti, mem0), com backlog de ideias por fase e lista do que não adotar.
+- Tabela de fases do plano cita os itens do backlog da revisão em cada fase.
 - README com visão geral, arquitetura e instruções para rodar e testar.
+- Prompt de implementação da fase 6 (base de engenharia, agentes como entidade e guardas de run), com etapas, critérios de saída e regras de trabalho.
+- Roadmap do projeto estendido com as fatias 6a, 6b e 6c e a convenção de branch e versão para fatias com letra.
+- Banco de teste `agent_test` separado do banco da app: criado na subida do container do Postgres e, em bancos já existentes, pela preparação da suíte, que aplica as migrations antes dos testes.
+- Configuração própria dos testes de integração (`vitest.integration.config.mts`), com `QUEUE_PREFIX` e banco de teste isolados, e recusa de rodar contra um banco cujo nome não termine em `_test`.
+- `npm run seed`: script idempotente que garante a memória base do usuário dono (`instructions.md` e `notes/index.md`) sem sobrescrever o que já existe.
+- CI no GitHub Actions: lint, typecheck, testes unitários, testes de integração com Postgres 17 e Redis 7.4 como services e build, na versão do Node do `.nvmrc` e sem nenhum segredo (os testes usam o `ScriptedModel`, não a OpenAI).
+
+### Changed
+- `npm test` roda só os testes unitários; os testes de integração passam a rodar por `npm run test:integration` com a app no ar, porque não compartilham mais o banco com ela.
+- README documenta o `npm run seed` na subida local e o banco de teste separado usado pelos testes de integração e pelo CI.
+- A guarda do banco de teste virou pure core (`test-database.core.ts`) e passou a valer também na carga da configuração dos testes, que antes resolvia a URL por conta própria e não a aplicava.
+- Especificações ganharam a categoria `test` nos boundaries do ESLint, para poderem usar os helpers de `src/testing` sem abrir esse acesso ao código de produção.
+- A resolução do usuário dono do seed virou função pura com `Result` (`seed.core.ts`), e o contexto do Nest passa a fechar em `finally`, para não deixar o pool aberto quando a escrita falha.
+- `DATABASE_URL` do CI aponta para o banco de teste, para nenhum passo do pipeline conseguir escrever no banco da app.
+- Plano revisado: lock por agente e conversa aplicado em todo o documento, transcript da conversa separado da sessão do agente, conversa obrigatória para timers e delegações, mensagem entre agentes gravada na transação da run, fase 6 dividida em base de engenharia, agentes e guardas, classes de tool antecipadas para a fase 9 e lease no lugar do advisory lock de sessão.
 
 ### Removed
 - IDs reais do Discord e notas internas removidos da documentação e dos testes, antes de abrir o repositório.
