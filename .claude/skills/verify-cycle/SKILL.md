@@ -70,6 +70,32 @@ Os nomes de tabela e de endpoint abaixo seguem o `CLAUDE.md`. Ajuste se o códig
     - Espere: o aviso entra na 4ª chamada ao modelo, a run para antes da 6ª, o recibo fica `stopped`, a sessão continua `active` e a outbox recebe o motivo.
     - Com a app no ar, confira que toda run deixa recibo: `select outcome, model_calls, cost_usd from run_usage order by created_at desc limit 5`.
 
+14. **Rotina dispara no fuso da pessoa**
+    - Grave `profile.md` no escopo `person` com `timezone: Asia/Tokyo` e importe uma rotina sem `timezone` (`npm run seed`).
+    - Espere: o `due_at` do timer da rotina é o horário da RRULE em Tóquio; ao vencer, o `timer.due` leva o `routineId`, o cabeçalho do evento mostra `Asia/Tokyo` e o recibo tem `initiator_kind = 'routine'`.
+    - Teste de integração: `uses the timezone of the person profile in event headers and routine schedules`.
+15. **Entrega com falha não avança a memória dependente e gera `outbox.failed`**
+    - Faça a run gravar com `memory_write` e `after_delivery: true` e mandar a mensagem para um canal que recusa.
+    - Espere: `pending_memory_writes` fica `discarded`, a memória não muda, um evento `outbox.failed` entra na inbox e a resposta a ele sai com `notify_on_failure = false`.
+    - Testes de integração: `applies a delivery-dependent write only after the message is sent` e `discards a delivery-dependent write and reports the failure to the agent once`.
+16. **Rotina que não rodou gera alerta**
+    - Com a app parada no horário de uma rotina (ou a rotina pausada e depois retomada), deixe passar 15 min do `due_at`.
+    - Espere: uma linha em `routine_alerts` e um alerta na outbox para o `alert_to`, uma vez só por ocorrência.
+    - Teste de integração: `alerts the owner once for a routine occurrence that never ran, counting only since the last control change`.
+17. **Teto de tempo avisa no canal**
+    - Importe uma rotina com `max_duration_ms: 1` e faça-a vencer.
+    - Espere: sessão `paused` com `pause_reason = 'duration'`, aviso "não é um dia sem novidade" na outbox e recibo `paused` com o corte `duration`.
+18. **"Pare" interrompe a run sem aplicar efeitos**
+    - Durante uma run longa, mande "pare" na mesma conversa.
+    - Espere: o evento "pare" fica `done` com `control_intent = 'stop'`; os eventos da run ficam `cancelled`; nada do que ela fez foi gravado; recibo `stopped` com o corte `stop`; aviso "Parei a run como você pediu" no canal.
+19. **Pausar tudo segura worker e scheduler; modo só leitura recusa escrita**
+    - Mande "pausar tudo": uma mensagem nova fica `pending` e um timer vencido não dispara. Mande "retomar tudo": a mensagem é respondida.
+    - Mande uma frase parafraseada (ex.: "segura todos os agentes por enquanto") e confira que o classificador com modelo entende `pause_all`.
+    - Mande "modo leitura": a próxima run é montada sem `memory_write` e sem os timers, só com leitura e `send`. Mande "modo escrita" para voltar.
+20. **Rotina que tenta escrita fora do escopo pede aprovação**
+    - Rotina com `allowed_tools: [send]` que chama `timer_followup`.
+    - Espere: a sessão fica `awaiting_approval` com o pedido para `timer_followup`; aprovado, o timer é criado.
+
 ## Relatório
 
 Tabela `check | PASS/FAIL/SKIP | evidência (query, log, id)`.

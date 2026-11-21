@@ -25,6 +25,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Pausar tudo e pausa por agente: com a org ou o agente pausados, o worker não começa runs (os eventos esperam `pending`), o scheduler não dispara os timers e o heartbeat não alerta. Ao retomar, as inboxes pendentes rodam e as ocorrências perdidas de schedule são puladas.
 - Modo só leitura da org ou do agente: a run monta o agente sem as tools de escrita declaradas pelas slices (`writeTools`), mantendo as que só respondem na conversa (`replyTools`, hoje o `send`).
 - Escopo da rotina como âncora da autorização: numa run de rotina, uma tool de escrita só roda sem nova aprovação se estiver em `allowed_tools` e o destino estiver em `allowed_destinations` ou for o `reply_to` da rotina. Qualquer outra escrita pede aprovação, mesmo que normalmente não pedisse. As slices declaram o destino de cada tool de escrita (`destinations`), e a decisão é função pura.
+- Checks 14 a 20 no verify-cycle: fuso da pessoa, entrega com falha, rotina que não rodou, teto de tempo, "pare", pausa e modo só leitura, escrita fora do escopo da rotina.
 
 ### Changed
 - O desfecho `completed` do registro de run se divide em `sent` (a run enfileirou mensagem) e `silent` (terminou sem mensagem). As linhas antigas foram migradas pelo que existe na outbox.
