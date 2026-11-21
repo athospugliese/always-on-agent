@@ -5,6 +5,25 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+### Added
+- Plano incorpora o artigo "Building effective agent automations": marcador por fonte, fonte ilegível nunca vira silêncio, efeito só depois da entrega, heartbeat de rotina, tetos de turnos, tempo e gasto visíveis e fuso da pessoa.
+- Fatia 7 (automações confiáveis) no plano e no roadmap, com prompt de implementação.
+- Plano incorpora o artigo "Scaling Managed Agents": a sessão é um log completo e a janela de contexto é só uma visão dela, com compactação reversível, releitura do histórico, checkpoint por turno em runs longas e tempo até a primeira resposta.
+- Fatia 8 (sessão como log) no plano e no roadmap, com prompt de implementação.
+- Plano incorpora o artigo "The components of agent memory": memória em camadas, contexto injetado com teto, nota com evidência e status, busca em memória e transcripts, e wiki por agente mantida por dreaming, com análise dos limites da evidência.
+- Plano incorpora quatro artigos da Anthropic (evals, auto mode, autonomia medida e sistema multiagente de pesquisa): fatia 9 de observabilidade, evals e segurança, com prompt de implementação.
+- Plano incorpora "How we contain Claude across products" e "Trustworthy agents in practice": destinos permitidos por agente, menções desligadas, nenhuma tool genérica de rede, segredos e canários bloqueados na saída, menor privilégio do bot, aprovação em lote com o plano, regra de perguntar ou resolver e override de permissão por tool na fatia 9.
+- Plano incorpora o guia de CISO, a observabilidade com OpenTelemetry e "Effective harnesses for long-running agents": spans do próprio SDK gravados no Postgres, trace que atravessa aprovação e delegação, conteúdo atrás de flags, ficha de risco, lista de conteúdo não confiável, pausa por agente e modo só leitura, delegação que não amplia capacidade e tarefa de objetivo como checklist.
+- Plano incorpora "Harness design for long-running apps" e "Effective context engineering for AI agents": juiz com limite por critério, exemplos-âncora e concordância medida, troca de modelo com ablação das guardas, padrão de prompt de agente, critério de pronto e verificação separada no modo objetivo, limpeza de resultados antigos de tool na janela, resultado cortado com referência e tools sem sobreposição.
+- Fatia 7 ganha "pare" para interromper a run, pausar tudo, escopo da rotina como âncora de autorização e iniciador no registro de run; fatia 8 ganha checkpoint com versão e origem na memória derivada.
+
+### Changed
+- Dreaming sai do fora de escopo da PoC e entra na fatia 8, que passa a se chamar "Sessão e memória em camadas".
+- Fases do plano a partir de Conversas renumeradas de 7–15 para 10–18.
+- Classes de tool (leitura, escrita interna, sensível) antecipadas do digest para a fatia 9.
+- Fatia 9 dividida em 9a (observabilidade e segurança, v0.11.0) e 9b (evals, v0.12.0), cada uma com seu prompt.
+- Referências a fases no modelo de dados e na memória do projeto, vindas da fatia 6b, atualizadas para a numeração nova (Conversas = 10, Multiusuário = 14).
+
 ## [0.7.0] - 2026-11-20
 
 ### Added

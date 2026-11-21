@@ -19,6 +19,8 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - Tudo commitado por etapa verificada, numa branch por fatia; todo commit atualiza o `CHANGELOG.md` (Keep a Changelog).
 - Regras aplicadas por ESLint + hooks (lint por arquivo, tsc no Stop).
 - Estilo funcional: functional core, imperative shell; `Result` próprio; dados imutáveis; sem `fp-ts`/`Effect`.
+- 2026-11-20: dreaming e wiki por agente adotados na fatia 8 (saem do fora de escopo), a partir do artigo "The components of agent memory".
+- 2026-11-20: fatia 9 de observabilidade, evals e segurança criada a partir de quatro artigos da Anthropic; evals de volume saem do fora de escopo quando a fatia 9 for implementada.
 - Ambiente local: `docker-compose.yml` só com Postgres 17 + Redis 7.4 (AOF ligado, `noeviction`).
   O NestJS roda no host (`npm run start:dev`) para ter hot reload e debug.
   Containerizar a app só depois da fatia 1, se for para o Railway ou precisar de mais réplicas.
@@ -46,7 +48,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - TypeScript 6.0.x: typescript-eslint 8.72 não suporta TS 7. `tsx` descartado (esbuild não emite decorator metadata); dev usa `nest start -b swc`.
 - [ ] Deploy futuro: Railway ou outro (ambiente local já decidido).
 
-- [x] Evolução para espaço de AI coworkers: plano em `.claude/docs/coworkers-plan.md` (fases 6 a 15).
+- [x] Evolução para espaço de AI coworkers: plano em `.claude/docs/coworkers-plan.md` (fases 6 a 18).
   - 2026-11-20: inbox e lock por `(agent_id, conversation_id)`; bot único do Discord com nome e avatar por agente via webhook por canal (DM sai com a identidade do bot).
   - Em aberto: se a PoC vira produto (muda o fora de escopo do `CLAUDE.md`), UI, hospedagem, cofre de credenciais.
 
@@ -54,9 +56,9 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 
 - Canal `discord-agent` é at-least-once: a rota de webhook do Discord não aceita `nonce`/`enforce_nonce`, então um crash entre o POST e o `markSent` repete a mensagem. Exatamente-uma-vez só no canal `discord` (DM e fallback).
 - `writeScopeFor` grava no escopo `person` sempre que a run tem pessoa. Uma preferência aprendida no chat não é lida nas runs de timer da mesma conversa (`person_id` nulo lê só org e agente). Resolver junto com o digest.
-- Lote com duas pessoas na mesma conversa lê e escreve na memória da primeira. Só vale a partir do multiusuário real (fase 11).
+- Lote com duas pessoas na mesma conversa lê e escreve na memória da primeira. Só vale a partir do multiusuário real (fase 14).
 - `agent_versions.tool_config` é gravado e ainda não lido: a lista de webhooks continua global, então todo agente com `webhook_post` alcança todos os webhooks. Fecha com as classes de tool (fase 9).
-
+- O `@openai/agents` envia traces à OpenAI por padrão, com conteúdo (`traceIncludeSensitiveData ?? true`), salvo `OPENAI_AGENTS_DISABLE_TRACING=1`. Correção imediata proposta: `setTracingDisabled(true)` no bootstrap; a fatia 9 troca o processador por um que grava no Postgres.
 - `memory_write` em `instructions.md` sem approval: prompt injection persistente se a run ler conteúdo externo (digest). Na fatia 4, colocar `needsApproval` para `instructions.md`.
 - Timezone vem de `DEFAULT_TIMEZONE` (env). O `CLAUDE.md` pede timezone na memória do usuário: ler de `instructions.md`/notas com fallback no env (fazer junto com o digest).
 
@@ -70,7 +72,11 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 6a. [x] Base de engenharia: CI, banco de teste separado, seeds. Fechada em 2026-11-20 (v0.6.0).
 6b. [x] Agentes como entidade: migration com org, pessoa e agente padrão, lock por agente e conversa, tools por agente. Fechada em 2026-11-20 (v0.7.0).
 6c. [ ] Guardas de run: uso, orçamento, anti-loop, corte de resultado de tool, prioridade para pessoas (v0.8.0).
-7 a 9. [ ] Conversas, agente ↔ agente, digest multiagente (ver `coworkers-plan.md` §6).
+7. [ ] Automações confiáveis: rotina em arquivo, fuso da pessoa, tetos visíveis, efeito só após a entrega, heartbeat (v0.9.0). Prompt: `.claude/prompts/fatia-7.md`.
+8. [ ] Sessão e memória em camadas: compactação reversível, releitura e busca, checkpoint por turno, tempo até a primeira resposta, contexto injetado com teto, wiki por agente mantida por dreaming (v0.10.0). Prompt: `.claude/prompts/fatia-8.md`.
+9a. [ ] Observabilidade e segurança: spans do SDK no Postgres, linha do tempo e replay de run, métricas e alertas, feedback, classes de tool, decisão de aprovação, limites de ambiente (v0.11.0). Prompt: `.claude/prompts/fatia-9a.md`.
+9b. [ ] Evals: runner com casos versionados, juiz calibrado, portão de promoção, revisão semanal (v0.12.0). Prompt: `.claude/prompts/fatia-9b.md`.
+10 a 12. [ ] Conversas, agente ↔ agente, digest multiagente (ver `coworkers-plan.md` §6).
 
 Prompt de implementação da fase 6: `.claude/prompts/fase-6.md`.
 O digest com um agente só (hn-source) foi adiado em 2026-11-20 para depois da fase 6.
@@ -118,11 +124,11 @@ e esperar aprovação antes de uma ação de escrita.
   - architecture-reviewer: nenhum invariante quebrado. 6 dos 8 achados corrigidos. Recusados: reusar `MemoryRepository` no seed (o `upsert` dele sobrescreve, e o seed não pode) e fazer `npm run seed` buildar sozinho (segue o padrão do `npm run inject`).
 - 2026-11-20: fatia 6b fechada (branch `feat/slice-6b-agents`, v0.7.0).
   - Base da branch: `docs/coworkers-plan`, porque o prompt da fase 6 não existia na `main` (escolha do usuário).
-  - Schema aprovado antes da migration. Decisões tomadas fora dos docs: `conversation_id` = `uuidv5('discord:channel:<id>')` sem FK até a fase 7; escopo `person` da memória é o par (pessoa, agente), com `UNIQUE NULLS NOT DISTINCT`; ponteiro da versão ativa em `agent_active_versions` (evita FK circular e mantém versões imutáveis); `model` por alias (`fast`/`strong`) resolvido por run.
+  - Schema aprovado antes da migration. Decisões tomadas fora dos docs: `conversation_id` = `uuidv5('discord:channel:<id>')` sem FK até a fase 10; escopo `person` da memória é o par (pessoa, agente), com `UNIQUE NULLS NOT DISTINCT`; ponteiro da versão ativa em `agent_active_versions` (evita FK circular e mantém versões imutáveis); `model` por alias (`fast`/`strong`) resolvido por run.
   - Migration em 4 passos: colunas nulas → backfill → `NOT NULL` + troca de índices → remoção do `user_id`. O passo 3 veio depois do core, senão quebraria o código do passo anterior. Backfill validado nos dados reais: `people.id` herda o antigo `user_id`, e o `instructions.md` da fatia 2 foi preservado.
   - O backfill não tinha o canal nas linhas antigas (`sessions` nunca guardou canal), então apontou tudo para a conversa própria do agente; a sessão legada foi fechada por migration.
   - Definição de agente em **Markdown com frontmatter** (`agents/<slug>.md`), não YAML puro: o prompt é o corpo do arquivo, sem indentação nem escape, e diffa linha a linha em PR. Custou a dep `yaml`.
   - Agentes de exemplo: `ferro` (9 tools) e `arquivista` (só `send` + memória, sem timers).
   - Prova real no Discord, no mesmo canal: Arquivista respondeu em português com a identidade dele; Ferrobô respondeu em inglês (o `instructions.md` da fatia 2, só na memória dele) e **não viu** a nota do Arquivista. Duas sessões na mesma `conversation_id`, uma por agente. Aprovação pedida e aprovada pelos botões **dentro da mensagem de webhook**, com retomada em `version=1`.
-  - architecture-reviewer: 16 achados, nenhum invariante do núcleo quebrado. 12 corrigidos, 2 documentados como risco aceito, 2 recusados (reescrever migration já aplicada; agente padrão por canal, que depende de `conversations` na fase 7).
+  - architecture-reviewer: 16 achados, nenhum invariante do núcleo quebrado. 12 corrigidos, 2 documentados como risco aceito, 2 recusados (reescrever migration já aplicada; agente padrão por canal, que depende de `conversations` na fase 10).
   - Achado que virou bug real: `this.worker` não existe no `onModuleInit` do processor. A concorrência do worker é configurada no `onApplicationBootstrap`. Sem `RUN_CONCURRENCY`, o BullMQ rodava 1 run por vez e as conversas em paralelo não aconteciam.

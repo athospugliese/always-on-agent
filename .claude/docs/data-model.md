@@ -15,9 +15,9 @@ A partir da fatia 6b, todo trabalho pertence a uma organização, a um agente e 
 
 - `org_id`: tenant. Toda consulta filtra por ele.
 - `agent_id`: quem executa a run. A inbox, a sessão e a memória de agente são por agente.
-- `conversation_id`: onde o trabalho acontece. Derivado do canal por função pura, com `uuidv5` sobre `discord:channel:<channelId>` (DM e thread usam o próprio ID de canal do Discord). A tabela `conversations` só nasce na fase 7; até lá a coluna é um `uuid` sem FK.
+- `conversation_id`: onde o trabalho acontece. Derivado do canal por função pura, com `uuidv5` sobre `discord:channel:<channelId>` (DM e thread usam o próprio ID de canal do Discord). A tabela `conversations` só nasce na fase 10; até lá a coluna é um `uuid` sem FK.
   - O backfill da 6b não tinha o canal nas linhas antigas (`sessions` nunca guardou canal), então ele apontou tudo para a `home_conversation_id` do agente padrão e a sessão legada foi fechada. O canal real do Discord começa com sessão nova; a memória, que é o que carrega a preferência aprendida, foi preservada.
-  - O **agente padrão** usado quando ninguém é citado é global (`DISCORD_DEFAULT_AGENT`), não por canal. O padrão por canal depende de `conversations` e entra na fase 7.
+  - O **agente padrão** usado quando ninguém é citado é global (`DISCORD_DEFAULT_AGENT`), não por canal. O padrão por canal depende de `conversations` e entra na fase 10.
 - `person_id`: a pessoa envolvida, quando houver. Substitui o `user_id` das fatias 1 a 5. É nulo em eventos que nenhuma pessoa originou (timer, rotina).
 
 A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas do mesmo agente rodam em paralelo, e uma aprovação pendente numa conversa não trava as outras.
@@ -30,7 +30,7 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | name | text | |
 | created_at | timestamptz | |
 
-- Uma linha na 6b (org padrão, criada pelo backfill e garantida pelo seed). Membros e papéis entram na fase 11.
+- Uma linha na 6b (org padrão, criada pelo backfill e garantida pelo seed). Membros e papéis entram na fase 14.
 
 ## people
 
@@ -41,7 +41,7 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | display_name | text | |
 | created_at | timestamptz | |
 
-- Uma linha na 6b: o dono. `memberships` entra na fase 11.
+- Uma linha na 6b: o dono. `memberships` entra na fase 14.
 
 ## person_identities
 
@@ -53,7 +53,7 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | created_at | timestamptz | |
 
 - `PK (provider, external_id)`; `INDEX (person_id)`.
-- Resolve a identidade de entrada: o listener do Discord troca o ID do autor pelo `person_id`. O vínculo verificado (código de confirmação) entra na fase 11.
+- Resolve a identidade de entrada: o listener do Discord troca o ID do autor pelo `person_id`. O vínculo verificado (código de confirmação) entra na fase 14.
 
 ## agents
 
@@ -164,7 +164,7 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 | created_at / updated_at | timestamptz | |
 
 - Uma sessão `active` ou `awaiting_approval` por par: `UNIQUE (agent_id, conversation_id) WHERE status <> 'closed'`.
-- Um agente tem um transcript por conversa, não um global. O transcript canônico da conversa (`conversation_messages`) entra na fase 7.
+- Um agente tem um transcript por conversa, não um global. O transcript canônico da conversa (`conversation_messages`) entra na fase 10.
 - `agentVersionId` no `pending_state`: a retomada usa a versão gravada. Se ela não existir mais, a aprovação é rejeitada com mensagem clara, em vez de falhar.
 
 ## session_items
@@ -196,7 +196,7 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 - `CHECK` por escopo: `org` exige `agent_id` e `person_id` nulos; `agent` exige `agent_id` e `person_id` nulo; `person` exige as duas.
 - Carregados no início de toda run: `instructions.md` + `notes/index.md` de cada escopo que existir.
 - Ordem no prompt: **org → agente → pessoa**, a mais específica por último. Conflito explícito: pessoa vence agente, que vence org.
-- A escrita em escopo `org` exige aprovação (hoje vale a regra de `instructions.md`; papel de admin entra na fase 11).
+- A escrita em escopo `org` exige aprovação (hoje vale a regra de `instructions.md`; papel de admin entra na fase 14).
 
 ## outbox
 
@@ -247,4 +247,4 @@ A inbox e o lock passam a ser por `(agent_id, conversation_id)`: duas conversas 
 - Se 0 linhas forem afetadas, a decisão é ignorada (replay).
 - Enquanto a sessão de **uma conversa** está `awaiting_approval`, a run daquela conversa só consome eventos `approval.decided`. Os outros eventos dela esperam a retomada; as outras conversas do mesmo agente seguem normalmente.
 - O pedido sai pela outbox com `kind='approval_request'` e `body = { address, text, approvalId }`. O clique gera `approval.decided` com `source_id = interaction:<id>`.
-- `required_role` e `decided_by_person_id` entram na fase 11.
+- `required_role` e `decided_by_person_id` entram na fase 14.
