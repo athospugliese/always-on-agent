@@ -19,7 +19,30 @@ export const sumUsage = (calls: ReadonlyArray<ModelCallUsage>): RunUsageTotals =
     NO_USAGE,
   );
 
-export type RunUsageOutcome = 'completed' | 'deferred' | 'paused' | 'stopped' | 'retry' | 'failed';
+export type RunUsageOutcome = 'sent' | 'silent' | 'deferred' | 'paused' | 'stopped' | 'retry' | 'failed';
+
+export const finishedOutcome = (
+  guarded: 'completed' | 'paused' | 'stopped',
+  draftCount: number,
+): RunUsageOutcome => (guarded === 'completed' ? (draftCount > 0 ? 'sent' : 'silent') : guarded);
+
+export type InitiatorKind = 'person' | 'routine' | 'handoff' | 'system';
+
+export type RunInitiator = Readonly<{ kind: InitiatorKind; id: string | null }>;
+
+export type RunCutKind =
+  | 'responseBudget'
+  | 'monthlyBudget'
+  | 'routineBudget'
+  | 'turns'
+  | 'duration'
+  | 'repeatedCall'
+  | 'toolErrors'
+  | 'toolOutput'
+  | 'requiredMemory'
+  | 'stop';
+
+export type RunCut = Readonly<{ kind: RunCutKind; detail: string }>;
 
 export type RunUsageReceipt = Readonly<{
   id: string;
@@ -37,6 +60,11 @@ export type RunUsageReceipt = Readonly<{
   durationMs: number;
   costUsd: number;
   outcome: RunUsageOutcome;
+  cuts: ReadonlyArray<RunCut>;
+  initiatorKind: InitiatorKind;
+  initiatorId: string | null;
+  routineId: string | null;
+  occurrenceDueAt: Date | null;
 }>;
 
 export const usageReceipt = (
@@ -49,13 +77,29 @@ export const usageReceipt = (
     conversationId: string;
     originEventId: string | null;
     model: string;
+    initiator: RunInitiator;
+    routineId: string | null;
+    occurrenceDueAt: Date | null;
   }>,
   totals: RunUsageTotals,
   costUsd: number,
   durationMs: number,
   outcome: RunUsageOutcome,
+  cuts: ReadonlyArray<RunCut> = [],
 ): RunUsageReceipt => ({
-  ...run,
+  id: run.id,
+  runId: run.runId,
+  orgId: run.orgId,
+  agentId: run.agentId,
+  agentVersionId: run.agentVersionId,
+  conversationId: run.conversationId,
+  originEventId: run.originEventId,
+  model: run.model,
+  initiatorKind: run.initiator.kind,
+  initiatorId: run.initiator.id,
+  routineId: run.routineId,
+  occurrenceDueAt: run.occurrenceDueAt,
+  cuts,
   modelCalls: totals.modelCalls,
   inputTokens: totals.inputTokens,
   cachedInputTokens: totals.cachedInputTokens,

@@ -5,6 +5,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+### Added
+- Desenho e migration da fatia 7: tabelas `routines`, `routine_alerts`, `stop_requests` e `pending_memory_writes`; flags `paused` e `read_only` em `orgs` e `agents`; `routine_id` nos timers; `outbox.failed`, status `cancelled` e classificação de controle nos eventos; `notify_on_failure` na outbox.
+- O registro de cada run em `run_usage` ganha iniciador (`person`, `routine`, `handoff`, `system`), rotina e ocorrência de origem, e a lista do que foi cortado.
+
+### Changed
+- O desfecho `completed` do registro de run se divide em `sent` (a run enfileirou mensagem) e `silent` (terminou sem mensagem). As linhas antigas foram migradas pelo que existe na outbox.
+
 ## [0.8.0] - 2026-11-21
 
 ### Added

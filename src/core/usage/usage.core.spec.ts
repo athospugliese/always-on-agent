@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_USAGE, sumUsage, usageReceipt } from './usage.core';
+import { finishedOutcome, NO_USAGE, sumUsage, usageReceipt } from './usage.core';
 
 describe('sumUsage', () => {
   it('adds the tokens of every model call', () => {
@@ -27,8 +27,20 @@ describe('usageReceipt', () => {
       conversationId: 'c1',
       originEventId: null,
       model: 'gpt-6-luna',
+      initiator: { kind: 'person' as const, id: 'p1' },
+      routineId: null,
+      occurrenceDueAt: null,
     };
-    expect(usageReceipt(run, NO_USAGE, 0, 12.6, 'completed').durationMs).toBe(13);
+    expect(usageReceipt(run, NO_USAGE, 0, 12.6, 'sent').durationMs).toBe(13);
     expect(usageReceipt(run, NO_USAGE, 0, -5, 'retry').durationMs).toBe(0);
+  });
+});
+
+describe('finishedOutcome', () => {
+  it('tells a run that queued messages from a silent one', () => {
+    expect(finishedOutcome('completed', 2)).toBe('sent');
+    expect(finishedOutcome('completed', 0)).toBe('silent');
+    expect(finishedOutcome('paused', 1)).toBe('paused');
+    expect(finishedOutcome('stopped', 1)).toBe('stopped');
   });
 });

@@ -234,7 +234,9 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       inputTokens: 24_000,
       cachedInputTokens: 16_000,
       outputTokens: 600,
-      outcome: 'completed',
+      outcome: 'sent',
+      initiatorKind: 'person',
+      initiatorId: personId,
     });
     expect(price.ok).toBe(true);
     const expected = price.ok
@@ -604,7 +606,8 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       outputTokens: 0,
       durationMs: 0,
       costUsd: 10,
-      outcome: 'completed',
+      outcome: 'sent',
+      initiatorKind: 'system',
     });
     return id;
   };

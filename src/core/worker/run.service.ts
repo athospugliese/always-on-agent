@@ -46,7 +46,8 @@ import { RunGuard } from '../guards/run-guard';
 import { priceOf } from '../usage/model-pricing.core';
 import { RunMeter } from '../usage/run-meter';
 import { RunUsageRepository } from '../usage/run-usage.repository';
-import { usageReceipt, type RunUsageOutcome } from '../usage/usage.core';
+import { initiatorOf, routineOccurrenceOf } from '../usage/run-record.core';
+import { finishedOutcome, usageReceipt, type RunUsageOutcome } from '../usage/usage.core';
 import { RunLockService } from './run-lock.service';
 import {
   decodePendingState,
@@ -439,7 +440,7 @@ export class RunService {
     switch (plan.kind) {
       case 'commit': {
         const drafts = [...(guarded.dropRepeatedDrafts ? distinctDrafts(plan.drafts) : plan.drafts), ...notices];
-        await this.commit(frame, { ...plan, drafts }, null, guarded.outcome, guarded.pause);
+        await this.commit(frame, { ...plan, drafts }, null, finishedOutcome(guarded.outcome, drafts.length), guarded.pause);
         this.logger.log(
           `run ${guarded.label} run=${runId} agent=${scope.agentId} outbox=${String(drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)} cost=${frame.meter.costUsd().toFixed(6)}${plan.note ? ` note=${plan.note}` : ''}`,
         );
@@ -552,6 +553,7 @@ export class RunService {
   }
 
   private async recordUsage(frame: RunFrame, outcome: RunUsageOutcome, executor: Executor = this.db): Promise<void> {
+    const occurrence = routineOccurrenceOf(frame.claimed);
     const receipt = usageReceipt(
       {
         id: randomUUID(),
@@ -562,6 +564,9 @@ export class RunService {
         conversationId: frame.scope.conversationId,
         originEventId: orderBatch(frame.claimed)[0]?.id ?? null,
         model: frame.meter.model,
+        initiator: initiatorOf(frame.claimed),
+        routineId: occurrence?.routineId ?? null,
+        occurrenceDueAt: occurrence?.dueAt ?? null,
       },
       frame.meter.totals(),
       frame.meter.costUsd(),
