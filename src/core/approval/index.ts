@@ -1,1 +1,1 @@
-export { APPROVAL_DECIDED, type ApprovalDecidedPayload, type ApprovalVerdict } from './approval.core';
+export { APPROVAL_DECIDED, quote, type ApprovalDecidedPayload, type ApprovalVerdict } from './approval.core';

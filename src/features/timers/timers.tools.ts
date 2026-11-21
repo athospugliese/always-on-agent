@@ -1,19 +1,16 @@
 import { z } from 'zod';
-import { quote } from '../../core/approval/approval.core';
+import { quote } from '../../core/approval';
 import {
   describeTimer,
+  describeTimerError,
   planCancel,
   planFollowup,
   planSchedule,
   type Timer,
   type TimerScope,
-} from '../../core/scheduler/scheduler.core';
-import { describeTimerError } from '../../core/scheduler/scheduler.errors';
-import { timerIdOf } from '../../core/shared/ids';
-import { err, ok } from '../../core/shared/result';
-import { defineTool } from '../../core/tools/define-tool';
-import type { ToolRunContext } from '../../core/tools/tool-context.types';
-import type { ToolDefinition } from '../../core/tools/tool.types';
+} from '../../core/scheduler';
+import { err, ok, timerIdOf } from '../../core/shared';
+import { defineTool, type ToolDefinition, type ToolRunContext } from '../../core/tools';
 import { describeDueAtError, resolveDueAt } from './timers.core';
 
 const NOTE_INSTRUCTIONS = 'A nota do timer é a instrução para você mesmo no futuro: escreva o que fazer e o contexto necessário.';

@@ -46,7 +46,7 @@ const frameworkModules = ['@nestjs/*', 'bullmq', 'ioredis', 'drizzle-orm', 'driz
 const sdkModules = ['@openai/agents', '@openai/agents-*'];
 
 export default defineConfig(
-  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'drizzle/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'drizzle/**', '.claude/worktrees/**'] },
   ...tseslint.configs.strictTypeChecked,
   {
     languageOptions: {
@@ -82,7 +82,7 @@ export default defineConfig(
               from: { element: { type: 'feature' } },
               allow: {
                 to: [
-                  { element: { type: 'core' } },
+                  { element: { type: 'core' }, file: { path: 'src/core/*/index.ts' } },
                   { element: { type: 'feature', captured: { feature: '{{ from.element.captured.feature }}' } } },
                 ],
               },

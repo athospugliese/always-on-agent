@@ -22,6 +22,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - As tools `send`, `memory_read`, `memory_list` e `memory_write` passam a ser do núcleo, registradas pela própria app, porque dão suporte à outbox e à memória. Nada muda para o agente: elas continuam valendo só para quem as declara em `agents/*.md`. A slice `memory` deixa de existir e a `chat` fica só com a leitura do evento `message.received`.
 - **Muda comportamento:** o `webhook_post` só posta nos webhooks que o agente declara em `tool_config: { webhook_post: { webhooks: [nomes] } }` e que também estão em `DISCORD_WEBHOOKS`. Antes, todo agente com a tool alcançava todos os webhooks do ambiente. Sem o trecho, nenhum webhook é permitido, e a tool responde com a lista dos permitidos. A descrição da tool que o modelo vê passa a listar só os webhooks daquele agente. Para um agente voltar a postar, é preciso declarar os nomes no `agents/<slug>.md` e rodar o `npm run seed`.
 - O módulo de tools do core ganha o seu `index.ts` com o que uma slice usa para criar e registrar uma tool: `defineTool`, `ToolRegistry` e os tipos da definição e do contexto.
+- As slices só importam o `index.ts` de cada módulo do core: o ESLint (`boundaries/dependencies`) recusa o import de um arquivo interno. O lint da raiz deixa de varrer as cópias em `.claude/worktrees/`.
 
 ### Fixed
 - Registrar dois senders para o mesmo canal passa a falhar na subida da app, em vez de o segundo substituir o primeiro calado.

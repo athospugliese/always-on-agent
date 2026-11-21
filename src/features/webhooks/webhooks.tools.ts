@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import { quote } from '../../core/approval/approval.core';
-import { err, ok } from '../../core/shared/result';
-import { defineTool } from '../../core/tools/define-tool';
-import type { ToolDefinition } from '../../core/tools/tool.types';
+import { quote } from '../../core/approval';
+import { err, ok } from '../../core/shared';
+import { defineTool, type ToolDefinition } from '../../core/tools';
 import { describeWebhookError, planWebhookPost, WEBHOOK_CHANNEL } from './webhooks.core';
 
 const webhookPostConfig = z.strictObject({ webhooks: z.array(z.string().min(1)) }).default({ webhooks: [] });
