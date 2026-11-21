@@ -4,7 +4,7 @@ import type { ModelAlias, ResolvedAgent } from '../agents/agents.core';
 import { parseToolArguments, type ApprovalRequest, type ApprovalVerdict } from '../approval/approval.core';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
-import { ToolRegistry } from '../registry/tool.registry';
+import { ToolRegistry, withoutWrites } from '../registry/tool.registry';
 import type { PostgresSession } from '../session/postgres-session';
 import type { RunGuard } from '../guards/run-guard';
 import type { RunMeter } from '../usage/run-meter';
@@ -48,9 +48,10 @@ export class AgentService {
     meter: RunMeter,
     guard: RunGuard,
     signal: AbortSignal,
+    readOnly = false,
   ): Promise<RunOutcome> {
     try {
-      const agent = await this.buildAgent(resolved, meter, guard);
+      const agent = await this.buildAgent(resolved, meter, guard, readOnly);
       session.excludeFromHistory(preamble);
       const items: AgentInputItem[] = [
         { role: 'user', content: preamble },
@@ -72,9 +73,10 @@ export class AgentService {
     meter: RunMeter,
     guard: RunGuard,
     signal: AbortSignal,
+    readOnly = false,
   ): Promise<RunOutcome> {
     try {
-      const agent = await this.buildAgent(resolved, meter, guard);
+      const agent = await this.buildAgent(resolved, meter, guard, readOnly);
       const state = await RunState.fromStringWithContext(agent, savedState, new RunContext(toRunContext(context)), {
         contextStrategy: 'replace',
       });
@@ -109,8 +111,10 @@ export class AgentService {
     resolved: ResolvedAgent,
     meter: RunMeter,
     guard: RunGuard,
+    readOnly: boolean,
   ): Promise<Agent<SerializableRunContext>> {
-    const contributions = this.tools.select(resolved.version.toolNames);
+    const selected = this.tools.select(resolved.version.toolNames);
+    const contributions = readOnly ? withoutWrites(selected) : selected;
     const model = await this.resolveModel(resolved.version.model);
     return new Agent<SerializableRunContext>({
       name: resolved.identity.slug,

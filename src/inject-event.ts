@@ -12,7 +12,7 @@ import { OrgRepository } from './core/org/org.repository';
 import { InboxRepository } from './core/inbox/inbox.repository';
 import { InboxService } from './core/inbox/inbox.service';
 import { CURRENT_SCHEMA_VERSION, MESSAGE_RECEIVED } from './core/inbox/inbox.types';
-import { OUTBOX_QUEUE, RUNS_QUEUE, TIMERS_QUEUE, TriggerService } from './core/trigger/trigger.service';
+import { CONTROL_QUEUE, OUTBOX_QUEUE, RUNS_QUEUE, TIMERS_QUEUE, TriggerService } from './core/trigger/trigger.service';
 import {
   conversationIdForChannel,
   DEFAULT_AGENT_SLUG,
@@ -32,7 +32,7 @@ import {
         connection: { url: config.redisUrl, maxRetriesPerRequest: null },
       }),
     }),
-    BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }),
+    BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }, { name: CONTROL_QUEUE }),
   ],
   providers: [InboxRepository, InboxService, TriggerService, AgentRepository, OrgRepository],
 })

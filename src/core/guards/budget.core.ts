@@ -1,5 +1,4 @@
-import { z } from 'zod';
-import { MESSAGE_RECEIVED, type InboxEvent, type ReplyTarget } from '../inbox/inbox.types';
+import type { ReplyTarget } from '../inbox/inbox.types';
 import type { OutboxDraft } from '../outbox/outbox.core';
 
 export type BudgetLimits = Readonly<{
@@ -49,38 +48,6 @@ export const crossedMonthlyWarning = (monthSpentBeforeUsd: number, runCostUsd: n
 };
 
 export const startOfUtcMonth = (now: Date): Date => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-
-const CONTINUE_COMMAND = 'continue';
-
-const wordsOf = (text: string): ReadonlyArray<string> =>
-  text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
-    .split(/\s+/)
-    .filter((word) => word.length > 0);
-
-const sameWords = (left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean =>
-  left.length === right.length && left.every((word, index) => word === right[index]);
-
-export const isContinueCommand = (text: string, agentNames: ReadonlyArray<string>): boolean => {
-  const words = wordsOf(text);
-  if (words.at(-1) !== CONTINUE_COMMAND) {
-    return false;
-  }
-  const prefix = words.slice(0, -1);
-  return prefix.length === 0 || agentNames.some((name) => sameWords(wordsOf(name), prefix));
-};
-
-const messageTextSchema = z.object({ text: z.string() });
-
-export const hasContinueCommand = (events: ReadonlyArray<InboxEvent>, agentNames: ReadonlyArray<string>): boolean =>
-  events.some((event) => {
-    if (event.kind !== MESSAGE_RECEIVED) {
-      return false;
-    }
-    const parsed = messageTextSchema.safeParse(event.payload);
-    return parsed.success && isContinueCommand(parsed.data.text, agentNames);
-  });
 
 const CENT = 0.01;
 

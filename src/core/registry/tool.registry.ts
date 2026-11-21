@@ -8,7 +8,18 @@ export type ToolContribution = Readonly<{
   name: string;
   instructions: string;
   tools: ReadonlyArray<AgentTool>;
+  writeTools?: ReadonlyArray<string>;
+  replyTools?: ReadonlyArray<string>;
 }>;
+
+export const withoutWrites = (contributions: ReadonlyArray<ToolContribution>): ReadonlyArray<ToolContribution> =>
+  contributions.flatMap((contribution) => {
+    const blocked = new Set(
+      (contribution.writeTools ?? []).filter((name) => !(contribution.replyTools ?? []).includes(name)),
+    );
+    const tools = contribution.tools.filter((tool) => !blocked.has(tool.name));
+    return tools.length === 0 ? [] : [{ ...contribution, tools }];
+  });
 
 @Injectable()
 export class ToolRegistry {

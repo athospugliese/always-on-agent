@@ -20,11 +20,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Falha definitiva de entrega volta ao agente: o `markFailed` grava, na mesma transação, o evento `outbox.failed` na inbox da conversa de origem, com o texto que não chegou e o motivo, e dispara a run. A resposta a um `outbox.failed` sai com `notify_on_failure` desligado, para uma nova falha não gerar outro evento.
 - Heartbeat das rotinas no sweep: cada ocorrência vencida há mais de `ROUTINE_HEARTBEAT_MS` (15 min) sem run registrada em `run_usage` manda um alerta ao dono pela outbox (`alert_to` da rotina ou `DEFAULT_REPLY_TARGET`), uma vez por ocorrência (`routine_alerts`). Olha no máximo um dia para trás e nunca antes da última mudança da rotina.
 - Memória exigida pela rotina (`required_files`): se um arquivo não existe ou está vazio, a run termina sem chamar o modelo, registra o corte `requiredMemory` e avisa o dono, em vez de rodar com valores padrão.
+- Classificador de controle: toda mensagem de pessoa passa por um job próprio (fila `control`) antes da run. Regras em código decidem o caso óbvio ("pare", "continue", "pausar tudo", "<agente> pausar", "modo leitura"...); o resto vai ao modelo `fast` com saída por schema, aplicado só com confiança de 0,8 ou mais, e o canal recebe a confirmação do que foi entendido. Pedidos sobre o conteúdo ("pare de falar de crypto") seguem para a run.
+- "Pare" interrompe a run em andamento daquela conversa: a run confere `stop_requests` a cada segundo, aborta pelo `AbortSignal`, descarta os efeitos em buffer, marca os eventos `cancelled` sem retry e avisa no canal. Sem run em andamento, o canal é avisado.
+- Pausar tudo e pausa por agente: com a org ou o agente pausados, o worker não começa runs (os eventos esperam `pending`), o scheduler não dispara os timers e o heartbeat não alerta. Ao retomar, as inboxes pendentes rodam e as ocorrências perdidas de schedule são puladas.
+- Modo só leitura da org ou do agente: a run monta o agente sem as tools de escrita declaradas pelas slices (`writeTools`), mantendo as que só respondem na conversa (`replyTools`, hoje o `send`).
 
 ### Changed
 - O desfecho `completed` do registro de run se divide em `sent` (a run enfileirou mensagem) e `silent` (terminou sem mensagem). As linhas antigas foram migradas pelo que existe na outbox.
 - O agente não cancela pelo `timer_cancel` o timer de uma rotina; ele é gerido pelo import.
 - O parser de frontmatter (agentes e rotinas) virou um helper compartilhado do core.
+- O `continue` da 6c passa a ser reconhecido pelo classificador de controle, e não mais por comparação de texto dentro da run.
 
 ### Fixed
 - Um resultado de tool em texto que não passou de 40 KB não conta mais como cortado, e um resultado cortado entra uma vez só nos cortes da run, não uma vez por chamada ao modelo.

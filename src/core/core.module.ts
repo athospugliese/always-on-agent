@@ -6,6 +6,11 @@ import { AgentRepository } from './agents/agent.repository';
 import { modelNameFor } from './agents/agents.core';
 import { RunUsageRepository } from './usage/run-usage.repository';
 import { describeDeliveryFailure, OUTBOX_FAILED } from './outbox/delivery-failure.core';
+import { CONTROL_CLASSIFIER, ModelControlClassifier, type ControlClassifier } from './control/control-classifier';
+import { ControlProcessor } from './control/control.processor';
+import { ControlRepository } from './control/control.repository';
+import { ControlService } from './control/control.service';
+import { StopRequestRepository } from './control/stop-request.repository';
 import { HeartbeatService } from './routines/heartbeat.service';
 import { RoutineImportService } from './routines/routine-import.service';
 import { RoutineRepository } from './routines/routine.repository';
@@ -29,7 +34,7 @@ import { SessionRepository } from './session/session.repository';
 import { SchedulerProcessor } from './scheduler/scheduler.processor';
 import { SchedulerService } from './scheduler/scheduler.service';
 import { TimerRepository } from './scheduler/timer.repository';
-import { OUTBOX_QUEUE, RUNS_QUEUE, TIMERS_QUEUE, TriggerService } from './trigger/trigger.service';
+import { CONTROL_QUEUE, OUTBOX_QUEUE, RUNS_QUEUE, TIMERS_QUEUE, TriggerService } from './trigger/trigger.service';
 import { RunProcessor } from './worker/run.processor';
 import { RunService } from './worker/run.service';
 import { SweepService } from './worker/sweep.service';
@@ -49,7 +54,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
         connection: { url: config.redisUrl, maxRetriesPerRequest: null },
       }),
     }),
-    BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }),
+    BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }, { name: CONTROL_QUEUE }),
   ],
   providers: [
     {
@@ -60,6 +65,18 @@ const DISPATCH_INTERVAL_MS = 2_000;
         return (alias) => provider.getModel(modelNameFor(alias, config));
       },
     },
+    {
+      provide: CONTROL_CLASSIFIER,
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig): ControlClassifier => {
+        const provider = new OpenAIProvider();
+        return new ModelControlClassifier(() => provider.getModel(modelNameFor('fast', config)));
+      },
+    },
+    ControlService,
+    ControlProcessor,
+    ControlRepository,
+    StopRequestRepository,
     AgentService,
     AgentRepository,
     OrgRepository,

@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AgentRepository } from '../agents/agent.repository';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
+import { ControlRepository } from '../control/control.repository';
 import { DB, type Database } from '../db/db.module';
 import { PersonTimezoneService } from '../memory/person-timezone.service';
 import { OutboxRepository } from '../outbox/outbox.repository';
@@ -25,11 +26,13 @@ export class HeartbeatService {
     private readonly outbox: OutboxRepository,
     private readonly timezones: PersonTimezoneService,
     private readonly trigger: TriggerService,
+    private readonly controls: ControlRepository,
   ) {}
 
   async check(now: Date): Promise<number> {
     let alerts = 0;
-    for (const routine of await this.routines.listActive()) {
+    const paused = await this.controls.pausedAgentIds();
+    for (const routine of (await this.routines.listActive()).filter((entry) => !paused.has(entry.agentId))) {
       alerts += await this.checkRoutine(routine, now);
     }
     if (alerts > 0) {

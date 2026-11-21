@@ -36,6 +36,9 @@ export class SweepService {
     if (stale.length > 0) {
       this.logger.log(`sweep retriggered inboxes=${String(stale.length)}`);
     }
+    for (const eventId of await this.inbox.unclassifiedOlderThan(cutoff)) {
+      await this.trigger.triggerControl(eventId);
+    }
     await this.heartbeat.check(now);
     await this.trigger.triggerDispatch();
   }

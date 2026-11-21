@@ -4,6 +4,7 @@ import { DB, type Database, type Executor } from '../db/db.module';
 import { inboxKeyOf, RUN_PRIORITY } from '../inbox/inbox.core';
 import { InboxRepository } from '../inbox/inbox.repository';
 import { TriggerService } from '../trigger/trigger.service';
+import { ControlRepository } from '../control/control.repository';
 import { PersonTimezoneService } from '../memory/person-timezone.service';
 import { RoutineRepository } from '../routines/routine.repository';
 import { planTimerFire, type RoutineFire, type Timer } from './scheduler.core';
@@ -20,13 +21,15 @@ export class SchedulerService {
     private readonly timers: TimerRepository,
     private readonly routines: RoutineRepository,
     private readonly timezones: PersonTimezoneService,
+    private readonly controls: ControlRepository,
     private readonly inbox: InboxRepository,
     private readonly trigger: TriggerService,
   ) {}
 
   async tick(now: Date): Promise<number> {
     const fired = await this.db.transaction(async (tx) => {
-      const due = await this.timers.lockDue(tx, now, BATCH_SIZE);
+      const paused = await this.controls.pausedAgentIds();
+      const due = (await this.timers.lockDue(tx, now, BATCH_SIZE)).filter((timer) => !paused.has(timer.scope.agentId));
       const results: Array<Readonly<{ timer: Timer; inserted: boolean; nextDueAt: Date | null }>> = [];
       for (const timer of due) {
         const fire = planTimerFire(timer, now, await this.routineFor(tx, timer));

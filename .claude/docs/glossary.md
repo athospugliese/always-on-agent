@@ -21,6 +21,9 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 | **routing** | Escolha do agente que recebe uma mensagem, por função pura | dispatch (que é a outbox) |
 | **routine** | Rotina agendada de um agente, declarada em `routines/<slug>.md` (`routines`), com schedule, fuso, mensagem inicial, tetos e escopo | job, cron, automation |
 | **initiator** | Quem originou a run: `person`, `routine`, `handoff` ou `system` (`run_usage.initiator_kind`) | author, trigger |
+| **control intent** | Intenção de controle de uma mensagem de pessoa (`stop`, `continue`, `pause_all`, ...), decidida por regras em código e, se elas não decidem, pelo modelo `fast` (`events.control_intent`) | command (genérico) |
+| **stop request** | Pedido de "pare" para a run em andamento de uma conversa (`stop_requests`) | cancel, kill |
+| **read-only mode** | Modo só leitura da org ou do agente: a run monta o agente sem as tools de escrita, exceto `send` | safe mode |
 | **timer** | Disparo futuro: `followup` (uma vez) ou `schedule` (recorrente) | cron, reminder |
 | **scheduler** | Processo que transforma timers vencidos em events | cron |
 | **approval** | Pedido diferido de autorização para uma tool | confirmation |

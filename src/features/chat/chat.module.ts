@@ -14,7 +14,13 @@ export class ChatModule implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.tools.register({ name: 'chat', instructions: CHAT_INSTRUCTIONS, tools: [sendTool] });
+    this.tools.register({
+      name: 'chat',
+      instructions: CHAT_INSTRUCTIONS,
+      tools: [sendTool],
+      writeTools: [sendTool.name],
+      replyTools: [sendTool.name],
+    });
     this.router.register({ kind: MESSAGE_RECEIVED, describe: (event: InboxEvent) => describeMessage(event) });
   }
 }

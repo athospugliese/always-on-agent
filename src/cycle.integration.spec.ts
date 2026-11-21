@@ -42,6 +42,8 @@ import { WebhooksModule } from './features/webhooks/webhooks.module';
 import { WebhookSender } from './features/webhooks/webhooks.sender';
 import { SchedulerService } from './core/scheduler/scheduler.service';
 import { HeartbeatService } from './core/routines/heartbeat.service';
+import { CONTROL_CLASSIFIER } from './core/control/control-classifier';
+import type { ControlClassification } from './core/control/control.core';
 import { RoutineImportService } from './core/routines/routine-import.service';
 import { RoutineRepository } from './core/routines/routine.repository';
 import { SweepService } from './core/worker/sweep.service';
@@ -78,6 +80,14 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     },
   };
   const conversations: string[] = [];
+  const classifier = {
+    next: null as ControlClassification | null,
+    classify(): Promise<ControlClassification | null> {
+      const answer = classifier.next;
+      classifier.next = null;
+      return Promise.resolve(answer);
+    },
+  };
   const orgId = randomUUID();
   const personId = randomUUID();
   let app: INestApplicationContext;
@@ -144,6 +154,8 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       .useValue(() => model)
       .overrideProvider(WebhookSender)
       .useValue(fakeWebhook)
+      .overrideProvider(CONTROL_CLASSIFIER)
+      .useValue(classifier)
       .compile();
     moduleRef.useLogger(new ConsoleLogger());
     app = await moduleRef.init();
@@ -426,6 +438,8 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       status: 'processing',
       attempts: 1,
       runId: randomUUID(),
+      classifiedAt: new Date(),
+      controlIntent: 'none',
     });
     model.enqueue(...replyTurn('voltei'));
     await app.get(SweepService).sweep(new Date());
@@ -605,7 +619,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
     model.enqueue(...replyTurn('pessoa na frente'));
     await inbox.enqueue(message(conversationId, `prio-${conversationId}`, 'oi'));
-    expect((await runs.getJob(runJobId(key)))?.priority).toBe(RUN_PRIORITY.person);
+    await waitFor(async () => (await runs.getJob(runJobId(key)))?.priority === RUN_PRIORITY.person);
     await waitFor(async () => (await outboxOf(conversationId)).length === 1);
   });
 
@@ -987,6 +1001,95 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0]?.body).toMatchObject({ address: 'owner-dm' });
     expect((alerts[0]?.body as { text: string }).text).toContain(`A rotina ${missing.slug} devia ter rodado`);
+  });
+
+  it('stops a run in progress on "pare" without applying its effects', async () => {
+    const conversationId = conversation();
+    const path = `notes/parada-${conversationId.slice(0, 8)}.md`;
+    model.enqueue(
+      [functionCall('memory_write', { path, content: 'não deve valer' }, { callId: `call-${randomUUID()}` })],
+      {
+        type: 'responder',
+        respond: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 3_000));
+          return [functionCall('send', { text: 'terminei' }, { callId: `call-${randomUUID()}` })];
+        },
+      },
+    );
+    await inbox.enqueue(message(conversationId, `slow-${conversationId}`, 'faça a tarefa longa'));
+    await waitFor(async () => (await eventsOf(conversationId)).some((event) => event.status === 'processing'));
+    await inbox.enqueue(message(conversationId, `stop-${conversationId}`, 'pare'));
+    await waitFor(async () => (await eventsOf(conversationId)).find((event) => event.sourceId === `slow-${conversationId}`)?.status === 'cancelled');
+
+    const stopEvent = (await eventsOf(conversationId)).find((event) => event.sourceId === `stop-${conversationId}`);
+    expect(stopEvent).toMatchObject({ status: 'done', controlIntent: 'stop' });
+    expect(await db.select().from(memory).where(eq(memory.path, path))).toHaveLength(0);
+    const texts = await textsOf(conversationId);
+    expect(texts).toContain('Parei a run como você pediu. Nada do que ela fez foi aplicado.');
+    expect(texts).not.toContain('terminei');
+    const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(receipt).toMatchObject({ outcome: 'stopped' });
+    expect(receipt?.cuts).toEqual(expect.arrayContaining([{ kind: 'stop', detail: 'pedido da pessoa' }]));
+  });
+
+  it('holds worker and scheduler on "pausar tudo" and runs again on "retomar tudo"', async () => {
+    const conversationId = conversation();
+    await inbox.enqueue(message(conversationId, `pause-all-${conversationId}`, 'pausar tudo'));
+    await waitFor(async () => (await textsOf(conversationId)).some((text) => text.includes('pausar tudo')));
+    try {
+      const routine = await importRoutine(['reply_to: discord:chan-paused']);
+      const callsBefore = model.calls.length;
+      await inbox.enqueue(message(conversationId, `held-${conversationId}`, 'ainda roda?'));
+      await fireRoutine(routine.id);
+      await settle();
+      expect(model.calls.length).toBe(callsBefore);
+      expect((await eventsOf(conversationId)).find((event) => event.sourceId === `held-${conversationId}`)?.status).toBe('pending');
+      const [timer] = await db.select().from(timers).where(eq(timers.routineId, routine.id));
+      expect(timer?.dueAt.getTime()).toBeLessThan(Date.now());
+      await db.update(routines).set({ status: 'disabled' }).where(eq(routines.id, routine.id));
+    } finally {
+      model.enqueue(...replyTurn('voltei a rodar'));
+      await inbox.enqueue(message(conversationId, `resume-all-${conversationId}`, 'retomar tudo'));
+    }
+    await waitFor(async () => (await textsOf(conversationId)).includes('voltei a rodar'));
+    expect((await eventsOf(conversationId)).find((event) => event.sourceId === `held-${conversationId}`)?.status).toBe('done');
+  });
+
+  it('removes write tools in read-only mode and keeps send', async () => {
+    const conversationId = conversation();
+    await inbox.enqueue(message(conversationId, `ro-on-${conversationId}`, 'modo leitura'));
+    await waitFor(async () => (await textsOf(conversationId)).some((text) => text.includes('modo só leitura')));
+    try {
+      model.enqueue(...replyTurn('só leio'));
+      await inbox.enqueue(message(conversationId, `ro-msg-${conversationId}`, 'grave uma nota'));
+      await waitFor(async () => (await textsOf(conversationId)).includes('só leio'));
+      const tools = (model.lastCall?.request.tools ?? []).map((tool) => ('name' in tool ? tool.name : ''));
+      expect(tools).toContain('send');
+      expect(tools).toContain('memory_read');
+      expect(tools).not.toContain('memory_write');
+      expect(tools).not.toContain('timer_followup');
+    } finally {
+      await inbox.enqueue(message(conversationId, `ro-off-${conversationId}`, 'modo escrita'));
+      await waitFor(async () => (await textsOf(conversationId)).some((text) => text.includes('modo escrita de volta')));
+    }
+  });
+
+  it('understands a paraphrased command through the model classifier and ignores a doubtful one', async () => {
+    const conversationId = conversation();
+    classifier.next = { intent: 'pause_agent', target: 'tester-two', confidence: 0.9 };
+    await inbox.enqueue(message(conversationId, `nl-pause-${conversationId}`, 'segura o segundo agente um pouco, por favor'));
+    await waitFor(async () => (await db.select().from(agents).where(eq(agents.id, otherAgentId)))[0]?.paused === true);
+    expect((await textsOf(conversationId)).some((text) => text.includes('Entendi: pausar tester-two'))).toBe(true);
+
+    await inbox.enqueue(message(conversationId, `nl-resume-${conversationId}`, 'tester-two retomar'));
+    await waitFor(async () => (await db.select().from(agents).where(eq(agents.id, otherAgentId)))[0]?.paused === false);
+
+    classifier.next = { intent: 'stop', target: null, confidence: 0.5 };
+    model.enqueue(...replyTurn('ok, sem crypto'));
+    await inbox.enqueue(message(conversationId, `nl-doubt-${conversationId}`, 'pare de falar de crypto'));
+    await waitFor(async () => (await textsOf(conversationId)).includes('ok, sem crypto'));
+    const doubtful = (await eventsOf(conversationId)).find((event) => event.sourceId === `nl-doubt-${conversationId}`);
+    expect(doubtful).toMatchObject({ status: 'done', controlIntent: 'none' });
   });
 
   it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {

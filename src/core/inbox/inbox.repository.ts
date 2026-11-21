@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { events } from '../db/schema';
-import type { InboxEvent, InboxKey, NewEvent } from './inbox.types';
+import { needsControlClassification } from '../control/control.core';
+import { MESSAGE_RECEIVED, type InboxEvent, type InboxKey, type NewEvent } from './inbox.types';
 
 type EventRow = typeof events.$inferSelect;
 
@@ -21,6 +22,7 @@ const toInboxEvent = (row: EventRow): InboxEvent => ({
   payload: row.payload,
   attempts: row.attempts,
   createdAt: row.createdAt,
+  controlIntent: row.controlIntent,
 });
 
 const matchesKey = (key: InboxKey) =>
@@ -44,6 +46,7 @@ export class InboxRepository {
         kind: event.kind,
         schemaVersion: event.schemaVersion,
         payload: event.payload,
+        classifiedAt: needsControlClassification(event) ? null : sql`now()`,
       })
       .onConflictDoNothing({ target: [events.agentId, events.source, events.sourceId] })
       .returning({ id: events.id });
@@ -62,11 +65,50 @@ export class InboxRepository {
         and(
           matchesKey(key),
           eq(events.status, 'pending'),
+          or(ne(events.kind, MESSAGE_RECEIVED), isNotNull(events.classifiedAt)),
           onlyKinds === null ? undefined : inArray(events.kind, [...onlyKinds]),
         ),
       )
       .returning();
     return rows.map(toInboxEvent);
+  }
+
+  async findUnclassified(id: string): Promise<InboxEvent | null> {
+    const [row] = await this.db
+      .select()
+      .from(events)
+      .where(and(eq(events.id, id), eq(events.status, 'pending'), isNull(events.classifiedAt)));
+    return row === undefined ? null : toInboxEvent(row);
+  }
+
+  async classify(executor: Executor, id: string, intent: string, done: boolean): Promise<boolean> {
+    const updated = await executor
+      .update(events)
+      .set({
+        classifiedAt: sql`now()`,
+        controlIntent: intent,
+        ...(done ? { status: 'done', processedAt: sql`now()` } : {}),
+      })
+      .where(and(eq(events.id, id), eq(events.status, 'pending'), isNull(events.classifiedAt)))
+      .returning({ id: events.id });
+    return updated.length > 0;
+  }
+
+  async unclassifiedOlderThan(cutoff: Date): Promise<ReadonlyArray<string>> {
+    const rows = await this.db
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.status, 'pending'), isNull(events.classifiedAt), lt(events.createdAt, cutoff)));
+    return rows.map((row) => row.id);
+  }
+
+  async isRunning(key: InboxKey): Promise<boolean> {
+    const rows = await this.db
+      .select({ id: events.id })
+      .from(events)
+      .where(and(matchesKey(key), eq(events.status, 'processing')))
+      .limit(1);
+    return rows.length > 0;
   }
 
   async pendingOf(key: InboxKey): Promise<ReadonlyArray<InboxEvent>> {

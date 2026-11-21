@@ -37,7 +37,6 @@ import { err } from '../shared/result';
 import { TriggerService } from '../trigger/trigger.service';
 import {
   budgetNoticeDrafts,
-  hasContinueCommand,
   releaseFailedNotice,
   startOfUtcMonth,
   type PauseReason,
@@ -62,6 +61,9 @@ import {
   type Routine,
 } from '../routines/routine.core';
 import { RoutineRepository } from '../routines/routine.repository';
+import { ControlRepository } from '../control/control.repository';
+import { isPaused, isReadOnly } from '../control/controls.core';
+import { StopRequestRepository } from '../control/stop-request.repository';
 import { PersonTimezoneService } from '../memory/person-timezone.service';
 import { deliveryWritesTarget } from '../memory/pending-writes.core';
 import { PendingWritesRepository } from '../memory/pending-writes.repository';
@@ -86,6 +88,7 @@ import {
 } from './worker.core';
 
 const RETRY_DELAY_MS = 5_000;
+const STOP_POLL_MS = 1_000;
 
 export type RunResult = 'idle' | 'committed' | 'retry' | 'failed';
 
@@ -107,6 +110,7 @@ type RunFrame = Readonly<{
   guard: RunGuard;
   routine: Routine | null;
   abort: AbortController;
+  readOnly: boolean;
   startedAt: Date;
 }>;
 
@@ -145,12 +149,18 @@ export class RunService {
     private readonly routines: RoutineRepository,
     private readonly timezones: PersonTimezoneService,
     private readonly pendingWrites: PendingWritesRepository,
+    private readonly controls: ControlRepository,
+    private readonly stops: StopRequestRepository,
   ) {}
 
   async processInbox(key: InboxKey): Promise<void> {
     const resolved = await this.agents.resolve(key.agentId);
     if (!resolved.ok) {
       this.logger.error(`run skipped agent=${key.agentId}: ${describeAgentLookupError(resolved.error)}`);
+      return;
+    }
+    if (isPaused(await this.controls.controlsFor(resolved.value.identity.orgId, key.agentId))) {
+      this.logger.log(`run held agent=${resolved.value.identity.slug} conversation=${key.conversationId}: paused`);
       return;
     }
     const locked = await this.locks.withRunLock(key, () => this.drainInbox(key, resolved.value));
@@ -202,7 +212,7 @@ export class RunService {
       }
     }
     const pending = await this.inbox.pendingOf(key);
-    if (!hasContinueCommand(pending, [active.identity.slug, active.identity.displayName])) {
+    if (!pending.some((event) => event.controlIntent === 'continue')) {
       return 'idle';
     }
     this.logger.log(`run released by continue agent=${active.identity.slug} conversation=${base.conversationId}`);
@@ -256,6 +266,7 @@ export class RunService {
       routine,
       routineCapUsd: await this.routineCap(routine),
       timezone,
+      readOnly: isReadOnly(await this.controls.controlsFor(scope.orgId, scope.agentId)),
     });
     if (routine !== null) {
       const missing = missingRequiredFiles(routine.requiredFiles, await this.loadRequired(scope, routine));
@@ -275,6 +286,7 @@ export class RunService {
         frame.meter,
         frame.guard,
         frame.abort.signal,
+        frame.readOnly,
       );
     });
   }
@@ -374,10 +386,11 @@ export class RunService {
       monthSpentBeforeUsd: monthSpent,
       routine: resumedRoutine,
       routineCapUsd: await this.routineCap(resumedRoutine),
+      readOnly: isReadOnly(await this.controls.controlsFor(scope.orgId, scope.agentId)),
       timezone: await this.timezones.timezoneFor(scope.orgId, scope.agentId, scope.personId),
     });
     return this.executeGuarded(frame, () =>
-      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter, frame.guard, frame.abort.signal),
+      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, frame.meter, frame.guard, frame.abort.signal, frame.readOnly),
     );
   }
 
@@ -459,6 +472,7 @@ export class RunService {
         routine: Routine | null;
         routineCapUsd: number | null;
         timezone: string;
+        readOnly: boolean;
       }>,
   ): RunFrame {
     const meter = this.meterFor(agent);
@@ -482,6 +496,7 @@ export class RunService {
       }),
       routine: mode.routine,
       abort: new AbortController(),
+      readOnly: mode.readOnly,
       startedAt: now,
       session: new PostgresSession(sessionId, this.sessions),
       context: new AgentRunContext(
@@ -503,6 +518,7 @@ export class RunService {
     const hardAbort = setTimeout(() => {
       frame.abort.abort(new RunAbort('duration'));
     }, hardAbortAfterMs(this.runLimitsFor(frame.routine)));
+    const stopWatch = this.watchStops(frame);
     try {
       return await this.apply(frame, await execute());
     } catch (error: unknown) {
@@ -524,7 +540,31 @@ export class RunService {
       return 'retry';
     } finally {
       clearTimeout(hardAbort);
+      clearInterval(stopWatch);
     }
+  }
+
+  private watchStops(frame: RunFrame): ReturnType<typeof setInterval> {
+    let checking = false;
+    return setInterval(() => {
+      if (checking || frame.abort.signal.aborted) {
+        return;
+      }
+      checking = true;
+      void this.stops
+        .consumeFor(frame.scope.conversationId, frame.scope.agentId, frame.startedAt)
+        .then((stopped) => {
+          if (stopped) {
+            frame.abort.abort(new RunAbort('stop'));
+          }
+        })
+        .catch((error: unknown) => {
+          this.logger.warn(`stop check failed run=${frame.runId}: ${error instanceof Error ? error.message : String(error)}`);
+        })
+        .finally(() => {
+          checking = false;
+        });
+    }, STOP_POLL_MS);
   }
 
   private async abortRun(frame: RunFrame, reason: RunAbortReason): Promise<void> {

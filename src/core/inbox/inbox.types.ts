@@ -33,6 +33,7 @@ export type InboxEvent = Readonly<{
   payload: unknown;
   attempts: number;
   createdAt: Date;
+  controlIntent: string | null;
 }>;
 
 export type EventInput = Readonly<{ text: string; replyTo: ReplyTarget | null }>;

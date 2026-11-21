@@ -13,6 +13,7 @@ const event = (kind: string, personId: string | null, payload: unknown = {}): In
   schemaVersion: 2,
   payload,
   attempts: 0,
+  controlIntent: null,
   createdAt: new Date('2026-11-21T10:00:00Z'),
 });
 

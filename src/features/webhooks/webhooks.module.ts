@@ -23,10 +23,12 @@ export class WebhooksModule implements OnModuleInit {
     }
     this.sender.configure(config.value);
     this.channels.register(this.sender);
+    const webhookPost = buildWebhookPostTool(this.sender.names());
     this.tools.register({
       name: 'webhooks',
       instructions: WEBHOOKS_INSTRUCTIONS,
-      tools: [buildWebhookPostTool(this.sender.names())],
+      tools: [webhookPost],
+      writeTools: [webhookPost.name],
     });
     this.logger.log(`webhooks configured: ${this.sender.names().join(', ') || 'none'}`);
   }
