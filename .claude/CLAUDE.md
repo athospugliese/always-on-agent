@@ -12,10 +12,11 @@ Referências e skills do projeto:
 - Skill `git-workflow`: commit, PR, review e merge.
 - `.claude/docs/data-model.md`: schema (fonte da verdade). Ler antes de mexer em tabelas.
 - `.claude/docs/glossary.md`: nomes oficiais dos conceitos.
-- `.claude/docs/coworkers-plan.md`: plano de longo prazo (multiagente, multiusuário, ambiente, fases 6 a 17).
+- `.claude/docs/coworkers-plan.md`: plano de longo prazo (multiagente, multiusuário, ambiente, fases 6 a 18).
 - `.claude/prompts/fase-6.md`: prompt de implementação da fase 6 (6a, 6b e 6c).
 - `.claude/prompts/fatia-7.md`: prompt de implementação da fatia 7 (automações confiáveis).
 - `.claude/prompts/fatia-8.md`: prompt de implementação da fatia 8 (sessão e memória em camadas).
+- `.claude/prompts/fatia-9.md`: prompt de implementação da fatia 9 (observabilidade, evals e segurança).
 - `.claude/docs/references-review.md`: revisão de projetos de referência (Tucano, OpenBot e outros) e o que não adotar.
 - Subagent `architecture-reviewer`: revisão do diff contra a arquitetura. Rodar antes de abrir PR.
 
@@ -33,7 +34,7 @@ Commits e PRs **sem coautoria do Claude** (`Co-Authored-By` ou "Generated with C
 - **Todo commit atualiza o `CHANGELOG.md`** no mesmo commit.
   - Formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), com entradas em `## [Unreleased]` nas seções `Added`, `Changed`, `Fixed`, `Removed` e `Security`.
   - Uma linha por mudança, em português, descrevendo o efeito, não o arquivo.
-- Ao fechar uma fatia, mover as entradas para `## [0.<n>.0] - AAAA-MM-DD`. A partir da fase 6, a versão sobe um minor por fatia fechada (6a = 0.6.0, 6b = 0.7.0, 6c = 0.8.0, 7 = 0.9.0, 8 = 0.10.0).
+- Ao fechar uma fatia, mover as entradas para `## [0.<n>.0] - AAAA-MM-DD`. A partir da fase 6, a versão sobe um minor por fatia fechada (6a = 0.6.0, 6b = 0.7.0, 6c = 0.8.0, 7 = 0.9.0, 8 = 0.10.0, 9 = 0.11.0).
 - Nunca commitar `.env`. Conferir `git diff --cached --name-only` antes.
 
 ## Conceito (resumo do artigo)

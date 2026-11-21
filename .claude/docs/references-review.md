@@ -194,7 +194,7 @@ Um agente no Claude Managed Agents roda por cron, lê Slack e GitHub, guarda o q
 
 Confirma o marcador por fonte, a memória guardando ponteiros e a entrega idempotente. A outbox com `nonce` e fencing já cobre o "Already posted?".
 
-O que falta para nós entra na fase 7 (automações confiáveis) e na fase 11 (digest), conforme `coworkers-plan.md` §8.10.
+O que falta para nós entra na fase 7 (automações confiáveis) e na fase 12 (digest), conforme `coworkers-plan.md` §8.10.
 
 Não adotar: `permission_policy: always_allow` para tools de MCP. Lá isso existe porque ninguém está presente para aprovar; aqui a aprovação diferida resolve.
 
@@ -254,3 +254,57 @@ Artigo de Lance Martin: https://www.anthropic.com/research/components-of-agent-m
 ### Conclusões
 
 Confirma guardar ponteiros, a sessão nunca apagada (fatia 8) e o contexto injetado pequeno com aprovação para subir. Adotamos a wiki com dreaming, com tetos de custo e de tamanho, lint de links e escrita só em `wiki/*` e `notes/*`. Regras de segurança da escrita (evidência para fatos sobre a pessoa, marca herdada, aprovação no contexto injetado) continuam, porque o artigo não trata de ataques. Detalhes em `coworkers-plan.md` §8.12.
+
+## 8. Observabilidade, evals e segurança (artigos da Anthropic)
+
+### Demystifying evals for AI agents (09/01/2026)
+
+https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents
+
+- **Vocabulário:** tarefa (entrada + critério de sucesso), tentativa, corretor, transcript, resultado (o estado final, não a fala do agente), harness de eval, suíte.
+- **Corretores:** por código (rápido, barato, objetivo, frágil a variações válidas), com modelo (flexível, precisa de calibração com pessoas) e humano (padrão-ouro, caro). Preferir código; juiz com modelo com opção "Unknown" e isolado por dimensão.
+- **Capacidade e regressão:** a de capacidade começa baixa; a de regressão fica perto de 100%; casos se formam de uma para a outra.
+- **Não determinismo:** pass@k (ao menos um acerto em k) e pass^k (acertar as k). Com 75% por tentativa, pass^3 ≈ 42%.
+- **Roteiro:** começar com 20 a 50 casos de falhas reais; tarefas sem ambiguidade e com solução de referência; casos equilibrados entre agir e não agir (o exemplo é a busca web do Claude.ai); tentativas isoladas; avaliar o resultado, não o caminho; ler os transcripts ("0% pass@100" quase sempre é caso quebrado); revisar o eval saturado.
+- **Camadas:** evals automáticos, monitoramento em produção, A/B, feedback (raro e enviesado), revisão manual e estudos com pessoas.
+- **Limites:** guia prático sem experimento controlado; nada sobre agente que decide sozinho se fala; não diz quantas tentativas nem quanto custa.
+
+### How we built Claude Code auto mode (25/03/2026)
+
+https://www.anthropic.com/engineering/claude-code-auto-mode
+
+- **Problema:** as pessoas aceitam 93% dos pedidos de aprovação.
+- **Duas camadas:** um detector de injeção nos resultados das tools antes de entrarem no contexto (acrescenta um aviso, não descarta; desenho não publicado) e um classificador que julga cada ação antes de executar.
+- **O que o classificador vê:** só as mensagens da pessoa e as tool calls. O texto do agente e os resultados das tools são removidos; na ablação, incluí-los piorou. Custo: perde a origem dos dados (um ID veio de consulta ou foi inventado?).
+- **Níveis:** leitura passa; escrita dentro do projeto passa (revisável pelo git); o resto vai ao classificador, em dois estágios (filtro rápido, depois raciocínio só se acusar).
+- **Regras:** escolha do agente não é pedido da pessoa; mais de 20 regras de bloqueio (destruir ou vazar, enfraquecer a segurança incluindo mudar as próprias permissões, cruzar a fronteira de confiança, pular revisão).
+- **Negar e continuar:** o bloqueio volta ao modelo com o motivo; depois de 3 negações seguidas ou 20 no total, escala para a pessoa; sem interface, encerra.
+- **Delegação:** checagem na ida (pode negar) e na volta (só avisa).
+- **Resultados:** 0,4% de alarme falso em 10.000 ações reais; 17% de ações exageradas reais passaram (amostra de 52); 5,7% de vazamentos sintéticos passaram (1.000). Números extraídos do texto, não conferidos nas figuras.
+- **Limites:** agente de código, com muitas aprovações por sessão; o próprio artigo diz que não substitui revisão humana cuidadosa em infraestrutura crítica.
+
+### Measuring AI agent autonomy in practice (18/02/2026)
+
+https://www.anthropic.com/research/measuring-agent-autonomy
+
+- **Dados:** cerca de 1 milhão de tool calls da API pública e 500 mil sessões do Claude Code, analisados com ferramenta que preserva a privacidade.
+- **Achados:** a run longa do Claude Code (p99,9) foi de menos de 25 min para mais de 45 min em três meses; aprovação automática sobe de cerca de 20% para mais de 40% das sessões com a experiência, e as interrupções sobem de 5% para 9% dos turnos; o agente para para perguntar mais do que as pessoas o interrompem; 80% das tool calls têm alguma proteção, 73% têm humano no loop, 0,8% são irreversíveis.
+- **Tese:** supervisão eficaz é estar em posição de intervir quando importa, não aprovar cada ação. Exigir aprovação para tudo cria atrito sem garantir segurança.
+- **Recomendação:** monitoramento depois do deploy, visibilidade das ações e mecanismos simples de intervenção.
+- **Limites:** quase tudo é engenharia de software, fácil de conferir; correlação, não causa; classificações feitas pelo próprio Claude, que superestima o envolvimento humano.
+
+### How we built our multi-agent research system (13/06/2025)
+
+https://www.anthropic.com/engineering/multi-agent-research-system
+
+- **Desenho:** orquestrador que planeja, cria subagentes em paralelo e consolida; salva o plano na memória antes, porque o contexto pode ser cortado; um agente de citação no fim.
+- **Custo:** agente gasta cerca de 4 vezes os tokens de um chat; vários agentes, cerca de 15 vezes. Vale para trabalho paralelizável; não vale quando todos precisam do mesmo contexto.
+- **Delegação:** objetivo, formato, orientação de tools e fontes, limites e orçamento de esforço. Regras de escala explícitas no prompt (1 agente com 3 a 10 calls; 2 a 4 com 10 a 15; mais de 10 para pesquisa complexa).
+- **Produção:** retomar do ponto da falha; rainbow deployment para runs em andamento; tracing completo monitorando padrões de decisão e estrutura, sem o conteúdo das conversas.
+- **Evals:** começar com cerca de 20 consultas reais; uma única chamada de juiz com rubrica, nota de 0 a 1 e aprovado/reprovado foi a mais consistente; revisão humana achou o viés por fazendas de SEO.
+- **Apêndice:** avaliar o estado final; resultado de subagente gravado fora, com referência.
+- **Limites:** artigo de 2025, da época dos modelos Claude 4; ganhos medidos em eval interno de tamanho não informado; o desenho deles é síncrono.
+
+### Conclusões
+
+Os quatro levam à fatia 9 e a ajustes nas fatias 7, 8, 11 e 12, conforme `coworkers-plan.md` §8.13. Os dois de 2026 sobre aprovação e autonomia contestam aprovar cada ação; mantemos a pessoa no nível `sensitive`, porque o nosso domínio (mensagens a pessoas, postagens externas) é mais difícil de conferir que código.

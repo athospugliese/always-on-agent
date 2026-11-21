@@ -2,7 +2,7 @@ Vamos implementar a fatia 8 do plano de AI coworkers: sessão e memória em cama
 
 Pré-requisito: a fatia 7 mergeada na main. Se não estiver, pare e me avise.
 
-Antes de qualquer código, leia: .claude/CLAUDE.md, .claude/memory.md, .claude/docs/coworkers-plan.md (seções 6, 7.2, 8.11 e 8.12), .claude/docs/references-review.md (seções 6 e 7), .claude/docs/data-model.md, .claude/docs/openai-agents-sdk.md, .claude/docs/glossary.md e as skills vertical-slice, git-workflow e verify-cycle. Siga tudo o que está lá: Nest + Fastify, Drizzle, BullMQ só como trigger, functional core / imperative shell, Result, nenhum comentário no código.
+Antes de qualquer código, leia: .claude/CLAUDE.md, .claude/memory.md, .claude/docs/coworkers-plan.md (seções 6, 7.2, 8.11, 8.12 e 8.13), .claude/docs/references-review.md (seções 6, 7 e 8), .claude/docs/data-model.md, .claude/docs/openai-agents-sdk.md, .claude/docs/glossary.md e as skills vertical-slice, git-workflow e verify-cycle. Siga tudo o que está lá: Nest + Fastify, Drizzle, BullMQ só como trigger, functional core / imperative shell, Result, nenhum comentário no código.
 
 Objetivo:
 - A sessão vira um log completo, e a janela de contexto passa a ser só uma visão dela. Nada é apagado.
@@ -25,7 +25,7 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
    - `session_read` relê trechos da própria sessão, por posição.
    - `memory_search` busca por texto (full-text do Postgres) em notas, wiki e sessão.
    - As duas têm limite de tamanho no resultado.
-8. Checkpoint por turno: numa run, cada turno que só usou tools de leitura é gravado na sessão, numa transação curta, com a marca de checkpoint. Efeitos de escrita continuam em buffer até o commit final da run. No retry, a run parte do último checkpoint sem reenviar a entrada nem refazer as leituras já gravadas. Confira na doc do SDK como retomar uma run a partir da sessão; se o desenho não couber, pare e me mostre as opções. A aprovação diferida continua funcionando como hoje.
+8. Checkpoint por turno: numa run, cada turno que só usou tools de leitura é gravado na sessão, numa transação curta, com a marca de checkpoint. Efeitos de escrita continuam em buffer até o commit final da run. O formato do checkpoint tem versão, para um deploy não quebrar a retomada. No retry, a run parte do último checkpoint sem reenviar a entrada nem refazer as leituras já gravadas. Confira na doc do SDK como retomar uma run a partir da sessão; se o desenho não couber, pare e me mostre as opções. A aprovação diferida continua funcionando como hoje.
 9. Tempo até a primeira resposta: do evento gravado até a primeira linha da outbox enviada, gravado por run. Um comando ou consulta mostra p50 e p95 por agente.
 10. Limites na versão do agente: os limites das guardas da 6c (anti-loop, corte de resultado, tetos), o limite de compactação e o teto do contexto injetado são lidos da versão do agente, com padrão por env. Se a 6c já fez parte disso, só confira.
 11. Notas com evidência e instrução de leitura:
@@ -40,16 +40,17 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
     - Teto de tamanho: se a wiki passar de uma fração configurável do material de origem, a passada funde e resume em vez de criar.
     - Teto de gasto próprio (fatia 7) e custo em `run_usage`.
     - `wiki/index.md` entra no índice do contexto injetado como link, não como conteúdo.
-13. Eval de memória: comando `npm run eval:memory` que roda fora do CI, com o modelo real. Cada caso é uma sessão nova, e a memória é carregada de um caso para o outro. O relatório mostra a nota por caso, a taxa de leitura da memória e o ganho com e sem memória. Os casos ficam versionados no repositório.
-14. Acrescentar ao verify-cycle:
-    - check 18: sessão acima do limite gera resumo, nenhum item apagado, e o agente relê um trecho antigo com `session_read`;
-    - check 19: `kill -9` no meio de uma run longa; o retry parte do checkpoint, sem repetir leitura gravada nem efeito;
-    - check 20: tempo até a primeira resposta registrado e consultável;
-    - check 21: duas escritas concorrentes no mesmo arquivo de memória não perdem dados;
-    - check 22: uma nota errada é corrigida pelo dreaming a partir do transcript, e a wiki responde uma pergunta que cruza duas notas;
-    - check 23: contexto injetado acima do teto é cortado e avisa o agente.
+13. Origem e retenção: notas, páginas da wiki e resumos guardam os IDs dos itens da sessão de onde vieram. Documentar no data-model.md a regra: "nunca apagar" vale dentro do prazo de retenção, e excluir uma pessoa (fase 14) expurga a sessão e o que derivou dela.
+14. Eval de memória: comando `npm run eval:memory` que roda fora do CI, com o modelo real. Cada caso é uma sessão nova, e a memória é carregada de um caso para o outro. O relatório mostra a nota por caso, a taxa de leitura da memória e o ganho com e sem memória. Os casos ficam versionados no repositório.
+15. Acrescentar ao verify-cycle:
+    - check 21: sessão acima do limite gera resumo, nenhum item apagado, e o agente relê um trecho antigo com `session_read`;
+    - check 22: `kill -9` no meio de uma run longa; o retry parte do checkpoint, sem repetir leitura gravada nem efeito;
+    - check 23: tempo até a primeira resposta registrado e consultável;
+    - check 24: duas escritas concorrentes no mesmo arquivo de memória não perdem dados;
+    - check 25: uma nota errada é corrigida pelo dreaming a partir do transcript, e a wiki responde uma pergunta que cruza duas notas;
+    - check 26: contexto injetado acima do teto é cortado e avisa o agente.
     Rodar o verify-cycle (todos os checks) e o architecture-reviewer, e corrigir o que apontarem.
-15. Fechar: mover as entradas para [0.10.0] com a data, atualizar o roadmap e o log em .claude/memory.md, commit final e push da branch. Pare e me peça para abrir o PR.
+16. Fechar: mover as entradas para [0.10.0] com a data, atualizar o roadmap e o log em .claude/memory.md, commit final e push da branch. Pare e me peça para abrir o PR.
 
 ## Regras
 
@@ -65,4 +66,4 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
   - o formato da consulta de p50 e p95;
   - quantos casos o eval de memória tem e de onde eles vêm.
 - Não abra PR nem faça merge sem eu pedir.
-- Fora do escopo: conversas e `conversation_messages` (fase 9), classes completas de tool e políticas (fases 11 e 16), marca de conteúdo externo (fase 11), dreaming sobre memória de várias pessoas (fase 13), sandbox.
+- Fora do escopo: conversas e `conversation_messages` (fase 10), classes completas de tool (fase 9) e políticas (fase 17), marca de conteúdo externo (fase 12), dreaming sobre memória de várias pessoas (fase 14), sandbox.

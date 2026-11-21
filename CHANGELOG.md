@@ -11,10 +11,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Plano incorpora o artigo "Scaling Managed Agents": a sessão é um log completo e a janela de contexto é só uma visão dela, com compactação reversível, releitura do histórico, checkpoint por turno em runs longas e tempo até a primeira resposta.
 - Fatia 8 (sessão como log) no plano e no roadmap, com prompt de implementação.
 - Plano incorpora o artigo "The components of agent memory": memória em camadas, contexto injetado com teto, nota com evidência e status, busca em memória e transcripts, e wiki por agente mantida por dreaming, com análise dos limites da evidência.
+- Plano incorpora quatro artigos da Anthropic (evals, auto mode, autonomia medida e sistema multiagente de pesquisa): fatia 9 de observabilidade, evals e segurança, com prompt de implementação.
+- Fatia 7 ganha "pare" para interromper a run, pausar tudo, escopo da rotina como âncora de autorização e iniciador no registro de run; fatia 8 ganha checkpoint com versão e origem na memória derivada.
 
 ### Changed
 - Dreaming sai do fora de escopo da PoC e entra na fatia 8, que passa a se chamar "Sessão e memória em camadas".
-- Fases do plano a partir de Conversas renumeradas de 7–15 para 9–17.
+- Fases do plano a partir de Conversas renumeradas de 7–15 para 10–18.
+- Classes de tool (leitura, escrita interna, sensível) antecipadas do digest para a fatia 9.
 
 ## [0.6.0] - 2026-11-20
 

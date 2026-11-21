@@ -20,6 +20,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - Regras aplicadas por ESLint + hooks (lint por arquivo, tsc no Stop).
 - Estilo funcional: functional core, imperative shell; `Result` próprio; dados imutáveis; sem `fp-ts`/`Effect`.
 - 2026-11-20: dreaming e wiki por agente adotados na fatia 8 (saem do fora de escopo), a partir do artigo "The components of agent memory".
+- 2026-11-20: fatia 9 de observabilidade, evals e segurança criada a partir de quatro artigos da Anthropic; evals de volume saem do fora de escopo quando a fatia 9 for implementada.
 - Ambiente local: `docker-compose.yml` só com Postgres 17 + Redis 7.4 (AOF ligado, `noeviction`).
   O NestJS roda no host (`npm run start:dev`) para ter hot reload e debug.
   Containerizar a app só depois da fatia 1, se for para o Railway ou precisar de mais réplicas.
@@ -47,7 +48,7 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - TypeScript 6.0.x: typescript-eslint 8.72 não suporta TS 7. `tsx` descartado (esbuild não emite decorator metadata); dev usa `nest start -b swc`.
 - [ ] Deploy futuro: Railway ou outro (ambiente local já decidido).
 
-- [x] Evolução para espaço de AI coworkers: plano em `.claude/docs/coworkers-plan.md` (fases 6 a 17).
+- [x] Evolução para espaço de AI coworkers: plano em `.claude/docs/coworkers-plan.md` (fases 6 a 18).
   - 2026-11-20: inbox e lock por `(agent_id, conversation_id)`; bot único do Discord com nome e avatar por agente via webhook por canal (DM sai com a identidade do bot).
   - Em aberto: se a PoC vira produto (muda o fora de escopo do `CLAUDE.md`), UI, hospedagem, cofre de credenciais.
 
@@ -68,7 +69,8 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 6c. [ ] Guardas de run: uso, orçamento, anti-loop, corte de resultado de tool, prioridade para pessoas (v0.8.0).
 7. [ ] Automações confiáveis: rotina em arquivo, fuso da pessoa, tetos visíveis, efeito só após a entrega, heartbeat (v0.9.0). Prompt: `.claude/prompts/fatia-7.md`.
 8. [ ] Sessão e memória em camadas: compactação reversível, releitura e busca, checkpoint por turno, tempo até a primeira resposta, contexto injetado com teto, wiki por agente mantida por dreaming (v0.10.0). Prompt: `.claude/prompts/fatia-8.md`.
-9 a 11. [ ] Conversas, agente ↔ agente, digest multiagente (ver `coworkers-plan.md` §6).
+9. [ ] Observabilidade, evals e segurança: linha do tempo e replay de run, métricas e alertas, feedback, runner de eval com portão de promoção, classes de tool e decisão de aprovação (v0.11.0). Prompt: `.claude/prompts/fatia-9.md`.
+10 a 12. [ ] Conversas, agente ↔ agente, digest multiagente (ver `coworkers-plan.md` §6).
 
 Prompt de implementação da fase 6: `.claude/prompts/fase-6.md`.
 O digest com um agente só (hn-source) foi adiado em 2026-11-20 para depois da fase 6.
