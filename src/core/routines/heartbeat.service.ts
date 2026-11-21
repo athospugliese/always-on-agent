@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AgentRepository } from '../agents/agent.repository';
+import { AgentDirectory } from '../agents/agent.directory';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { ControlRepository } from '../control/control.repository';
@@ -23,7 +23,7 @@ export class HeartbeatService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly routines: RoutineRepository,
     private readonly usage: RunUsageRepository,
-    private readonly agents: AgentRepository,
+    private readonly agents: AgentDirectory,
     private readonly outbox: OutboxRepository,
     private readonly timezones: PersonTimezoneService,
     private readonly trigger: TriggerService,

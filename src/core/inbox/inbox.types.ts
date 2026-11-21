@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AgentIdentity, RoutingDecision } from '../agents/agents.core';
+import type { AgentCard, RoutingDecision } from '../agents/agents.core';
 import type { Result } from '../shared/result';
 import type { EventDescribeError } from './inbox.errors';
 import type { AgentId, ApprovalId, ConversationId, EventId, OrgId, PersonId } from '../shared/ids';
@@ -59,13 +59,13 @@ export type IncomingMessage = Readonly<{
   fallbackPersonId: PersonId;
   text: string;
   defaultAgentSlug: string;
-  toEvent: (agent: AgentIdentity, personId: PersonId) => NewEvent;
+  toEvent: (agent: AgentCard, personId: PersonId) => NewEvent;
 }>;
 
 export type RoutingReason = Extract<RoutingDecision, { kind: 'agent' }>['reason'];
 
 export type IngestOutcome =
-  | Readonly<{ kind: EnqueueOutcome; agent: AgentIdentity; reason: RoutingReason; personLinked: boolean }>
+  | Readonly<{ kind: EnqueueOutcome; agent: AgentCard; reason: RoutingReason; personLinked: boolean }>
   | Readonly<{ kind: 'noOrg' }>
   | Readonly<{ kind: 'noAgent' }>;
 

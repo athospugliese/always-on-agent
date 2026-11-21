@@ -1,15 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { homeScopeFor, mentionsAgent, parseModelAlias, routeToAgent, scopeForAgent, type AgentIdentity } from './agents.core';
+import {
+  homeScopeFor,
+  isAgentStatus,
+  mentionsAgent,
+  parseModelAlias,
+  routeToAgent,
+  scopeForAgent,
+  type AgentCard,
+  type AgentIdentity,
+} from './agents.core';
 import { agentIdOf, conversationIdOf, orgIdOf, personIdOf } from '../shared/ids';
 
-const agent = (slug: string, displayName: string, status: AgentIdentity['status'] = 'active'): AgentIdentity => ({
+const agent = (slug: string, displayName: string): AgentCard => ({
   id: agentIdOf(`id-${slug}`),
   orgId: orgIdOf('org-1'),
   slug,
   displayName,
+  description: `Ficha de ${displayName}.`,
+});
+
+const identityOf = (card: AgentCard): AgentIdentity => ({
+  id: card.id,
+  orgId: card.orgId,
+  slug: card.slug,
+  displayName: card.displayName,
   avatarUrl: null,
-  homeConversationId: conversationIdOf(`home-${slug}`),
-  status,
+  homeConversationId: conversationIdOf(`home-${card.slug}`),
+  status: 'active',
 });
 
 const ferro = agent('ferro', 'Ferrobô');
@@ -40,18 +57,26 @@ describe('routeToAgent', () => {
     });
   });
 
-  it('ignores the message when no enabled agent can take it', () => {
-    expect(routeToAgent('bom dia', [agent('ferro', 'Ferrobô', 'disabled')], 'ferro')).toEqual({
-      kind: 'ignore',
-      reason: 'noAgent',
-    });
+  it('ignores the message when no listed agent can take it', () => {
+    expect(routeToAgent('bom dia', [arquivista], 'ferro')).toEqual({ kind: 'ignore', reason: 'noAgent' });
     expect(routeToAgent('bom dia', [], 'ferro')).toEqual({ kind: 'ignore', reason: 'noAgent' });
   });
 
-  it('never routes to a disabled agent, even when named', () => {
-    const disabled = agent('arquivista', 'Arquivista', 'disabled');
-    expect(routeToAgent('arquivista, anota', [ferro, disabled], 'ferro').kind).toBe('agent');
-    expect(routeToAgent('arquivista, anota', [ferro, disabled], 'ferro')).toMatchObject({ agent: ferro });
+  it('never routes to an agent that is not listed, even when named', () => {
+    expect(routeToAgent('arquivista, anota', [ferro], 'ferro')).toMatchObject({ agent: ferro, reason: 'channelDefault' });
+  });
+
+  it('keeps the card on the routed agent', () => {
+    expect(routeToAgent('arquivista, anota', [ferro, arquivista], 'ferro')).toMatchObject({
+      agent: { description: 'Ficha de Arquivista.' },
+    });
+  });
+});
+
+describe('isAgentStatus', () => {
+  it('accepts the three lifecycle states only', () => {
+    expect(['active', 'disabled', 'archived'].every(isAgentStatus)).toBe(true);
+    expect(isAgentStatus('paused')).toBe(false);
   });
 });
 
@@ -66,7 +91,7 @@ describe('scopes', () => {
   });
 
   it('runs agent routines in the home conversation, with no person', () => {
-    expect(homeScopeFor(ferro)).toEqual({
+    expect(homeScopeFor(identityOf(ferro))).toEqual({
       orgId: 'org-1',
       agentId: 'id-ferro',
       conversationId: 'home-ferro',

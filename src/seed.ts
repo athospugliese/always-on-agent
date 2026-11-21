@@ -125,6 +125,7 @@ const seedAgent = async (
           avatarUrl: definition.avatarUrl,
           homeConversationId: conversationIdOf(randomUUID()),
           version: {
+            description: definition.description,
             instructions: definition.instructions,
             model: definition.model,
             toolNames: definition.toolNames,
@@ -144,6 +145,7 @@ const seedAgent = async (
   const nextVersion = await agents.nextVersionNumber(existing.id);
   await db.transaction(async (tx) => {
     await agents.insertVersion(tx, existing.id, versionId, nextVersion, {
+      description: definition.description,
       instructions: definition.instructions,
       model: definition.model,
       toolNames: definition.toolNames,

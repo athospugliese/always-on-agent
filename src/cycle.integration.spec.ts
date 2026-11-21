@@ -159,7 +159,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
           displayName: slug,
           avatarUrl: null,
           homeConversationId: conversationIdOf(randomUUID()),
-          version: { instructions, model: 'fast', toolNames, toolConfig },
+          version: { description: `Agente de teste ${slug}.`, instructions, model: 'fast', toolNames, toolConfig },
         },
         versionId,
       );

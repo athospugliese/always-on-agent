@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { AgentRepository } from '../agents/agent.repository';
+import { AgentDirectory } from '../agents/agent.directory';
 import { describeAgentLookupError } from '../agents/agents.errors';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
@@ -17,7 +17,7 @@ export type RoutineImportResult = Readonly<{ slug: string; outcome: RoutineImpor
 export class RoutineImportService {
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    private readonly agents: AgentRepository,
+    private readonly agents: AgentDirectory,
     private readonly routines: RoutineRepository,
     private readonly timezones: PersonTimezoneService,
   ) {}
@@ -32,10 +32,11 @@ export class RoutineImportService {
     if (!definition.ok) {
       return err(describeRoutineDefinitionError(definition.error));
     }
-    const agent = await this.agents.findBySlug(orgId, definition.value.agentSlug);
-    if (agent === null) {
+    const found = await this.agents.findBySlug(orgId, definition.value.agentSlug);
+    if (!found.ok) {
       return err(`agente ${definition.value.agentSlug} não existe`);
     }
+    const agent = found.value;
     const resolved = await this.agents.resolve(agent.id);
     if (!resolved.ok) {
       return err(describeAgentLookupError(resolved.error));

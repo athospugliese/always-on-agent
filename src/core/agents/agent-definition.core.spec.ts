@@ -10,6 +10,7 @@ const raw = [
   'slug: ferro',
   'display_name: Ferrobô',
   'avatar_url: null',
+  'description: Agente geral. Chame para lembretes e avisos.',
   'model: fast',
   'tools:',
   '  - send',
@@ -32,6 +33,7 @@ describe('parseAgentDefinition', () => {
       slug: 'ferro',
       displayName: 'Ferrobô',
       avatarUrl: null,
+      description: 'Agente geral. Chame para lembretes e avisos.',
       model: 'fast',
       toolNames: ['send', 'memory_write'],
       toolConfig: { webhook_post: { allowed: ['releases'] } },
@@ -68,19 +70,21 @@ describe('serializeAgentDefinition', () => {
 });
 
 describe('definitionMatchesVersion', () => {
-  it('detects a changed prompt, model, tool list or tool config', () => {
+  it('detects a changed card, prompt, model, tool list or tool config', () => {
     const parsed = parseAgentDefinition(raw);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) {
       return;
     }
     const version = {
+      description: parsed.value.description,
       instructions: parsed.value.instructions,
       model: parsed.value.model,
       toolNames: [...parsed.value.toolNames],
       toolConfig: parsed.value.toolConfig,
     };
     expect(definitionMatchesVersion(parsed.value, version)).toBe(true);
+    expect(definitionMatchesVersion(parsed.value, { ...version, description: 'outra ficha' })).toBe(false);
     expect(definitionMatchesVersion(parsed.value, { ...version, model: 'strong' })).toBe(false);
     expect(definitionMatchesVersion(parsed.value, { ...version, instructions: 'outro' })).toBe(false);
     expect(definitionMatchesVersion(parsed.value, { ...version, toolNames: ['send'] })).toBe(false);

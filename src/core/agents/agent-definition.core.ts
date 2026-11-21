@@ -8,6 +8,7 @@ import type { DefinitionError } from './agents.errors';
 const frontmatterSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
   display_name: z.string().min(1),
+  description: z.string().trim().max(400).default(''),
   avatar_url: z.url().nullish(),
   model: z.enum(MODEL_ALIASES),
   tools: z.array(z.string().min(1)).min(1),
@@ -18,6 +19,7 @@ export type AgentDefinition = Readonly<{
   slug: string;
   displayName: string;
   avatarUrl: string | null;
+  description: string;
   model: ModelAlias;
   toolNames: ReadonlyArray<string>;
   toolConfig: Readonly<Record<string, unknown>>;
@@ -46,6 +48,7 @@ export const parseAgentDefinition = (raw: string): Result<AgentDefinition, Defin
     slug: parsed.data.slug,
     displayName: parsed.data.display_name,
     avatarUrl: parsed.data.avatar_url ?? null,
+    description: parsed.data.description,
     model: parsed.data.model,
     toolNames: parsed.data.tools,
     toolConfig: parsed.data.tool_config,
@@ -58,6 +61,7 @@ export const serializeAgentDefinition = (definition: AgentDefinition): string =>
     slug: definition.slug,
     display_name: definition.displayName,
     avatar_url: definition.avatarUrl,
+    description: definition.description,
     model: definition.model,
     tools: [...definition.toolNames],
     tool_config: definition.toolConfig,
@@ -66,6 +70,7 @@ export const serializeAgentDefinition = (definition: AgentDefinition): string =>
 };
 
 export type VersionShape = Readonly<{
+  description: string;
   instructions: string;
   model: ModelAlias;
   toolNames: ReadonlyArray<string>;
@@ -73,6 +78,7 @@ export type VersionShape = Readonly<{
 }>;
 
 export const definitionMatchesVersion = (definition: AgentDefinition, version: VersionShape): boolean =>
+  definition.description === version.description &&
   definition.instructions === version.instructions &&
   definition.model === version.model &&
   definition.toolNames.length === version.toolNames.length &&

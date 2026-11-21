@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AgentService, type RunOptions } from '../agent/agent.service';
 import { AgentRunContext } from '../agent/run-context';
-import { AgentRepository } from '../agents/agent.repository';
+import { AgentDirectory } from '../agents/agent.directory';
 import { modelNameFor, scopeForAgent, type AgentIdentity, type ResolvedAgent } from '../agents/agents.core';
 import { describeAgentLookupError } from '../agents/agents.errors';
 import {
@@ -126,7 +126,7 @@ export class RunService {
     private readonly memory: MemoryRepository,
     private readonly timers: TimerRepository,
     private readonly approvals: ApprovalRepository,
-    private readonly agents: AgentRepository,
+    private readonly agents: AgentDirectory,
     private readonly router: EventRouter,
     private readonly agent: AgentService,
     private readonly locks: RunLockService,

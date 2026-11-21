@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentIdentity } from '../../core/agents';
+import type { AgentCard } from '../../core/agents';
 import { agentIdOf, approvalIdOf, conversationIdOf, err, orgIdOf, personIdOf } from '../../core/shared';
 import {
   approvalCustomId,
@@ -20,14 +20,12 @@ import {
 const owner = '100000000000000001';
 const bot = '999';
 
-const agent: AgentIdentity = {
+const agent: AgentCard = {
   id: agentIdOf('agent-1'),
   orgId: orgIdOf('org-1'),
   slug: 'ferro',
   displayName: 'Ferrobô',
-  avatarUrl: null,
-  homeConversationId: conversationIdOf('home-1'),
-  status: 'active',
+  description: 'Agente geral.',
 };
 
 const message = {

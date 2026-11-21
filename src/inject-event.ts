@@ -6,7 +6,9 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { APP_CONFIG, ConfigModule } from './core/config/config.module';
 import type { AppConfig } from './core/config/config.core';
+import { AgentDirectory } from './core/agents/agent.directory';
 import { AgentRepository } from './core/agents/agent.repository';
+import { describeAgentLookupError } from './core/agents/agents.errors';
 import { ApprovalRepository } from './core/approval/approval.repository';
 import { DbModule } from './core/db/db.module';
 import { OrgRepository } from './core/org/org.repository';
@@ -35,7 +37,7 @@ import {
     }),
     BullModule.registerQueue({ name: RUNS_QUEUE }, { name: OUTBOX_QUEUE }, { name: TIMERS_QUEUE }, { name: CONTROL_QUEUE }),
   ],
-  providers: [InboxRepository, InboxService, TriggerService, AgentRepository, OrgRepository, ApprovalRepository],
+  providers: [InboxRepository, InboxService, TriggerService, AgentRepository, AgentDirectory, OrgRepository, ApprovalRepository],
 })
 class InjectEventModule {}
 
@@ -61,10 +63,11 @@ const main = async (): Promise<void> => {
     if (org === null) {
       throw new Error('No org seeded. Run npm run seed first.');
     }
-    const agent = await app.get(AgentRepository).findBySlug(org.id, agentSlug);
-    if (agent === null) {
-      throw new Error(`No agent with slug ${agentSlug}. Run npm run seed first.`);
+    const found = await app.get(AgentDirectory).findBySlug(org.id, agentSlug);
+    if (!found.ok) {
+      throw new Error(`${describeAgentLookupError(found.error)} Run npm run seed first.`);
     }
+    const agent = found.value;
     const personId = personIdForDiscordUser(ownerId);
     const outcome = await app.get(InboxService).enqueue({
       scope: {

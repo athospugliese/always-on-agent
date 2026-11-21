@@ -90,9 +90,7 @@ describe('eventOfIncoming', () => {
     orgId: orgIdOf('org-1'),
     slug: 'ferro',
     displayName: 'Ferrobô',
-    avatarUrl: null,
-    homeConversationId: conversationIdOf('home-1'),
-    status: 'active' as const,
+    description: 'Agente geral.',
   };
   const message: IncomingMessage = {
     provider: 'discord',

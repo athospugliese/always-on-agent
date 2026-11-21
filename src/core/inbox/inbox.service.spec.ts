@@ -1,8 +1,8 @@
 import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
-import { AgentRepository } from '../agents/agent.repository';
-import { scopeForAgent, type AgentIdentity } from '../agents/agents.core';
+import { AgentDirectory } from '../agents/agent.directory';
+import { scopeForAgent, type AgentCard } from '../agents/agents.core';
 import { ApprovalRepository } from '../approval/approval.repository';
 import { OrgRepository, type Person } from '../org/org.repository';
 import { agentIdOf, approvalIdOf, conversationIdOf, orgIdOf, personIdOf } from '../shared/ids';
@@ -15,14 +15,12 @@ const orgId = orgIdOf('org-1');
 const conversationId = conversationIdOf('conv-1');
 const fallbackPersonId = personIdOf('derived-person');
 
-const agent = (slug: string): AgentIdentity => ({
+const agent = (slug: string): AgentCard => ({
   id: agentIdOf(`id-${slug}`),
   orgId,
   slug,
   displayName: slug,
-  avatarUrl: null,
-  homeConversationId: conversationIdOf(`home-${slug}`),
-  status: 'active',
+  description: `Ficha de ${slug}.`,
 });
 
 const ferro = agent('ferro');
@@ -48,7 +46,7 @@ const incoming = (text: string): IncomingMessage => ({
 
 type World = Readonly<{
   hasOrg: boolean;
-  agents: ReadonlyArray<AgentIdentity>;
+  agents: ReadonlyArray<AgentCard>;
   person: Person | null;
   approvalScope: EventScope | null;
   inserts: boolean;
@@ -95,7 +93,7 @@ const build = async (world: World) => {
           },
         },
       },
-      { provide: AgentRepository, useValue: { listActive: () => Promise.resolve(world.agents) } },
+      { provide: AgentDirectory, useValue: { listActive: () => Promise.resolve(world.agents) } },
       { provide: ApprovalRepository, useValue: { scopeOf: () => Promise.resolve(world.approvalScope) } },
     ],
   }).compile();

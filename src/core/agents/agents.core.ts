@@ -11,6 +11,12 @@ export type ModelNames = Readonly<{ modelFast: string; modelStrong: string }>;
 export const modelNameFor = (alias: ModelAlias, names: ModelNames): string =>
   alias === 'strong' ? names.modelStrong : names.modelFast;
 
+export type AgentStatus = 'active' | 'disabled' | 'archived';
+
+export const AGENT_STATUSES: ReadonlyArray<AgentStatus> = ['active', 'disabled', 'archived'];
+
+export const isAgentStatus = (value: string): value is AgentStatus => AGENT_STATUSES.includes(value as AgentStatus);
+
 export type AgentIdentity = Readonly<{
   id: AgentId;
   orgId: OrgId;
@@ -18,13 +24,24 @@ export type AgentIdentity = Readonly<{
   displayName: string;
   avatarUrl: string | null;
   homeConversationId: ConversationId;
-  status: 'active' | 'disabled';
+  status: AgentStatus;
 }>;
+
+export type AgentCard = Readonly<{
+  id: AgentId;
+  orgId: OrgId;
+  slug: string;
+  displayName: string;
+  description: string;
+}>;
+
+export type AgentOwner = Readonly<{ id: AgentId; orgId: OrgId }>;
 
 export type AgentVersion = Readonly<{
   id: AgentVersionId;
   agentId: AgentId;
   version: number;
+  description: string;
   instructions: string;
   model: ModelAlias;
   toolNames: ReadonlyArray<string>;
@@ -34,7 +51,7 @@ export type AgentVersion = Readonly<{
 export type ResolvedAgent = Readonly<{ identity: AgentIdentity; version: AgentVersion }>;
 
 export const scopeForAgent = (
-  agent: AgentIdentity,
+  agent: AgentOwner,
   conversationId: ConversationId,
   personId: PersonId | null,
 ): EventScope => ({
@@ -64,20 +81,19 @@ export const mentionsAgent = (text: string, slug: string, displayName: string): 
 const escapeForRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export type RoutingDecision =
-  | Readonly<{ kind: 'agent'; agent: AgentIdentity; reason: 'mentioned' | 'channelDefault' }>
+  | Readonly<{ kind: 'agent'; agent: AgentCard; reason: 'mentioned' | 'channelDefault' }>
   | Readonly<{ kind: 'ignore'; reason: 'noAgent' }>;
 
 export const routeToAgent = (
   text: string,
-  agents: ReadonlyArray<AgentIdentity>,
+  cards: ReadonlyArray<AgentCard>,
   defaultSlug: string,
 ): RoutingDecision => {
-  const enabled = agents.filter((agent) => agent.status === 'active');
-  const mentioned = enabled.find((agent) => mentionsAgent(text, agent.slug, agent.displayName));
+  const mentioned = cards.find((agent) => mentionsAgent(text, agent.slug, agent.displayName));
   if (mentioned !== undefined) {
     return { kind: 'agent', agent: mentioned, reason: 'mentioned' };
   }
-  const fallback = enabled.find((agent) => agent.slug === defaultSlug);
+  const fallback = cards.find((agent) => agent.slug === defaultSlug);
   return fallback === undefined
     ? { kind: 'ignore', reason: 'noAgent' }
     : { kind: 'agent', agent: fallback, reason: 'channelDefault' };

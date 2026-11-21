@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AgentRepository } from '../agents/agent.repository';
+import { AgentDirectory } from '../agents/agent.directory';
 import { DB, type Database, type Transaction } from '../db/db.module';
 import { assertNever } from '../shared/assert-never';
 import { inboxKeyOf, RUN_PRIORITY } from '../inbox/inbox.core';
@@ -24,7 +24,7 @@ export class ControlService {
     @Inject(DB) private readonly db: Database,
     @Inject(CONTROL_CLASSIFIER) private readonly classifier: ControlClassifier,
     private readonly inbox: InboxRepository,
-    private readonly agents: AgentRepository,
+    private readonly agents: AgentDirectory,
     private readonly controls: ControlRepository,
     private readonly stops: StopRequestRepository,
     private readonly outbox: OutboxRepository,

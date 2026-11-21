@@ -1,5 +1,5 @@
 import { v5 } from 'uuid';
-import { scopeForAgent, type AgentIdentity } from '../../core/agents';
+import { scopeForAgent, type AgentCard } from '../../core/agents';
 import { APPROVAL_DECIDED } from '../../core/approval';
 import {
   CURRENT_SCHEMA_VERSION,
@@ -111,7 +111,7 @@ export const incomingMessageFor = (message: AddressedMessage, defaultAgentSlug: 
 
 export const messageEventFor = (
   message: AddressedMessage,
-  agent: AgentIdentity,
+  agent: AgentCard,
   personId: PersonId | null,
 ): NewEvent => {
   const payload: MessageReceivedPayload = {

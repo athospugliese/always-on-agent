@@ -3,7 +3,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { agentActiveVersions, agentVersions, agents } from '../db/schema';
 import { err, ok, type Result } from '../shared/result';
-import type { AgentIdentity, AgentVersion, ModelAlias, ResolvedAgent } from './agents.core';
+import { isAgentStatus, type AgentCard, type AgentIdentity, type AgentVersion, type ModelAlias, type ResolvedAgent } from './agents.core';
 import type { AgentLookupError } from './agents.errors';
 import type { AgentId, AgentVersionId, ConversationId, OrgId } from '../shared/ids';
 
@@ -17,13 +17,25 @@ const toIdentity = (row: AgentRow): AgentIdentity => ({
   displayName: row.displayName,
   avatarUrl: row.avatarUrl,
   homeConversationId: row.homeConversationId,
-  status: row.status === 'disabled' ? 'disabled' : 'active',
+  status: isAgentStatus(row.status) ? row.status : 'disabled',
 });
+
+const inactiveError = (identity: AgentIdentity): AgentLookupError | null => {
+  switch (identity.status) {
+    case 'active':
+      return null;
+    case 'disabled':
+      return { kind: 'agentDisabled', slug: identity.slug };
+    case 'archived':
+      return { kind: 'agentArchived', slug: identity.slug };
+  }
+};
 
 const toVersion = (row: VersionRow): AgentVersion => ({
   id: row.id,
   agentId: row.agentId,
   version: row.version,
+  description: row.description,
   instructions: row.instructions,
   model: row.model as ModelAlias,
   toolNames: row.toolNames,
@@ -31,6 +43,7 @@ const toVersion = (row: VersionRow): AgentVersion => ({
 });
 
 export type NewAgentVersion = Readonly<{
+  description: string;
   instructions: string;
   model: ModelAlias;
   toolNames: ReadonlyArray<string>;
@@ -51,13 +64,20 @@ export type NewAgent = Readonly<{
 export class AgentRepository {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async listActive(orgId: OrgId): Promise<ReadonlyArray<AgentIdentity>> {
-    const rows = await this.db
-      .select()
+  async listCards(orgId: OrgId): Promise<ReadonlyArray<AgentCard>> {
+    return this.db
+      .select({
+        id: agents.id,
+        orgId: agents.orgId,
+        slug: agents.slug,
+        displayName: agents.displayName,
+        description: agentVersions.description,
+      })
       .from(agents)
+      .innerJoin(agentActiveVersions, eq(agentActiveVersions.agentId, agents.id))
+      .innerJoin(agentVersions, eq(agentVersions.id, agentActiveVersions.agentVersionId))
       .where(and(eq(agents.orgId, orgId), eq(agents.status, 'active')))
       .orderBy(asc(agents.slug));
-    return rows.map(toIdentity);
   }
 
   async listActiveVersions(): Promise<ReadonlyArray<ResolvedAgent>> {
@@ -92,8 +112,9 @@ export class AgentRepository {
       return err({ kind: 'agentNotFound', agentId });
     }
     const identity = toIdentity(row.agent);
-    if (identity.status === 'disabled') {
-      return err({ kind: 'agentDisabled', slug: identity.slug });
+    const inactive = inactiveError(identity);
+    if (inactive !== null) {
+      return err(inactive);
     }
     if (row.version === null) {
       return err({ kind: 'noActiveVersion', slug: identity.slug });
@@ -115,9 +136,8 @@ export class AgentRepository {
       return err({ kind: 'versionGone', agentVersionId });
     }
     const identity = toIdentity(row.agent);
-    return identity.status === 'disabled'
-      ? err({ kind: 'agentDisabled', slug: identity.slug })
-      : ok({ identity, version: toVersion(row.version) });
+    const inactive = inactiveError(identity);
+    return inactive === null ? ok({ identity, version: toVersion(row.version) }) : err(inactive);
   }
 
   async insertAgent(executor: Executor, agent: NewAgent, versionId: AgentVersionId): Promise<AgentIdentity> {
@@ -161,6 +181,7 @@ export class AgentRepository {
       id: versionId,
       agentId,
       version,
+      description: definition.description,
       instructions: definition.instructions,
       model: definition.model,
       toolNames: [...definition.toolNames],

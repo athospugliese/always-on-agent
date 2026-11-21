@@ -2,7 +2,9 @@ import type { AgentId, AgentVersionId } from '../shared/ids';
 
 export type AgentLookupError =
   | Readonly<{ kind: 'agentNotFound'; agentId: AgentId }>
+  | Readonly<{ kind: 'slugNotFound'; slug: string }>
   | Readonly<{ kind: 'agentDisabled'; slug: string }>
+  | Readonly<{ kind: 'agentArchived'; slug: string }>
   | Readonly<{ kind: 'noActiveVersion'; slug: string }>
   | Readonly<{ kind: 'versionGone'; agentVersionId: AgentVersionId }>;
 
@@ -10,14 +12,21 @@ export const describeAgentLookupError = (error: AgentLookupError): string => {
   switch (error.kind) {
     case 'agentNotFound':
       return `Agente ${error.agentId} não existe.`;
+    case 'slugNotFound':
+      return `Não existe agente com o slug ${error.slug}.`;
     case 'agentDisabled':
       return `Agente ${error.slug} está desabilitado.`;
+    case 'agentArchived':
+      return `Agente ${error.slug} está arquivado.`;
     case 'noActiveVersion':
       return `Agente ${error.slug} não tem versão ativa.`;
     case 'versionGone':
       return `A versão ${error.agentVersionId} do agente não existe mais, então a aprovação pendente não pode ser retomada.`;
   }
 };
+
+export const isAgentInactive = (error: AgentLookupError): boolean =>
+  error.kind === 'agentDisabled' || error.kind === 'agentArchived';
 
 export type DefinitionError =
   | Readonly<{ kind: 'noFrontmatter' }>

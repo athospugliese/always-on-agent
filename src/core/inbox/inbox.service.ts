@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
-import { AgentRepository } from '../agents/agent.repository';
+import { AgentDirectory } from '../agents/agent.directory';
 import { routeToAgent } from '../agents/agents.core';
 import { ApprovalRepository } from '../approval/approval.repository';
 import { OrgRepository } from '../org/org.repository';
@@ -26,7 +26,7 @@ export class InboxService {
     private readonly repository: InboxRepository,
     private readonly trigger: TriggerService,
     private readonly orgs: OrgRepository,
-    private readonly agents: AgentRepository,
+    private readonly agents: AgentDirectory,
     private readonly approvals: ApprovalRepository,
   ) {}
 
