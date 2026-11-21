@@ -22,6 +22,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Orçamento mensal por agente (`MONTHLY_BUDGET_USD`, US$ 10, no mês UTC): estourado, toda run nova fica `paused` antes de chamar o modelo, com aviso no canal. Aviso no canal na run que passa de 80% do mês.
 - Comando `continue` (sozinho ou depois do nome do agente) libera uma conversa `paused`: a run seguinte recebe o lote inteiro, com o histórico da sessão, um teto por resposta novo e o orçamento mensal dispensado. Enquanto isso, as outras mensagens da conversa esperam sem chamar o modelo, e as outras conversas seguem.
 - Trava anti-loop na run: a mesma chamada de tool com o mesmo resultado leva um aviso ao modelo a partir da 3ª vez e corta a run na 5ª; oito chamadas de tool seguidas com erro também cortam. A run cortada grava uma nota na sessão, avisa no canal o motivo e deixa a conversa ativa. As decisões ficam em funções puras.
+- Resultado de tool acima de 40 KB chega ao modelo cortado no limite, com aviso para refazer a chamada com um filtro mais estreito. O corte vale para cada chamada ao modelo; a sessão guarda o resultado inteiro.
 
 ### Changed
 - Dreaming sai do fora de escopo da PoC e entra na fatia 8, que passa a se chamar "Sessão e memória em camadas".

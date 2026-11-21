@@ -10,6 +10,7 @@ import {
   type StreamEvent,
 } from '@openai/agents';
 import type { RunGuard } from '../guards/run-guard';
+import { truncateToolOutputs } from '../guards/tool-output.core';
 import type { RunMeter } from '../usage/run-meter';
 import type { ModelCallUsage } from '../usage/usage.core';
 
@@ -36,13 +37,14 @@ const stoppedResponse = (note: string): ModelResponse => {
   return { usage: new Usage(), output: [message] };
 };
 
-const withWarning = (request: ModelRequest, warning: string | null): ModelRequest => {
-  if (warning === null) {
-    return request;
+const prepareRequest = (request: ModelRequest, warning: string | null): ModelRequest => {
+  if (typeof request.input === 'string') {
+    return warning === null
+      ? request
+      : { ...request, input: [{ role: 'user', content: request.input }, { role: 'user', content: warning }] };
   }
-  const items: AgentInputItem[] =
-    typeof request.input === 'string' ? [{ role: 'user', content: request.input }] : [...request.input];
-  return { ...request, input: [...items, { role: 'user', content: warning }] };
+  const items: AgentInputItem[] = [...truncateToolOutputs(request.input)];
+  return { ...request, input: warning === null ? items : [...items, { role: 'user', content: warning }] };
 };
 
 export class MeteredModel implements Model {
@@ -58,7 +60,7 @@ export class MeteredModel implements Model {
     if (verdict.kind === 'stop') {
       return stoppedResponse(verdict.note);
     }
-    const response = await this.inner.getResponse(withWarning(request, verdict.warning));
+    const response = await this.inner.getResponse(prepareRequest(request, verdict.warning));
     this.meter.record(callUsageOf(response.usage));
     return response;
   }

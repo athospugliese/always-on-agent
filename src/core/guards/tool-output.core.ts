@@ -1,0 +1,44 @@
+import { z } from 'zod';
+
+export const MAX_TOOL_OUTPUT_BYTES = 40 * 1024;
+
+const resultSchema = z.object({ type: z.literal('function_call_result'), output: z.unknown() });
+const textOutputSchema = z.object({ type: z.literal('text'), text: z.string() });
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+const kilobytes = (bytes: number): string => String(Math.ceil(bytes / 1024));
+
+export const truncationNotice = (bytes: number, limit: number): string =>
+  `[Resultado cortado: a tool devolveu ${kilobytes(bytes)} KB, acima do limite de ${kilobytes(limit)} KB. Refaça a chamada com um filtro ou intervalo mais estreito.]`;
+
+export const truncateText = (text: string, limit: number = MAX_TOOL_OUTPUT_BYTES): string => {
+  const bytes = encoder.encode(text);
+  if (bytes.length <= limit) {
+    return text;
+  }
+  const kept = decoder.decode(bytes.subarray(0, limit)).replace(/�+$/u, '');
+  return `${kept}\n\n${truncationNotice(bytes.length, limit)}`;
+};
+
+const truncateOutput = (output: unknown, limit: number): unknown => {
+  if (typeof output === 'string') {
+    return truncateText(output, limit);
+  }
+  const text = textOutputSchema.safeParse(output);
+  return text.success ? { ...text.data, text: truncateText(text.data.text, limit) } : output;
+};
+
+export const truncateToolOutputs = <Item>(
+  items: ReadonlyArray<Item>,
+  limit: number = MAX_TOOL_OUTPUT_BYTES,
+): ReadonlyArray<Item> =>
+  items.map((item) => {
+    const result = resultSchema.safeParse(item);
+    if (!result.success) {
+      return item;
+    }
+    const output = truncateOutput(result.data.output, limit);
+    return output === result.data.output ? item : { ...item, output };
+  });

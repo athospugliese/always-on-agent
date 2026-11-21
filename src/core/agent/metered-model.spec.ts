@@ -89,6 +89,25 @@ describe('MeteredModel', () => {
     expect(JSON.stringify(looping.input)).not.toContain('Aviso do sistema');
   });
 
+  it('sends tool outputs above 40 KB to the model cut, keeping the request it received intact', async () => {
+    const meter = new RunMeter('gpt-6-luna', price);
+    const inner = new ScriptedModel([[assistantMessage('ok')]]);
+    const model = new MeteredModel(inner, meter, guardFor(meter));
+    const big = 'x'.repeat(41 * 1024);
+    const withBigResult: ModelRequest = {
+      ...request,
+      input: [
+        { type: 'function_call', callId: 'c1', name: 'memory_read', arguments: '{}' },
+        { type: 'function_call_result', callId: 'c1', name: 'memory_read', status: 'completed', output: big },
+      ],
+    };
+
+    await model.getResponse(withBigResult);
+
+    expect(JSON.stringify(inner.lastCall?.request.input)).toContain('Resultado cortado');
+    expect(JSON.stringify(withBigResult.input)).not.toContain('Resultado cortado');
+  });
+
   it('refuses streamed responses, which it cannot meter', () => {
     const meter = new RunMeter('gpt-6-luna', price);
     const model = new MeteredModel(new ScriptedModel(), meter, guardFor(meter));

@@ -541,6 +541,35 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(JSON.stringify(items.map((row) => row.item))).toContain('Run parada pela trava anti-loop');
   });
 
+  it('cuts a tool result above 40 KB before it reaches the model', async () => {
+    const conversationId = conversation();
+    const noteId = randomUUID();
+    await db.insert(memory).values({
+      id: noteId,
+      orgId,
+      scope: 'agent',
+      agentId: mainAgentId,
+      personId: null,
+      path: 'notes/grande.md',
+      content: 'linha de log\n'.repeat(5_000),
+    });
+    try {
+      const callsBefore = model.calls.length;
+      model.enqueue(
+        [functionCall('memory_read', { path: 'notes/grande.md' }, { callId: `call-${randomUUID()}` })],
+        [assistantMessage('li o começo')],
+      );
+      await inbox.enqueue(message(conversationId, `big-${conversationId}`, 'leia notes/grande.md'));
+      await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+
+      const secondCall = JSON.stringify(model.calls[callsBefore + 1]?.request.input);
+      expect(secondCall).toContain('Resultado cortado: a tool devolveu 64 KB, acima do limite de 40 KB');
+      expect(secondCall.length).toBeLessThan(50 * 1024);
+    } finally {
+      await db.delete(memory).where(eq(memory.id, noteId));
+    }
+  });
+
   it('pauses every new run once the monthly budget is spent and lets continue release one', async () => {
     const conversationId = conversation();
     const spentId = randomUUID();
