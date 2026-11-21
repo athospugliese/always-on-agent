@@ -136,6 +136,9 @@ export const events = pgTable(
       table.status,
       table.createdAt,
     ),
+    index('events_unclassified_idx')
+      .on(table.agentId, table.conversationId, table.createdAt)
+      .where(sql`${table.classifiedAt} is null and ${table.status} = 'pending'`),
     check('events_status_check', sql`${table.status} in ('pending', 'processing', 'done', 'failed', 'cancelled')`),
     check(
       'events_control_intent_check',
@@ -250,6 +253,7 @@ export const outbox = pgTable(
     sentAt: timestamp('sent_at', { withTimezone: true }),
     lockedUntil: timestamp('locked_until', { withTimezone: true }),
     notifyOnFailure: boolean('notify_on_failure').notNull().default(true),
+    carriesEffects: boolean('carries_effects').notNull().default(true),
   },
   (table) => [
     index('outbox_status_created_idx').on(table.status, table.createdAt),
@@ -379,13 +383,16 @@ export const stopRequests = pgTable(
   {
     id: uuid('id').primaryKey(),
     orgId: uuid('org_id').notNull(),
-    conversationId: uuid('conversation_id').notNull(),
+    conversationId: uuid('conversation_id'),
     agentId: uuid('agent_id'),
     eventId: uuid('event_id').notNull(),
     requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
     consumedAt: timestamp('consumed_at', { withTimezone: true }),
   },
-  (table) => [index('stop_requests_open_idx').on(table.conversationId).where(sql`${table.consumedAt} is null`)],
+  (table) => [
+    index('stop_requests_open_idx').on(table.agentId).where(sql`${table.consumedAt} is null`),
+    check('stop_requests_target_check', sql`${table.conversationId} is not null or ${table.agentId} is not null`),
+  ],
 );
 
 export const pendingMemoryWrites = pgTable(
@@ -407,5 +414,9 @@ export const pendingMemoryWrites = pgTable(
     index('pending_memory_writes_run_idx').on(table.runId, table.status),
     check('pending_memory_writes_scope_check', sql`${table.scope} in ('org', 'agent', 'person')`),
     check('pending_memory_writes_status_check', sql`${table.status} in ('pending', 'applied', 'discarded')`),
+    check(
+      'pending_memory_writes_scope_shape_check',
+      sql`(${table.scope} = 'org' and ${table.agentId} is null and ${table.personId} is null) or (${table.scope} = 'agent' and ${table.agentId} is not null and ${table.personId} is null) or (${table.scope} = 'person' and ${table.agentId} is not null and ${table.personId} is not null)`,
+    ),
   ],
 );

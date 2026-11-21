@@ -45,6 +45,7 @@ import { HeartbeatService } from './core/routines/heartbeat.service';
 import { CONTROL_CLASSIFIER } from './core/control/control-classifier';
 import type { ControlClassification } from './core/control/control.core';
 import { RoutineImportService } from './core/routines/routine-import.service';
+import { MemoryRepository } from './core/memory/memory.repository';
 import { RoutineRepository } from './core/routines/routine.repository';
 import { SweepService } from './core/worker/sweep.service';
 import { APP_CONFIG } from './core/config/config.module';
@@ -854,20 +855,18 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
         }
       },
       register(): void {
-        app.get(ChannelRegistry).register({
-          channel: 'probe',
-          send: () =>
-            new Promise<DeliveryResult>((resolve) => {
-              const early = ready.shift();
-              if (early === undefined) {
-                waiting.push((outcome) => {
-                  resolve(probeResult(outcome));
-                });
-              } else {
-                resolve(probeResult(early));
-              }
-            }),
-        });
+        const deliver = (): Promise<DeliveryResult> =>
+          new Promise<DeliveryResult>((resolve) => {
+            const early = ready.shift();
+            if (early === undefined) {
+              waiting.push((outcome) => {
+                resolve(probeResult(outcome));
+              });
+            } else {
+              resolve(probeResult(early));
+            }
+          });
+        app.get(ChannelRegistry).register({ channel: 'probe', send: deliver, sendApprovalRequest: deliver });
       },
     };
   })();
@@ -898,6 +897,74 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const [pendingRow] = await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path));
     expect(pendingRow?.status).toBe('applied');
     expect((await outboxOf(conversationId))[0]?.status).toBe('sent');
+  });
+
+  it('does not let a newer memory file be overwritten by a late delivery-dependent write', async () => {
+    probe.register();
+    const conversationId = conversation();
+    const path = `notes/marcador-${conversationId.slice(0, 8)}.md`;
+    model.enqueue(...markedTurns(path));
+    await inbox.enqueue(probeMessage(conversationId, `stale-${conversationId}`, 'mande o resumo'));
+    await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path))).length === 1);
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    await app.get(MemoryRepository).upsert(db, { kind: 'person', orgId, agentId: mainAgentId, personId }, [{ path, content: 'mais novo' }], randomUUID);
+
+    probe.release('ok');
+    await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path)))[0]?.status === 'discarded');
+    expect((await db.select().from(memory).where(eq(memory.path, path)))[0]?.content).toBe('mais novo');
+  });
+
+  it('drops a delivery-dependent write when the run pauses before sending anything', async () => {
+    probe.register();
+    const conversationId = conversation();
+    const path = `notes/marcador-${conversationId.slice(0, 8)}.md`;
+    model.enqueue(
+      pricedTurn(100_000, [functionCall('memory_write', { path, content: 'cedo demais', after_delivery: true }, { callId: `call-${randomUUID()}` })]),
+    );
+    await inbox.enqueue(probeMessage(conversationId, `early-${conversationId}`, 'faça o relatório'));
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'paused');
+    for (let index = 0; index < 3; index += 1) {
+      probe.release('ok');
+    }
+    await waitFor(async () => (await outboxOf(conversationId)).every((row) => row.status === 'sent'));
+
+    expect((await outboxOf(conversationId)).every((row) => !row.carriesEffects)).toBe(true);
+    expect(await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path))).toHaveLength(0);
+    expect(await db.select().from(memory).where(eq(memory.path, path))).toHaveLength(0);
+    await db.update(sessions).set({ status: 'active', pauseReason: null }).where(eq(sessions.conversationId, conversationId));
+  });
+
+  it('carries a delivery-dependent write across an approval to the message of the resumed run', async () => {
+    probe.register();
+    const conversationId = conversation();
+    const path = `notes/marcador-${conversationId.slice(0, 8)}.md`;
+    model.enqueue(
+      [functionCall('memory_write', { path, content: 'publicado', after_delivery: true }, { callId: `call-${randomUUID()}` })],
+      [functionCall('webhook_post', { webhook: 'anuncios', content: 'novidade' }, { callId: `call-${randomUUID()}` })],
+    );
+    await inbox.enqueue(probeMessage(conversationId, `carry-${conversationId}`, 'publique e me avise'));
+    await waitFor(async () => (await sessionOf(conversationId))?.status === 'awaiting_approval');
+    expect(await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path))).toHaveLength(0);
+    probe.release('ok');
+
+    const [request] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
+    model.enqueue([functionCall('send', { text: 'publiquei' }, { callId: `call-${randomUUID()}` })], [assistantMessage('ok')]);
+    await inbox.enqueue({
+      scope: scopeOf(conversationId),
+      source: 'discord',
+      sourceId: `interaction:carry-ok-${conversationId}`,
+      kind: 'approval.decided',
+      schemaVersion: 2,
+      payload: {
+        approvalId: request?.id ?? '',
+        verdict: 'approved',
+        decidedBy: 'owner',
+        replyTo: { channel: 'probe', address: 'probe-chan' },
+      },
+    });
+    await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path))).length === 1);
+    probe.release('ok');
+    await waitFor(async () => (await db.select().from(memory).where(eq(memory.path, path)))[0]?.content === 'publicado');
   });
 
   it('discards a delivery-dependent write and reports the failure to the agent once', async () => {

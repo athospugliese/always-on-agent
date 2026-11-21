@@ -5,7 +5,7 @@ import { pendingMemoryWrites } from '../db/schema';
 import type { MemoryScope, MemoryWrite } from './memory.core';
 import { scopeOfStored } from './pending-writes.core';
 
-export type PendingWrite = Readonly<{ id: string; scope: MemoryScope; write: MemoryWrite }>;
+export type PendingWrite = Readonly<{ id: string; scope: MemoryScope; write: MemoryWrite; createdAt: Date }>;
 
 @Injectable()
 export class PendingWritesRepository {
@@ -41,7 +41,9 @@ export class PendingWritesRepository {
       .for('update');
     return rows.flatMap((row) => {
       const scope = scopeOfStored(row);
-      return scope === null ? [] : [{ id: row.id, scope, write: { path: row.path, content: row.content } }];
+      return scope === null
+        ? []
+        : [{ id: row.id, scope, write: { path: row.path, content: row.content }, createdAt: row.createdAt }];
     });
   }
 

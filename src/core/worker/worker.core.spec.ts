@@ -85,6 +85,7 @@ describe('deferral', () => {
       replyTo: { channel: 'discord', address: 'chan' },
       agentVersionId: 'version-1',
       routineId: null,
+      deliveryWrites: [],
     });
   });
 

@@ -7,7 +7,7 @@ import { InboxRepository } from '../inbox/inbox.repository';
 import { MemoryRepository } from '../memory/memory.repository';
 import { TriggerService } from '../trigger/trigger.service';
 import { deliveryFailureEvent } from './delivery-failure.core';
-import { groupByScope, planDeliveryEffect } from '../memory/pending-writes.core';
+import { planDeliveryEffect } from '../memory/pending-writes.core';
 import { PendingWritesRepository } from '../memory/pending-writes.repository';
 import type { AppConfig } from '../config/config.core';
 import { ChannelRegistry, type Delivery, type DeliveryError } from '../registry/channel.registry';
@@ -71,20 +71,36 @@ export class DispatcherService {
           : await this.repository.markFailed(tx, message.id, message.attempts);
       const failureEvent = fenced && delivery === 'failed' && message.notifyOnFailure;
       if (failureEvent) {
-        await this.inbox.insert(deliveryFailureEvent({ ...message, outboxId: message.id, reason }), randomUUID(), tx);
+        await this.inbox.insert(
+          deliveryFailureEvent({
+            ...message,
+            outboxId: message.id,
+            reason,
+            discardedPaths: pending.map((entry) => entry.write.path),
+          }),
+          randomUUID(),
+          tx,
+        );
       }
       const unsent = pending.length === 0 ? 0 : await this.repository.unsentCount(tx, message.runId);
       const effect = planDeliveryEffect(delivery, fenced, pending.length, unsent);
       switch (effect.kind) {
         case 'none':
           return failureEvent;
-        case 'apply':
-          for (const group of groupByScope(pending)) {
-            await this.memory.upsert(tx, group.scope, group.writes, randomUUID);
+        case 'apply': {
+          const applied: string[] = [];
+          const stale: string[] = [];
+          for (const entry of pending) {
+            const written = await this.memory.upsertUnlessNewer(tx, entry.scope, entry.write, entry.createdAt, randomUUID);
+            (written ? applied : stale).push(entry.id);
           }
-          await this.pendingWrites.settle(tx, pending.map((entry) => entry.id), 'applied');
-          this.logger.log(`delivery effects applied run=${message.runId} writes=${String(pending.length)}`);
+          await this.pendingWrites.settle(tx, applied, 'applied');
+          await this.pendingWrites.settle(tx, stale, 'discarded');
+          this.logger.log(
+            `delivery effects applied run=${message.runId} writes=${String(applied.length)} stale=${String(stale.length)}`,
+          );
           return failureEvent;
+        }
         case 'discard':
           await this.pendingWrites.settle(tx, pending.map((entry) => entry.id), 'discarded');
           this.logger.warn(`delivery effects discarded run=${message.runId} writes=${String(pending.length)}`);

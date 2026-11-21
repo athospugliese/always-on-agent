@@ -213,13 +213,14 @@ Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + m
 |---|---|---|
 | id | uuid PK | |
 | org_id | uuid | |
-| conversation_id | uuid | |
+| conversation_id | uuid null | nulo = qualquer conversa do agente ("<agente> pare" para a run de uma rotina) |
 | agent_id | uuid null | nulo = todos os agentes da conversa |
 | event_id | uuid | mensagem "pare" que originou o pedido |
 | requested_at | timestamptz | |
 | consumed_at | timestamptz null | |
 
-- A run em andamento confere o pedido a cada chamada ao modelo e a cada segundo; ao achar, aborta (`AbortSignal` do `run()`), descarta os efeitos em buffer e marca os eventos `cancelled` numa transação. Um pedido sem run em andamento é consumido sem efeito.
+- `CHECK (conversation_id is not null or agent_id is not null)`.
+- A run em andamento confere o pedido a cada segundo e uma última vez antes do commit; ao achar, aborta (`AbortSignal` do `run()`), descarta os efeitos em buffer e marca os eventos `cancelled` numa transação. Um pedido sem run em andamento é consumido na transação do controle, sem efeito.
 
 ## sessions
 
@@ -291,6 +292,7 @@ Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + m
 | created_at / sent_at | timestamptz | |
 | locked_until | timestamptz null | lease do dispatcher (45 s); outra entrega só depois que vencer |
 | notify_on_failure | bool default true | falso nas respostas a um `outbox.failed`, para uma falha não gerar outra em cadeia |
+| carries_effects | bool default true | falso nos avisos do sistema (pausa, orçamento, anti-loop, controle); só as linhas com `true` liberam as escritas `after_delivery` da run |
 
 - `INDEX (status, created_at)`.
 - O dispatcher envia e marca. Uma linha por envio; nunca reenviar `sent`.
@@ -320,8 +322,9 @@ Escritas de memória que só valem se a entrega da run der certo (`memory_write`
 | created_at / decided_at | timestamptz | |
 
 - Gravadas na transação da run, junto das linhas da outbox dela.
-- O dispatcher aplica as escritas da run na mesma transação do `markSent` da última linha da run ainda não enviada, respeitando o fencing do lease. Uma falha definitiva de qualquer linha da run descarta todas.
-- Se a run não enfileira nenhuma mensagem, as escritas marcadas são aplicadas direto no commit da run.
+- O dispatcher aplica as escritas da run na mesma transação do `markSent` da última linha da run ainda não enviada (só contam as linhas com `carries_effects`), respeitando o fencing do lease. Uma falha definitiva de qualquer linha da run descarta todas, e os paths descartados vão no payload do `outbox.failed`.
+- Uma escrita não sobrescreve o arquivo se ele foi gravado depois que ela ficou pendente: nesse caso ela fica `discarded`.
+- Se a run não enfileira nenhuma mensagem do agente, as escritas marcadas são aplicadas direto no commit da run. Numa run `paused` ou `stopped`, elas são descartadas; numa run `deferred`, elas vão no `pending_state` e voltam para a run retomada.
 
 ## run_usage
 

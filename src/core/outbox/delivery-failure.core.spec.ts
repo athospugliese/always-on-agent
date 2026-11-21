@@ -11,6 +11,7 @@ const failure = {
   address: 'chan',
   text: 'resumo do dia',
   reason: 'Missing Access',
+  discardedPaths: ['sent/recent.md'],
 };
 
 describe('deliveryFailureEvent', () => {
@@ -30,6 +31,7 @@ describe('describeDeliveryFailure', () => {
     const event = { ...deliveryFailureEvent(failure), id: 'e1', attempts: 0, createdAt: new Date() } as InboxEvent;
     const described = describeDeliveryFailure(event);
     expect(described.ok && described.value.text).toContain('Missing Access');
+    expect(described.ok && described.value.text).toContain('não foram aplicadas: sent/recent.md');
     expect(described.ok && described.value.replyTo).toEqual({ channel: 'discord', address: 'chan' });
   });
 });

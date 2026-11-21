@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryWritesTarget, groupByScope, planDeliveryEffect, scopeOfStored } from './pending-writes.core';
+import { deliveryWritesTarget, planDeliveryEffect, scopeOfStored } from './pending-writes.core';
 
 describe('scopeOfStored', () => {
   it('rebuilds the memory scope of a stored write', () => {
@@ -10,22 +10,6 @@ describe('scopeOfStored', () => {
       personId: 'p',
     });
     expect(scopeOfStored({ orgId: 'o', scope: 'agent', agentId: null, personId: null })).toBeNull();
-  });
-});
-
-describe('groupByScope', () => {
-  it('groups writes that go to the same scope', () => {
-    const agent = { kind: 'agent' as const, orgId: 'o', agentId: 'a' };
-    const org = { kind: 'org' as const, orgId: 'o' };
-    const groups = groupByScope([
-      { scope: agent, write: { path: 'a.md', content: '1' } },
-      { scope: org, write: { path: 'b.md', content: '2' } },
-      { scope: agent, write: { path: 'c.md', content: '3' } },
-    ]);
-    expect(groups).toEqual([
-      { scope: agent, writes: [{ path: 'a.md', content: '1' }, { path: 'c.md', content: '3' }] },
-      { scope: org, writes: [{ path: 'b.md', content: '2' }] },
-    ]);
   });
 });
 
@@ -47,7 +31,13 @@ describe('planDeliveryEffect', () => {
 
 describe('deliveryWritesTarget', () => {
   it('waits for delivery only when the run queued messages', () => {
-    expect(deliveryWritesTarget(1)).toBe('pending');
-    expect(deliveryWritesTarget(0)).toBe('memory');
+    expect(deliveryWritesTarget(1, 'sent')).toBe('pending');
+    expect(deliveryWritesTarget(0, 'silent')).toBe('memory');
+  });
+
+  it('keeps the writes of a deferred run for the resume and drops them when the run did not finish', () => {
+    expect(deliveryWritesTarget(1, 'deferred')).toBe('carry');
+    expect(deliveryWritesTarget(0, 'paused')).toBe('drop');
+    expect(deliveryWritesTarget(2, 'stopped')).toBe('drop');
   });
 });

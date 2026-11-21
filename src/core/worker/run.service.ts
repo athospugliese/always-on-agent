@@ -27,6 +27,7 @@ import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inb
 import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
 import { MemoryRepository } from '../memory/memory.repository';
 import { notifiesOnFailure } from '../outbox/delivery-failure.core';
+import type { OutboxDraft } from '../outbox/outbox.core';
 import { OutboxRepository } from '../outbox/outbox.repository';
 import { EventRouter } from '../registry/event.router';
 import { TimerRepository } from '../scheduler/timer.repository';
@@ -315,6 +316,7 @@ export class RunService {
         notices,
         { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
         false,
+        false,
       );
       await this.recordUsage(frame, 'failed', tx, [
         { kind: 'requiredMemory', detail: missing.map(requiredFileKey).join(', ') },
@@ -387,6 +389,9 @@ export class RunService {
       readOnly: isReadOnly(await this.controls.controlsFor(scope.orgId, scope.agentId)),
       timezone: await this.timezones.timezoneFor(scope.orgId, scope.agentId, scope.personId),
     });
+    for (const write of pending.deliveryWrites) {
+      frame.context.stageMemoryAfterDelivery(write);
+    }
     return this.executeGuarded(frame, () =>
       this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, this.runOptions(frame)),
     );
@@ -419,6 +424,8 @@ export class RunService {
             },
           ],
           { name: identity.displayName, avatarUrl: identity.avatarUrl },
+          true,
+          false,
         );
       }
       await this.inbox.markDone(tx, claimed.map((event) => event.id));
@@ -591,6 +598,7 @@ export class RunService {
         notices,
         { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
         notifiesOnFailure(frame.claimed),
+        false,
       );
       await this.recordUsage(frame, plan.outcome, tx, [plan.cut]);
     });
@@ -620,8 +628,15 @@ export class RunService {
     const notices = budgetNoticeDrafts(guarded.notices, frame.context.replyTo);
     switch (plan.kind) {
       case 'commit': {
-        const drafts = [...(guarded.dropRepeatedDrafts ? distinctDrafts(plan.drafts) : plan.drafts), ...notices];
-        await this.commit(frame, { ...plan, drafts }, null, finishedOutcome(guarded.outcome, drafts.length), guarded.pause);
+        const drafts = guarded.dropRepeatedDrafts ? distinctDrafts(plan.drafts) : plan.drafts;
+        await this.commit(
+          frame,
+          { ...plan, drafts },
+          notices,
+          null,
+          finishedOutcome(guarded.outcome, drafts.length),
+          guarded.pause,
+        );
         this.logger.log(
           `run ${guarded.label} run=${runId} agent=${scope.agentId} outbox=${String(drafts.length)} memory=${String(plan.memoryWrites.length)} timers=${String(plan.timerOps.length)} cost=${frame.meter.costUsd().toFixed(6)}${plan.note ? ` note=${plan.note}` : ''}`,
         );
@@ -638,14 +653,9 @@ export class RunService {
           approvalMessage,
           frame.agent.version.id,
           frame.routine?.id ?? null,
+          plan.effects.deliveryWrites,
         );
-        await this.commit(
-          frame,
-          { ...plan.effects, drafts: [...plan.effects.drafts, ...notices, ...deferral.drafts] },
-          deferral,
-          'deferred',
-          null,
-        );
+        await this.commit(frame, plan.effects, [...notices, ...deferral.drafts], deferral, 'deferred', null);
         this.logger.log(
           `run deferred run=${runId} agent=${scope.agentId} approvals=${plan.requests.map((request) => request.toolName).join(',')}`,
         );
@@ -683,6 +693,7 @@ export class RunService {
         notices,
         { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
         notifiesOnFailure(frame.claimed),
+        false,
       );
       await this.recordUsage(frame, 'failed', tx);
     });
@@ -694,6 +705,7 @@ export class RunService {
   private async commit(
     frame: RunFrame,
     effects: StagedEffects,
+    systemDrafts: ReadonlyArray<OutboxDraft>,
     deferral: Readonly<{ approvals: ReturnType<typeof planDeferral>['approvals']; pendingState: string }> | null,
     outcome: RunUsageOutcome,
     pause: PauseReason | null,
@@ -709,11 +721,26 @@ export class RunService {
         { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
         notifiesOnFailure(claimed),
       );
+      await this.outbox.insertDrafts(
+        tx,
+        scope,
+        runId,
+        systemDrafts,
+        { name: frame.agent.identity.displayName, avatarUrl: frame.agent.identity.avatarUrl },
+        notifiesOnFailure(claimed),
+        false,
+      );
       await this.memory.upsert(tx, context.writeScope(), effects.memoryWrites, randomUUID);
-      if (deliveryWritesTarget(effects.drafts.length) === 'pending') {
-        await this.pendingWrites.insert(tx, runId, context.writeScope(), effects.deliveryWrites, randomUUID);
-      } else {
-        await this.memory.upsert(tx, context.writeScope(), effects.deliveryWrites, randomUUID);
+      switch (deliveryWritesTarget(effects.drafts.length, outcome)) {
+        case 'pending':
+          await this.pendingWrites.insert(tx, runId, context.writeScope(), effects.deliveryWrites, randomUUID);
+          break;
+        case 'memory':
+          await this.memory.upsert(tx, context.writeScope(), effects.deliveryWrites, randomUUID);
+          break;
+        case 'carry':
+        case 'drop':
+          break;
       }
       await this.timers.applyOps(tx, scope, effects.timerOps);
       if (deferral !== null) {
@@ -731,7 +758,7 @@ export class RunService {
       await this.inbox.markDone(tx, claimed.map((event) => event.id));
       await this.recordUsage(frame, outcome, tx);
     });
-    if (effects.drafts.length > 0) {
+    if (effects.drafts.length + systemDrafts.length > 0) {
       await this.trigger.triggerDispatch();
     }
     for (const op of effects.timerOps) {

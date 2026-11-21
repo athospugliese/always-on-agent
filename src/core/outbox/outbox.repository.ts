@@ -72,6 +72,7 @@ export class OutboxRepository {
     drafts: ReadonlyArray<OutboxDraft>,
     identity: DeliveryIdentity,
     notifyOnFailure = true,
+    carriesEffects = true,
   ): Promise<void> {
     if (drafts.length === 0) {
       return;
@@ -87,6 +88,7 @@ export class OutboxRepository {
         kind: draft.kind,
         body: { ...draft.body, identity },
         notifyOnFailure,
+        carriesEffects,
       })),
     );
   }
@@ -139,7 +141,7 @@ export class OutboxRepository {
     const rows = await executor
       .select({ id: outbox.id })
       .from(outbox)
-      .where(and(eq(outbox.runId, runId), ne(outbox.status, 'sent')));
+      .where(and(eq(outbox.runId, runId), eq(outbox.carriesEffects, true), ne(outbox.status, 'sent')));
     return rows.length;
   }
 }

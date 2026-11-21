@@ -66,6 +66,7 @@ export class ControlService {
           [{ channel: target.channel, kind: 'message', body: { address: target.address, text: notice } }],
           { name: agentName, avatarUrl: null },
           false,
+          false,
         );
       }
       this.logger.log(`control ${intent} applied agent=${event.scope.agentId} changed=${String(changed)}`);

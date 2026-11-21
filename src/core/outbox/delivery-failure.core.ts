@@ -12,6 +12,7 @@ const failurePayload = z.object({
   address: z.string(),
   text: z.string(),
   reason: z.string(),
+  discardedPaths: z.array(z.string()).default([]),
 });
 
 export type DeliveryFailure = Readonly<{
@@ -23,6 +24,7 @@ export type DeliveryFailure = Readonly<{
   address: string;
   text: string;
   reason: string;
+  discardedPaths: ReadonlyArray<string>;
 }>;
 
 export const deliveryFailureEvent = (failure: DeliveryFailure): NewEvent => ({
@@ -37,6 +39,7 @@ export const deliveryFailureEvent = (failure: DeliveryFailure): NewEvent => ({
     address: failure.address,
     text: failure.text,
     reason: failure.reason,
+    discardedPaths: failure.discardedPaths,
   },
 });
 
@@ -49,9 +52,11 @@ export const describeDeliveryFailure = (event: InboxEvent): Result<EventInput, E
       reason: parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '),
     });
   }
-  const { channel, address, text, reason } = parsed.data;
+  const { channel, address, text, reason, discardedPaths } = parsed.data;
+  const discarded =
+    discardedPaths.length === 0 ? '' : ` As escritas que dependiam dessa entrega não foram aplicadas: ${discardedPaths.join(', ')}.`;
   return ok({
-    text: `a entrega de uma mensagem sua falhou de vez (canal ${channel}, motivo: ${reason}). Texto que não chegou: ${JSON.stringify(text)}. Decida se tenta de novo, encurta a mensagem ou fica em silêncio; uma nova falha não volta como evento.`,
+    text: `a entrega de uma mensagem sua falhou de vez (canal ${channel}, motivo: ${reason}). Texto que não chegou: ${JSON.stringify(text)}. Decida se tenta de novo, encurta a mensagem ou fica em silêncio; uma nova falha não volta como evento.${discarded}`,
     replyTo: { channel, address },
   });
 };

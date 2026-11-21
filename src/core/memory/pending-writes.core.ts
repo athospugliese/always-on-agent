@@ -1,4 +1,4 @@
-import type { MemoryScope, MemoryWrite } from './memory.core';
+import type { MemoryScope } from './memory.core';
 
 export type StoredScope = Readonly<{ orgId: string; scope: string; agentId: string | null; personId: string | null }>;
 
@@ -15,22 +15,25 @@ export const scopeOfStored = (row: StoredScope): MemoryScope | null => {
   return null;
 };
 
-const scopeKey = (scope: MemoryScope): string => JSON.stringify(scope);
+export type DeliveryWritesTarget = 'pending' | 'memory' | 'carry' | 'drop';
 
-export const groupByScope = (
-  writes: ReadonlyArray<Readonly<{ scope: MemoryScope; write: MemoryWrite }>>,
-): ReadonlyArray<Readonly<{ scope: MemoryScope; writes: ReadonlyArray<MemoryWrite> }>> => {
-  const groups = new Map<string, { scope: MemoryScope; writes: MemoryWrite[] }>();
-  for (const entry of writes) {
-    const key = scopeKey(entry.scope);
-    const group = groups.get(key) ?? { scope: entry.scope, writes: [] };
-    group.writes.push(entry.write);
-    groups.set(key, group);
+export const deliveryWritesTarget = (
+  agentDraftCount: number,
+  outcome: 'sent' | 'silent' | 'deferred' | 'paused' | 'stopped' | 'retry' | 'failed',
+): DeliveryWritesTarget => {
+  switch (outcome) {
+    case 'deferred':
+      return 'carry';
+    case 'paused':
+    case 'stopped':
+    case 'retry':
+    case 'failed':
+      return 'drop';
+    case 'sent':
+    case 'silent':
+      return agentDraftCount > 0 ? 'pending' : 'memory';
   }
-  return [...groups.values()];
 };
-
-export const deliveryWritesTarget = (draftCount: number): 'pending' | 'memory' => (draftCount > 0 ? 'pending' : 'memory');
 
 export type DeliveryEffect = Readonly<{ kind: 'none' }> | Readonly<{ kind: 'apply' }> | Readonly<{ kind: 'discard' }>;
 
