@@ -37,34 +37,38 @@ Cada etapa termina com tsc + lint + testes passando, um commit e uma entrada no 
 16. Ficha de risco: cada definição de agente e de rotina declara o conteúdo não confiável que lê, as ações e em nome de quem, o estrago possível e se a ação dele é distinguível da da pessoa. Função pura recusa "lê não confiável + `sensitive` sem aprovação".
 17. Regras no CLAUDE.md: lista do que conta como conteúdo não confiável; nenhuma tool que apague recurso externo.
 18. Tool de escrita devolve o estado gravado (timer com a próxima data, aprovação com o ID), para o agente conferir o efeito.
-19. Perguntar ou resolver: o prompt base manda resolver sozinho lacunas de fato (memória, busca) e perguntar sobre preferência ou intenção.
-20. Runner de eval: `npm run eval` reaproveita a infra dos testes de integração (inject, worker real, leitura do banco), com o modelo real e fora do CI.
+19. Padrão de prompt de agente: o corpo de `agents/<slug>.md` ganha seções claras e 2 ou 3 exemplos canônicos (enviar, ficar em silêncio, pedir aprovação, perguntar), que não são casos do eval. Aplicar aos agentes de exemplo.
+20. Perguntar ou resolver: o prompt base manda resolver sozinho lacunas de fato (memória, busca) e perguntar sobre preferência ou intenção.
+21. Runner de eval: `npm run eval` reaproveita a infra dos testes de integração (inject, worker real, leitura do banco), com o modelo real e fora do CI.
     - Casos versionados no repositório: eventos de entrada, desfecho esperado (`sent`, `silent`, `deferred`, `asked`) e checagens de estado no banco (timers, aprovações, outbox, memória).
-    - Juiz com modelo só onde código não alcança: uma chamada com rubrica, nota de 0 a 1, aprovado ou reprovado e "Unknown".
+    - Juiz com modelo só onde código não alcança: uma chamada com rubrica, nota de 0 a 1, aprovado ou reprovado e "Unknown". Critérios explícitos com limite por critério (um abaixo reprova o todo) e exemplos-âncora com a nota detalhada. Os critérios do juiz não entram no prompt do agente.
     - Cada tentativa começa num schema limpo, com envio para um canal falso.
     - Duas suítes: capacidade e regressão. A regressão usa pass^3.
     - O `npm run eval:memory` da fatia 8 passa a ser uma suíte deste runner.
-21. Primeiro conjunto: 20 a 50 casos tirados de falhas reais (o log em .claude/memory.md e o histórico do Discord), equilibrados entre agir, ficar em silêncio, pedir aprovação e perguntar. Aprovações rejeitadas viram casos. Me mostre a lista antes de gravar.
-22. Portão de promoção: trocar a versão ativa de um agente ou o `OPENAI_MODEL_*` exige rodar a regressão; se ela piorar, a troca é recusada com o relatório.
-23. Revisão semanal: comando que sorteia N runs para o dono ler pela linha do tempo e rotular. Os rótulos ficam guardados e servem para calibrar o juiz.
-24. Atualizar a skill vertical-slice: toda fatia nova acrescenta casos de eval para o comportamento que cria.
-25. Atualizar o CLAUDE.md: tirar "evals de volume" do fora de escopo.
-26. Acrescentar ao verify-cycle:
-    - check 27: a linha do tempo de uma run não mostra conteúdo sem a flag;
-    - check 28: o replay de uma run gravada reproduz o mesmo desfecho sem chamar o modelo;
-    - check 29: uma queda forçada no acerto de cache gera alerta;
-    - check 30: uma 👎 grava `feedback.given`;
-    - check 31: uma tool `sensitive` pede aprovação, e a decisão não recebe o texto do agente;
-    - check 32: três negações seguidas escalam para a pessoa;
-    - check 33: uma versão de agente que piora a regressão não é promovida;
-    - check 34: um destino fora da lista do agente é recusado;
-    - check 35: um `@everyone` gerado pelo agente não notifica ninguém;
-    - check 36: o canário na saída é bloqueado e gera alerta;
-    - check 37: duas chamadas sensíveis na mesma run geram uma mensagem só, com o plano;
-    - check 38: nenhum trace sai para a OpenAI, e a run retomada depois de uma aprovação aparece no mesmo trace;
-    - check 39: uma rotina que lê conteúdo não confiável e tem tool `sensitive` sem aprovação é recusada no import.
+    - Concordância juiz × rótulos do dono medida a cada versão do prompt do juiz.
+    - Ao trocar de modelo, rodar o eval desligando uma guarda por vez antes de remover qualquer uma.
+22. Primeiro conjunto: 20 a 50 casos tirados de falhas reais (o log em .claude/memory.md e o histórico do Discord), equilibrados entre agir, ficar em silêncio, pedir aprovação e perguntar. Aprovações rejeitadas viram casos. Me mostre a lista antes de gravar.
+23. Portão de promoção: trocar a versão ativa de um agente ou o `OPENAI_MODEL_*` exige rodar a regressão; se ela piorar, a troca é recusada com o relatório.
+24. Revisão semanal: comando que sorteia N runs para o dono ler pela linha do tempo e rotular. Os rótulos ficam guardados e servem para calibrar o juiz.
+25. Atualizar a skill vertical-slice: toda fatia nova acrescenta casos de eval para o comportamento que cria.
+26. Atualizar o CLAUDE.md: tirar "evals de volume" do fora de escopo.
+27. Acrescentar ao verify-cycle:
+    - check 28: a linha do tempo de uma run não mostra conteúdo sem a flag;
+    - check 29: o replay de uma run gravada reproduz o mesmo desfecho sem chamar o modelo;
+    - check 30: uma queda forçada no acerto de cache gera alerta;
+    - check 31: uma 👎 grava `feedback.given`;
+    - check 32: uma tool `sensitive` pede aprovação, e a decisão não recebe o texto do agente;
+    - check 33: três negações seguidas escalam para a pessoa;
+    - check 34: uma versão de agente que piora a regressão não é promovida;
+    - check 35: um destino fora da lista do agente é recusado;
+    - check 36: um `@everyone` gerado pelo agente não notifica ninguém;
+    - check 37: o canário na saída é bloqueado e gera alerta;
+    - check 38: duas chamadas sensíveis na mesma run geram uma mensagem só, com o plano;
+    - check 39: nenhum trace sai para a OpenAI, e a run retomada depois de uma aprovação aparece no mesmo trace;
+    - check 40: uma rotina que lê conteúdo não confiável e tem tool `sensitive` sem aprovação é recusada no import;
+    - check 41: a concordância do juiz com os rótulos do dono aparece no relatório do eval.
     Rodar o verify-cycle (todos os checks), o `npm run eval` e o architecture-reviewer, e corrigir o que apontarem.
-27. Fechar: mover as entradas para [0.11.0] com a data, atualizar o roadmap e o log em .claude/memory.md, commit final e push da branch. Pare e me peça para abrir o PR.
+28. Fechar: mover as entradas para [0.11.0] com a data, atualizar o roadmap e o log em .claude/memory.md, commit final e push da branch. Pare e me peça para abrir o PR.
 
 ## Regras
 

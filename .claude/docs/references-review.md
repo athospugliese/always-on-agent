@@ -361,6 +361,28 @@ https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agent
 - **Verificação:** testar como uma pessoa, com automação de navegador; teste unitário e `curl` não bastaram.
 - **Limites:** evidência anedótica, sem taxa de sucesso; específico de código (git, navegador).
 
+### Harness design for long-running apps (24/03/2026)
+
+https://www.anthropic.com/engineering/harness-design-long-running-apps
+
+- **Desenho:** planejador, gerador e avaliador em sessões de horas. O avaliador interage com o app rodando (Playwright) e reprova o sprint se um critério ficar abaixo do limite.
+- **Autoavaliação:** "reliably skew[s] positive"; o juiz separado continua generoso, e "out of the box, Claude is a poor QA agent". O que funcionou: critérios explícitos e ponderados, exemplos-âncora com a nota detalhada, ajuste do prompt do juiz comparando o log dele com o julgamento do autor.
+- **Contrato antes do trabalho:** gerador e avaliador combinam o que é pronto e como verificar antes de escrever código.
+- **Custo:** game maker com um agente em 20 min e $9 contra 6 h e $200 com o harness; estação de áudio em 3 h 50 min e $124,70.
+- **Modelos:** reset de contexto saiu no Opus 4.5; sprints e avaliação por sprint no Opus 4.6. "Every component in a harness encodes an assumption about what the model can't do on its own." Tirar um componente por vez.
+- **Limites:** um autor, poucos prompts, uma run por exemplo, sem taxa de sucesso nem medida de concordância do juiz.
+
+### Effective context engineering for AI agents (29/09/2025)
+
+https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents
+
+- **Tese:** contexto é recurso finito, com "attention budget"; a recuperação cai aos poucos com mais tokens ("context rot"). Buscar o "smallest possible set of high-signal tokens".
+- **Prompt:** nem if-else frágil, nem vago; seções claras; poucos exemplos canônicos em vez de lista de casos extremos.
+- **Tools:** mínimas e sem sobreposição; "if a human engineer can't definitively say which tool should be used", o agente também não saberá.
+- **Recuperação:** identificadores leves e carga sob demanda, com metadados (caminho, nome, data) como sinal; híbrido com o que é pequeno e sempre relevante carregado antes.
+- **Tarefas longas:** compactação (ajustar primeiro por cobertura, depois por precisão; limpar resultados antigos de tool é a forma mais leve), notas estruturadas fora da janela, subagentes que devolvem um resumo de "often 1,000-2,000 tokens".
+- **Limites:** de 2025, centrado em Claude; os números de tamanho são observação, não regra.
+
 ### Conclusões
 
-Os nove levam à fatia 9 e a ajustes nas fatias 7, 8, 11, 12 e 14, conforme `coworkers-plan.md` §8.13. Os de 2026 sobre aprovação, autonomia e confiança contestam aprovar cada ação; mantemos a pessoa no nível `sensitive`, porque o nosso domínio (mensagens a pessoas, postagens externas) é mais difícil de conferir que código.
+Os onze levam à fatia 9 e a ajustes nas fatias 7, 8, 11, 12 e 14, conforme `coworkers-plan.md` §8.13. Os de 2026 sobre aprovação, autonomia e confiança contestam aprovar cada ação; mantemos a pessoa no nível `sensitive`, porque o nosso domínio (mensagens a pessoas, postagens externas) é mais difícil de conferir que código.
