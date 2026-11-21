@@ -1,3 +1,14 @@
+import type {
+  AgentId,
+  AgentVersionId,
+  ConversationId,
+  EventId,
+  OrgId,
+  PersonId,
+  RoutineId,
+  RunId,
+} from '../shared/ids';
+
 export type ModelCallUsage = Readonly<{
   inputTokens: number;
   cachedInputTokens: number;
@@ -28,7 +39,7 @@ export const finishedOutcome = (
 
 export type InitiatorKind = 'person' | 'routine' | 'handoff' | 'system';
 
-export type RunInitiator = Readonly<{ kind: InitiatorKind; id: string | null }>;
+export type RunInitiator = Readonly<{ kind: InitiatorKind; id: PersonId | RoutineId | null }>;
 
 export type RunCutKind =
   | 'responseBudget'
@@ -46,12 +57,12 @@ export type RunCut = Readonly<{ kind: RunCutKind; detail: string }>;
 
 export type RunUsageReceipt = Readonly<{
   id: string;
-  runId: string;
-  orgId: string;
-  agentId: string;
-  agentVersionId: string;
-  conversationId: string;
-  originEventId: string | null;
+  runId: RunId;
+  orgId: OrgId;
+  agentId: AgentId;
+  agentVersionId: AgentVersionId;
+  conversationId: ConversationId;
+  originEventId: EventId | null;
   model: string;
   modelCalls: number;
   inputTokens: number;
@@ -62,23 +73,23 @@ export type RunUsageReceipt = Readonly<{
   outcome: RunUsageOutcome;
   cuts: ReadonlyArray<RunCut>;
   initiatorKind: InitiatorKind;
-  initiatorId: string | null;
-  routineId: string | null;
+  initiatorId: PersonId | RoutineId | null;
+  routineId: RoutineId | null;
   occurrenceDueAt: Date | null;
 }>;
 
 export const usageReceipt = (
   run: Readonly<{
     id: string;
-    runId: string;
-    orgId: string;
-    agentId: string;
-    agentVersionId: string;
-    conversationId: string;
-    originEventId: string | null;
+    runId: RunId;
+    orgId: OrgId;
+    agentId: AgentId;
+    agentVersionId: AgentVersionId;
+    conversationId: ConversationId;
+    originEventId: EventId | null;
     model: string;
     initiator: RunInitiator;
-    routineId: string | null;
+    routineId: RoutineId | null;
     occurrenceDueAt: Date | null;
   }>,
   totals: RunUsageTotals,

@@ -3,18 +3,13 @@ import { and, eq, gte } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { routineAlerts, routines, timers } from '../db/schema';
-import { MEMORY_SCOPE_ORDER } from '../memory/memory.core';
-import { MEMORY_ACCESS_LEVELS, type Routine } from './routine.core';
+import { replyTargetSchema } from '../inbox/inbox.types';
+import { memoryAccessSchema, requiredFileSchema, type Routine } from './routine.core';
+import type { OrgId, RoutineId, TimerId } from '../shared/ids';
 
 type RoutineRow = typeof routines.$inferSelect;
 
-const targetSchema = z.object({ channel: z.string(), address: z.string() });
-const accessSchema = z.object({
-  org: z.enum(MEMORY_ACCESS_LEVELS),
-  agent: z.enum(MEMORY_ACCESS_LEVELS),
-  person: z.enum(MEMORY_ACCESS_LEVELS),
-});
-const requiredFilesSchema = z.array(z.object({ scope: z.enum(MEMORY_SCOPE_ORDER), path: z.string() }));
+const requiredFilesSchema = z.array(requiredFileSchema);
 
 const toRoutine = (row: RoutineRow): Routine => ({
   id: row.id,
@@ -26,11 +21,11 @@ const toRoutine = (row: RoutineRow): Routine => ({
   rrule: row.rrule,
   timezone: row.timezone,
   initialMessage: row.initialMessage,
-  replyTo: targetSchema.parse(row.replyTo),
-  alertTo: row.alertTo === null ? null : targetSchema.parse(row.alertTo),
+  replyTo: replyTargetSchema.parse(row.replyTo),
+  alertTo: row.alertTo === null ? null : replyTargetSchema.parse(row.alertTo),
   budgetUsd: row.budgetUsd,
   maxDurationMs: row.maxDurationMs,
-  memoryAccess: accessSchema.parse(row.memoryAccess),
+  memoryAccess: memoryAccessSchema.parse(row.memoryAccess),
   requiredFiles: requiredFilesSchema.parse(row.requiredFiles),
   allowedTools: row.allowedTools,
   allowedDestinations: row.allowedDestinations,
@@ -42,7 +37,7 @@ export type RoutineImport = Readonly<{
   routine: Routine;
   sourceHash: string;
   firstDueAt: Date | null;
-  timerId: string;
+  timerId: TimerId;
   now: Date;
 }>;
 
@@ -52,12 +47,12 @@ export type RoutineImportOutcome = 'created' | 'updated' | 'unchanged';
 export class RoutineRepository {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async findById(id: string, executor: Executor = this.db): Promise<Routine | null> {
+  async findById(id: RoutineId, executor: Executor = this.db): Promise<Routine | null> {
     const [row] = await executor.select().from(routines).where(eq(routines.id, id));
     return row === undefined ? null : toRoutine(row);
   }
 
-  async findBySlug(orgId: string, slug: string): Promise<Routine | null> {
+  async findBySlug(orgId: OrgId, slug: string): Promise<Routine | null> {
     const [row] = await this.db
       .select()
       .from(routines)
@@ -70,7 +65,7 @@ export class RoutineRepository {
     return rows.map(toRoutine);
   }
 
-  async timerAnchorOf(routineId: string): Promise<Date | null> {
+  async timerAnchorOf(routineId: RoutineId): Promise<Date | null> {
     const [row] = await this.db
       .select({ createdAt: timers.createdAt })
       .from(timers)
@@ -78,7 +73,7 @@ export class RoutineRepository {
     return row?.createdAt ?? null;
   }
 
-  async alertedSince(routineId: string, since: Date): Promise<ReadonlySet<number>> {
+  async alertedSince(routineId: RoutineId, since: Date): Promise<ReadonlySet<number>> {
     const rows = await this.db
       .select({ occurrenceDueAt: routineAlerts.occurrenceDueAt })
       .from(routineAlerts)
@@ -86,7 +81,7 @@ export class RoutineRepository {
     return new Set(rows.map((row) => row.occurrenceDueAt.getTime()));
   }
 
-  async recordAlert(executor: Executor, routineId: string, occurrenceDueAt: Date): Promise<boolean> {
+  async recordAlert(executor: Executor, routineId: RoutineId, occurrenceDueAt: Date): Promise<boolean> {
     const inserted = await executor
       .insert(routineAlerts)
       .values({ routineId, occurrenceDueAt })
@@ -137,7 +132,7 @@ export class RoutineRepository {
     });
   }
 
-  private async upsertTimer(executor: Executor, routineId: string, entry: RoutineImport): Promise<void> {
+  private async upsertTimer(executor: Executor, routineId: RoutineId, entry: RoutineImport): Promise<void> {
     const active = entry.routine.status === 'active' && entry.firstDueAt !== null;
     const timer = {
       orgId: entry.routine.orgId,

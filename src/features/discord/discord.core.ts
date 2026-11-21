@@ -1,14 +1,25 @@
 import { v5 } from 'uuid';
-import type { AgentIdentity } from '../../core/agents/agents.core';
-import { scopeForAgent } from '../../core/agents/agents.core';
-import { APPROVAL_DECIDED } from '../../core/approval/approval.core';
+import { scopeForAgent, type AgentIdentity } from '../../core/agents';
+import { APPROVAL_DECIDED } from '../../core/approval';
 import {
   CURRENT_SCHEMA_VERSION,
   MESSAGE_RECEIVED,
   type EventScope,
+  type IncomingDecision,
+  type IncomingMessage,
   type NewEvent,
-} from '../../core/inbox/inbox.types';
-import { err, ok, type Result } from '../../core/shared/result';
+} from '../../core/inbox';
+import {
+  approvalIdOf,
+  conversationIdOf,
+  err,
+  ok,
+  personIdOf,
+  type ApprovalId,
+  type ConversationId,
+  type PersonId,
+  type Result,
+} from '../../core/shared';
 
 export const DISCORD_SOURCE = 'discord';
 export const DISCORD_CHANNEL = 'discord';
@@ -17,10 +28,11 @@ export const DISCORD_AGENT_CHANNEL = 'discord-agent';
 const DISCORD_USER_NAMESPACE = 'b3f1c1f4-6d0a-4c7e-9a52-3f0d6f5d2a71';
 const DISCORD_CONVERSATION_NAMESPACE = '2a7c9d1e-5b84-4f36-9c02-8d1b7e4a6f55';
 
-export const personIdForDiscordUser = (discordUserId: string): string => v5(discordUserId, DISCORD_USER_NAMESPACE);
+export const personIdForDiscordUser = (discordUserId: string): PersonId =>
+  personIdOf(v5(discordUserId, DISCORD_USER_NAMESPACE));
 
-export const conversationIdForChannel = (channelId: string): string =>
-  v5(`discord:channel:${channelId}`, DISCORD_CONVERSATION_NAMESPACE);
+export const conversationIdForChannel = (channelId: string): ConversationId =>
+  conversationIdOf(v5(`discord:channel:${channelId}`, DISCORD_CONVERSATION_NAMESPACE));
 
 export type DiscordMessageSnapshot = Readonly<{
   messageId: string;
@@ -88,10 +100,19 @@ export const classifyMessage = (
 export const replyChannelFor = (isDirectMessage: boolean): string =>
   isDirectMessage ? DISCORD_CHANNEL : DISCORD_AGENT_CHANNEL;
 
+export const incomingMessageFor = (message: AddressedMessage, defaultAgentSlug: string): IncomingMessage => ({
+  provider: DISCORD_SOURCE,
+  externalAuthorId: message.authorId,
+  fallbackPersonId: personIdForDiscordUser(message.authorId),
+  text: message.text,
+  defaultAgentSlug,
+  toEvent: (agent, personId) => messageEventFor(message, agent, personId),
+});
+
 export const messageEventFor = (
   message: AddressedMessage,
   agent: AgentIdentity,
-  personId: string | null,
+  personId: PersonId | null,
 ): NewEvent => {
   const payload: MessageReceivedPayload = {
     messageId: message.messageId,
@@ -127,9 +148,9 @@ export const parseDiscordConfig = (env: Readonly<Record<string, string | undefin
 
 const APPROVAL_PREFIX = 'approval';
 
-export type ApprovalButton = Readonly<{ approvalId: string; verdict: 'approved' | 'rejected' }>;
+export type ApprovalButton = Readonly<{ approvalId: ApprovalId; verdict: 'approved' | 'rejected' }>;
 
-export const approvalCustomId = (approvalId: string, verdict: 'approved' | 'rejected'): string =>
+export const approvalCustomId = (approvalId: ApprovalId, verdict: 'approved' | 'rejected'): string =>
   `${APPROVAL_PREFIX}:${approvalId}:${verdict}`;
 
 export const parseApprovalCustomId = (customId: string): ApprovalButton | null => {
@@ -137,7 +158,7 @@ export const parseApprovalCustomId = (customId: string): ApprovalButton | null =
   if (prefix !== APPROVAL_PREFIX || approvalId === undefined || approvalId === '') {
     return null;
   }
-  return verdict === 'approved' || verdict === 'rejected' ? { approvalId, verdict } : null;
+  return verdict === 'approved' || verdict === 'rejected' ? { approvalId: approvalIdOf(approvalId), verdict } : null;
 };
 
 export type ApprovalInteraction = Readonly<{
@@ -182,4 +203,9 @@ export const approvalEventFor = (
       address: interaction.channelId,
     },
   },
+});
+
+export const incomingDecisionFor = (interaction: ApprovalInteraction, button: ApprovalButton): IncomingDecision => ({
+  approvalId: button.approvalId,
+  toEvent: (scope) => approvalEventFor(interaction, button, scope),
 });

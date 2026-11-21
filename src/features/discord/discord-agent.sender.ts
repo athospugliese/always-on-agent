@@ -6,8 +6,8 @@ import {
   ChannelType,
   type Webhook,
 } from 'discord.js';
-import type { ChannelSender, Delivery, DeliveryError } from '../../core/registry/channel.registry';
-import { err, ok, type Result } from '../../core/shared/result';
+import type { ChannelSender, Delivery, DeliveryError } from '../../core/outbox';
+import { err, ok, type ApprovalId, type Result } from '../../core/shared';
 
 type WebhookLookupError = DeliveryError | Readonly<{ kind: 'noWebhookChannel'; reason: string }>;
 import { approvalCustomId, DISCORD_AGENT_CHANNEL } from './discord.core';
@@ -33,7 +33,7 @@ export class DiscordAgentSender implements ChannelSender {
     return this.post(delivery, [], null);
   }
 
-  async sendApprovalRequest(delivery: Delivery, approvalId: string): Promise<Result<void, DeliveryError>> {
+  async sendApprovalRequest(delivery: Delivery, approvalId: ApprovalId): Promise<Result<void, DeliveryError>> {
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(approvalCustomId(approvalId, 'approved'))
@@ -50,7 +50,7 @@ export class DiscordAgentSender implements ChannelSender {
   private async post(
     delivery: Delivery,
     components: ReadonlyArray<ActionRowBuilder<ButtonBuilder>>,
-    approvalId: string | null,
+    approvalId: ApprovalId | null,
   ): Promise<Result<void, DeliveryError>> {
     const webhook = await this.webhookFor(delivery.address);
     if (!webhook.ok) {

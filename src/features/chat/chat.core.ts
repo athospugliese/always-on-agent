@@ -1,9 +1,6 @@
 import { z } from 'zod';
-import { type EventInput, type InboxEvent } from '../../core/inbox/inbox.types';
-import type { EventDescribeError } from '../../core/registry/event.router';
-import { err, ok, type Result } from '../../core/shared/result';
-
-export const MAX_MESSAGE_LENGTH = 2000;
+import type { EventDescribeError, EventInput, InboxEvent } from '../../core/inbox';
+import { err, ok, type Result } from '../../core/shared';
 
 const messagePayload = z.object({
   channelId: z.string().min(1),

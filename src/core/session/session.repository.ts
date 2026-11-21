@@ -7,16 +7,17 @@ import { sessionItems, sessions } from '../db/schema';
 import { parsePauseReason, type PauseReason } from '../guards/budget.core';
 import type { SessionState } from '../worker/worker.core';
 import type { EventScope, InboxKey } from '../inbox/inbox.types';
+import { sessionIdOf, type AgentId, type ConversationId, type SessionId } from '../shared/ids';
 
 @Injectable()
 export class SessionRepository {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async openFor(scope: EventScope): Promise<string> {
+  async openFor(scope: EventScope): Promise<SessionId> {
     await this.db
       .insert(sessions)
       .values({
-        id: randomUUID(),
+        id: sessionIdOf(randomUUID()),
         orgId: scope.orgId,
         agentId: scope.agentId,
         conversationId: scope.conversationId,
@@ -39,7 +40,7 @@ export class SessionRepository {
 
   async openStateFor(
     scope: EventScope,
-  ): Promise<Readonly<{ id: string; pendingState: string | null; pauseReason: PauseReason | null }>> {
+  ): Promise<Readonly<{ id: SessionId; pendingState: string | null; pauseReason: PauseReason | null }>> {
     const id = await this.openFor(scope);
     const [row] = await this.db
       .select({ status: sessions.status, pendingState: sessions.pendingState, pauseReason: sessions.pauseReason })
@@ -52,7 +53,7 @@ export class SessionRepository {
     };
   }
 
-  async isPaused(agentId: string, conversationId: string): Promise<boolean> {
+  async isPaused(agentId: AgentId, conversationId: ConversationId): Promise<boolean> {
     const [row] = await this.db
       .select({ status: sessions.status })
       .from(sessions)
@@ -60,7 +61,7 @@ export class SessionRepository {
     return row !== undefined;
   }
 
-  async setState(executor: Executor, sessionId: string, state: SessionState): Promise<void> {
+  async setState(executor: Executor, sessionId: SessionId, state: SessionState): Promise<void> {
     await executor
       .update(sessions)
       .set({
@@ -77,7 +78,7 @@ export class SessionRepository {
     return and(eq(sessions.agentId, key.agentId), eq(sessions.conversationId, key.conversationId));
   }
 
-  async setPending(executor: Executor, sessionId: string, pendingState: string | null): Promise<void> {
+  async setPending(executor: Executor, sessionId: SessionId, pendingState: string | null): Promise<void> {
     await executor
       .update(sessions)
       .set({
@@ -89,7 +90,7 @@ export class SessionRepository {
       .where(eq(sessions.id, sessionId));
   }
 
-  async loadItems(sessionId: string): Promise<ReadonlyArray<AgentInputItem>> {
+  async loadItems(sessionId: SessionId): Promise<ReadonlyArray<AgentInputItem>> {
     const rows = await this.db
       .select({ item: sessionItems.item })
       .from(sessionItems)
@@ -98,7 +99,7 @@ export class SessionRepository {
     return rows.map((row) => row.item as AgentInputItem);
   }
 
-  async append(executor: Executor, sessionId: string, items: ReadonlyArray<AgentInputItem>): Promise<void> {
+  async append(executor: Executor, sessionId: SessionId, items: ReadonlyArray<AgentInputItem>): Promise<void> {
     if (items.length === 0) {
       return;
     }
@@ -116,7 +117,7 @@ export class SessionRepository {
     await executor.update(sessions).set({ updatedAt: sql`now()` }).where(eq(sessions.id, sessionId));
   }
 
-  async removeLast(executor: Executor, sessionId: string, count: number): Promise<void> {
+  async removeLast(executor: Executor, sessionId: SessionId, count: number): Promise<void> {
     if (count === 0) {
       return;
     }
@@ -127,7 +128,7 @@ export class SessionRepository {
   }
 
 
-  async clear(executor: Executor, sessionId: string): Promise<void> {
+  async clear(executor: Executor, sessionId: SessionId): Promise<void> {
     await executor.delete(sessionItems).where(eq(sessionItems.sessionId, sessionId));
   }
 }

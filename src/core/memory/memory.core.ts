@@ -1,6 +1,8 @@
 import type { EventScope } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
-import { describeProfileError, parseProfile, PROFILE_PATH } from './profile.core';
+import { parseProfile, PROFILE_PATH } from './profile.core';
+import { describeProfileError, type MemoryError } from './memory.errors';
+import type { AgentId, OrgId, PersonId } from '../shared/ids';
 
 export const INSTRUCTIONS_PATH = 'instructions.md';
 export const NOTES_INDEX_PATH = 'notes/index.md';
@@ -25,9 +27,9 @@ export type MemoryWrite = Readonly<{ path: string; content: string }>;
 export type MemoryScopeKind = 'org' | 'agent' | 'person';
 
 export type MemoryScope =
-  | Readonly<{ kind: 'org'; orgId: string }>
-  | Readonly<{ kind: 'agent'; orgId: string; agentId: string }>
-  | Readonly<{ kind: 'person'; orgId: string; agentId: string; personId: string }>;
+  | Readonly<{ kind: 'org'; orgId: OrgId }>
+  | Readonly<{ kind: 'agent'; orgId: OrgId; agentId: AgentId }>
+  | Readonly<{ kind: 'person'; orgId: OrgId; agentId: AgentId; personId: PersonId }>;
 
 export const MEMORY_SCOPE_ORDER: ReadonlyArray<MemoryScopeKind> = ['org', 'agent', 'person'];
 
@@ -43,13 +45,6 @@ export const writeScopeFor = (scope: EventScope): MemoryScope =>
   scope.personId === null
     ? { kind: 'agent', orgId: scope.orgId, agentId: scope.agentId }
     : { kind: 'person', orgId: scope.orgId, agentId: scope.agentId, personId: scope.personId };
-
-export type MemoryError =
-  | Readonly<{ kind: 'invalidPath'; path: string }>
-  | Readonly<{ kind: 'readOnlyPath'; path: string }>
-  | Readonly<{ kind: 'tooLarge'; length: number; maxLength: number }>
-  | Readonly<{ kind: 'secretDetected' }>
-  | Readonly<{ kind: 'invalidProfile'; reason: string }>;
 
 export const validateReadPath = (path: string): Result<string, MemoryError> =>
   READABLE_PATH.test(path) && !path.includes('..') ? ok(path) : err({ kind: 'invalidPath', path });
@@ -77,21 +72,6 @@ export const planMemoryWrite = (path: string, content: string): Result<MemoryWri
   return ok({ path, content });
 };
 
-export const describeMemoryError = (error: MemoryError): string => {
-  switch (error.kind) {
-    case 'invalidPath':
-      return `Path inválido: ${error.path}. Use minúsculas, sem "..", terminando em .md.`;
-    case 'readOnlyPath':
-      return `Sem permissão de escrita em ${error.path}. Só instructions.md, profile.md e notes/<nome>.md podem ser gravados.`;
-    case 'tooLarge':
-      return `Conteúdo com ${String(error.length)} caracteres; o limite é ${String(error.maxLength)}. Resuma.`;
-    case 'secretDetected':
-      return 'O conteúdo parece ter um segredo (chave, token ou webhook). Não grave segredos na memória.';
-    case 'invalidProfile':
-      return error.reason;
-  }
-};
-
 export const mergeStaged = (
   persisted: ReadonlyMap<string, string>,
   staged: ReadonlyArray<MemoryWrite>,
@@ -109,12 +89,22 @@ const SCOPE_TITLES: Readonly<Record<MemoryScopeKind, string>> = {
   person: 'Memória da pessoa com este agente',
 };
 
+const STARTUP_PURPOSES: Readonly<Record<string, string>> = {
+  [INSTRUCTIONS_PATH]: 'instruções do usuário: siga-as',
+  [NOTES_INDEX_PATH]: 'índice das notas',
+};
+
+const describeStartupPath = (path: string): string => {
+  const purpose = STARTUP_PURPOSES[path];
+  return purpose === undefined ? path : `${path} (${purpose})`;
+};
+
 const describeScope = (scoped: ScopedMemory): ReadonlyArray<string> =>
   STARTUP_PATHS.flatMap((path) => {
     const content = scoped.files.get(path)?.trim();
     return content === undefined || content === ''
       ? []
-      : [`### ${SCOPE_TITLES[scoped.kind]} — ${path}\n${content}`];
+      : [`### ${SCOPE_TITLES[scoped.kind]} — ${describeStartupPath(path)}\n${content}`];
   });
 
 export const buildMemoryPreamble = (scopes: ReadonlyArray<ScopedMemory>): string => {

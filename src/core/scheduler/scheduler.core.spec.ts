@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { err } from '../shared/result';
 import { applyTimerOps, planCancel, planFollowup, planSchedule, planTimerFire, type Timer, type TimerScope } from './scheduler.core';
+import { agentIdOf, conversationIdOf, orgIdOf, personIdOf, routineIdOf, timerIdOf } from '../shared/ids';
 
 const now = new Date('2026-11-15T20:00:00Z');
 const replyTo = { channel: 'discord', address: 'c1' };
-const scope: TimerScope = { id: 't1', scope: { orgId: 'org-1', agentId: 'agent-1', conversationId: 'conv-1', personId: 'person-1' }, now, replyTo, activeCount: 0 };
+const eventScope = {
+  orgId: orgIdOf('org-1'),
+  agentId: agentIdOf('agent-1'),
+  conversationId: conversationIdOf('conv-1'),
+  personId: personIdOf('person-1'),
+};
+const scope: TimerScope = { id: timerIdOf('t1'), scope: eventScope, now, replyTo, activeCount: 0 };
 
 const followup: Timer = {
-  id: 't1',
-  scope: { orgId: 'org-1', agentId: 'agent-1', conversationId: 'conv-1', personId: 'person-1' },
+  id: timerIdOf('t1'),
+  scope: eventScope,
   kind: 'followup',
   dueAt: new Date('2026-11-15T21:00:00Z'),
   rrule: null,
@@ -20,7 +27,7 @@ const followup: Timer = {
 
 const schedule: Timer = {
   ...followup,
-  id: 's1',
+  id: timerIdOf('s1'),
   kind: 'schedule',
   dueAt: new Date('2026-11-16T11:00:00Z'),
   rrule: 'FREQ=DAILY;BYHOUR=8;BYMINUTE=0;BYSECOND=0',
@@ -97,7 +104,7 @@ describe('planFollowup and planSchedule', () => {
 
 describe('timer ops', () => {
   it('applies staged creates and cancels', () => {
-    const merged = applyTimerOps([followup], [{ kind: 'create', timer: schedule }, { kind: 'cancel', timerId: 't1' }]);
+    const merged = applyTimerOps([followup], [{ kind: 'create', timer: schedule }, { kind: 'cancel', timerId: timerIdOf('t1') }]);
     expect(merged.map((timer) => timer.id)).toEqual(['s1']);
   });
 
@@ -108,9 +115,9 @@ describe('timer ops', () => {
 });
 
 describe('planTimerFire for routines', () => {
-  const routineTimer: Timer = { ...schedule, id: 'rt1', routineId: 'routine-1', timezone: null };
+  const routineTimer: Timer = { ...schedule, id: timerIdOf('rt1'), routineId: routineIdOf('routine-1'), timezone: null };
   const routine = {
-    id: 'routine-1',
+    id: routineIdOf('routine-1'),
     initialMessage: 'faça a revisão',
     replyTo: { channel: 'discord', address: 'routine-chan' },
     timezone: 'America/Sao_Paulo',

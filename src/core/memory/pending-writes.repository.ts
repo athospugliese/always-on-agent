@@ -4,6 +4,7 @@ import type { Executor } from '../db/db.module';
 import { pendingMemoryWrites } from '../db/schema';
 import type { MemoryScope, MemoryWrite } from './memory.core';
 import { scopeOfStored } from './pending-writes.core';
+import type { RunId } from '../shared/ids';
 
 export type PendingWrite = Readonly<{ id: string; scope: MemoryScope; write: MemoryWrite; createdAt: Date }>;
 
@@ -11,7 +12,7 @@ export type PendingWrite = Readonly<{ id: string; scope: MemoryScope; write: Mem
 export class PendingWritesRepository {
   async insert(
     executor: Executor,
-    runId: string,
+    runId: RunId,
     scope: MemoryScope,
     writes: ReadonlyArray<MemoryWrite>,
     newId: () => string,
@@ -33,7 +34,7 @@ export class PendingWritesRepository {
     );
   }
 
-  async lockPending(executor: Executor, runId: string): Promise<ReadonlyArray<PendingWrite>> {
+  async lockPending(executor: Executor, runId: RunId): Promise<ReadonlyArray<PendingWrite>> {
     const rows = await executor
       .select()
       .from(pendingMemoryWrites)

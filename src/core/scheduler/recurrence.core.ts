@@ -1,10 +1,6 @@
 import { RRule, type Options } from 'rrule';
 import { err, ok, type Result } from '../shared/result';
-
-export type RecurrenceError =
-  | Readonly<{ kind: 'invalidTimezone'; timezone: string }>
-  | Readonly<{ kind: 'invalidRrule'; rrule: string; reason: string }>
-  | Readonly<{ kind: 'unsupportedFrequency'; rrule: string }>;
+import type { RecurrenceError } from './scheduler.errors';
 
 const ALLOWED_FREQUENCIES: ReadonlySet<number> = new Set([RRule.DAILY, RRule.WEEKLY, RRule.MONTHLY]);
 
@@ -96,17 +92,6 @@ export const nextOccurrence = (
   const rule = new RRule({ ...options.value, dtstart: toWallTime(anchor, timezone) });
   const next = rule.after(toWallTime(after, timezone), false);
   return ok(next === null ? null : fromWallTime(next, timezone));
-};
-
-export const describeRecurrenceError = (error: RecurrenceError): string => {
-  switch (error.kind) {
-    case 'invalidTimezone':
-      return `Timezone inválido: ${error.timezone}. Use um nome IANA, como America/Sao_Paulo.`;
-    case 'invalidRrule':
-      return `RRULE inválida (${error.rrule}): ${error.reason}.`;
-    case 'unsupportedFrequency':
-      return `Frequência não suportada em ${error.rrule}. Use FREQ=DAILY, WEEKLY ou MONTHLY.`;
-  }
 };
 
 export const occurrencesBetween = (

@@ -18,8 +18,10 @@ export const truncateText = (text: string, limit: number = MAX_TOOL_OUTPUT_BYTES
   if (bytes.length <= limit) {
     return text;
   }
-  const kept = decoder.decode(bytes.subarray(0, limit)).replace(/�+$/u, '');
-  return `${kept}\n\n${truncationNotice(bytes.length, limit)}`;
+  const notice = `\n\n${truncationNotice(bytes.length, limit)}`;
+  const room = Math.max(0, limit - encoder.encode(notice).length);
+  const kept = decoder.decode(bytes.subarray(0, room)).replace(/�+$/u, '');
+  return `${kept}${notice}`;
 };
 
 const truncateOutput = (output: unknown, limit: number): unknown => {

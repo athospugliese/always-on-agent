@@ -1,18 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { AgentRepository } from '../agents/agent.repository';
-import { describeAgentLookupError } from '../agents/agents.core';
+import { describeAgentLookupError } from '../agents/agents.errors';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
 import { PersonTimezoneService } from '../memory/person-timezone.service';
 import { err, ok, type Result } from '../shared/result';
-import {
-  describeRoutineDefinitionError,
-  describeRoutineImportError,
-  parseRoutineDefinition,
-  planRoutineImport,
-} from './routine-definition.core';
+import { parseRoutineDefinition, planRoutineImport } from './routine-definition.core';
+import { describeRoutineDefinitionError, describeRoutineImportError } from './routines.errors';
 import { RoutineRepository, type RoutineImportOutcome } from './routine.repository';
+import { routineIdOf, timerIdOf, type OrgId, type PersonId } from '../shared/ids';
 
 export type RoutineImportResult = Readonly<{ slug: string; outcome: RoutineImportOutcome }>;
 
@@ -27,8 +24,8 @@ export class RoutineImportService {
 
   async importFile(
     raw: string,
-    orgId: string,
-    ownerPersonId: string,
+    orgId: OrgId,
+    ownerPersonId: PersonId,
     now: Date,
   ): Promise<Result<RoutineImportResult, string>> {
     const definition = parseRoutineDefinition(raw);
@@ -45,7 +42,7 @@ export class RoutineImportService {
     }
     const existing = await this.routines.findBySlug(orgId, definition.value.slug);
     const planned = planRoutineImport(definition.value, {
-      routineId: existing?.id ?? randomUUID(),
+      routineId: existing?.id ?? routineIdOf(randomUUID()),
       orgId,
       agentId: agent.id,
       conversationId: agent.homeConversationId,
@@ -62,7 +59,7 @@ export class RoutineImportService {
       routine: planned.value.routine,
       sourceHash: createHash('sha256').update(raw).digest('hex'),
       firstDueAt: planned.value.firstDueAt,
-      timerId: randomUUID(),
+      timerId: timerIdOf(randomUUID()),
       now,
     });
     return ok({ slug: definition.value.slug, outcome });

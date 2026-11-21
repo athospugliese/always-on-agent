@@ -2,6 +2,7 @@ import type { InboxEvent, ReplyTarget } from '../inbox/inbox.types';
 import { z } from 'zod';
 import { assertNever } from '../shared/assert-never';
 import type { ControlIntent } from './control.core';
+import type { AgentId } from '../shared/ids';
 
 export type Controls = Readonly<{ orgPaused: boolean; orgReadOnly: boolean; agentPaused: boolean; agentReadOnly: boolean }>;
 
@@ -13,15 +14,15 @@ export const isReadOnly = (controls: Controls): boolean => controls.orgReadOnly 
 
 export type ControlEffect =
   | Readonly<{ kind: 'run'; intent: 'none' | 'continue' }>
-  | Readonly<{ kind: 'stop'; agentId: string; anyConversation: boolean }>
+  | Readonly<{ kind: 'stop'; agentId: AgentId; anyConversation: boolean }>
   | Readonly<{ kind: 'org'; flag: ControlFlag; value: boolean }>
-  | Readonly<{ kind: 'agent'; agentId: string; flag: ControlFlag; value: boolean }>
+  | Readonly<{ kind: 'agent'; agentId: AgentId; flag: ControlFlag; value: boolean }>
   | Readonly<{ kind: 'unknownAgent'; target: string }>;
 
 export const planControl = (
   decision: Readonly<{ intent: ControlIntent; target: string | null }>,
-  eventAgentId: string,
-  resolveTarget: (slug: string) => string | null,
+  eventAgentId: AgentId,
+  resolveTarget: (slug: string) => AgentId | null,
 ): ControlEffect => {
   const targetId = decision.target === null ? eventAgentId : resolveTarget(decision.target);
   if (decision.target !== null && targetId === null) {

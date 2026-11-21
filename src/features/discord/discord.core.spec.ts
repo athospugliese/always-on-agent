@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentIdentity } from '../../core/agents/agents.core';
-import { err } from '../../core/shared/result';
+import type { AgentIdentity } from '../../core/agents';
+import { agentIdOf, approvalIdOf, conversationIdOf, err, orgIdOf, personIdOf } from '../../core/shared';
 import {
   approvalCustomId,
   approvalEventFor,
   classifyApproval,
   classifyMessage,
   conversationIdForChannel,
+  incomingDecisionFor,
+  incomingMessageFor,
   isPermanentDiscordError,
   messageEventFor,
   parseApprovalCustomId,
@@ -19,12 +21,12 @@ const owner = '100000000000000001';
 const bot = '999';
 
 const agent: AgentIdentity = {
-  id: 'agent-1',
-  orgId: 'org-1',
+  id: agentIdOf('agent-1'),
+  orgId: orgIdOf('org-1'),
   slug: 'ferro',
   displayName: 'Ferrobô',
   avatarUrl: null,
-  homeConversationId: 'home-1',
+  homeConversationId: conversationIdOf('home-1'),
   status: 'active',
 };
 
@@ -123,6 +125,25 @@ describe('messageEventFor', () => {
   });
 });
 
+describe('incomingMessageFor', () => {
+  it('hands the core who wrote, what was written and how to build the event', () => {
+    const addressed = classifyMessage(message, owner, bot);
+    if (!addressed.ok) {
+      throw new Error('fixture should be addressed to the bot');
+    }
+    const incoming = incomingMessageFor(addressed.value, 'ferro');
+    expect(incoming).toMatchObject({
+      provider: 'discord',
+      externalAuthorId: owner,
+      fallbackPersonId: personIdForDiscordUser(owner),
+      text: 'oi',
+      defaultAgentSlug: 'ferro',
+    });
+    const linked = personIdOf('linked-person');
+    expect(incoming.toEvent(agent, linked)).toEqual(messageEventFor(addressed.value, agent, linked));
+  });
+});
+
 describe('stripBotMention', () => {
   it('removes both mention formats', () => {
     expect(stripBotMention(`<@!${bot}> a <@${bot}>`, bot)).toBe('a');
@@ -147,7 +168,7 @@ describe('approval buttons', () => {
   };
 
   it('round trips the custom id', () => {
-    expect(parseApprovalCustomId(approvalCustomId('ap-1', 'approved'))).toEqual({
+    expect(parseApprovalCustomId(approvalCustomId(approvalIdOf('ap-1'), 'approved'))).toEqual({
       approvalId: 'ap-1',
       verdict: 'approved',
     });
@@ -158,9 +179,9 @@ describe('approval buttons', () => {
   it('turns an owner click into an approval.decided event on the scope of the approval', () => {
     const button = classifyApproval(interaction, owner);
     const scope = {
-      orgId: 'org-1',
-      agentId: 'agent-1',
-      conversationId: 'conv-1',
+      orgId: orgIdOf('org-1'),
+      agentId: agentIdOf('agent-1'),
+      conversationId: conversationIdOf('conv-1'),
       personId: personIdForDiscordUser(owner),
     };
     expect(button.ok && approvalEventFor(interaction, button.value, scope)).toEqual({
@@ -176,6 +197,22 @@ describe('approval buttons', () => {
         replyTo: { channel: 'discord-agent', address: 'c1' },
       },
     });
+  });
+
+  it('hands the core the approval and how to build the decision event on its scope', () => {
+    const button = classifyApproval(interaction, owner);
+    if (!button.ok) {
+      throw new Error('fixture should be an owner click');
+    }
+    const scope = {
+      orgId: orgIdOf('org-1'),
+      agentId: agentIdOf('agent-1'),
+      conversationId: conversationIdOf('conv-1'),
+      personId: personIdForDiscordUser(owner),
+    };
+    const decision = incomingDecisionFor(interaction, button.value);
+    expect(decision.approvalId).toBe(approvalIdOf('ap-1'));
+    expect(decision.toEvent(scope)).toEqual(approvalEventFor(interaction, button.value, scope));
   });
 
   it('ignores clicks from anyone else', () => {

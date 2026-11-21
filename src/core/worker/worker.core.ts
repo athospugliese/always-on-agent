@@ -2,9 +2,17 @@ import { latestWrites, type MemoryWrite } from '../memory/memory.core';
 import { z } from 'zod';
 import type { ApprovalRequest } from '../approval/approval.core';
 import type { PauseReason } from '../guards/budget.core';
-import type { ReplyTarget } from '../inbox/inbox.types';
+import { replyTargetSchema, type ReplyTarget } from '../inbox/inbox.types';
 import type { TimerOp } from '../scheduler/scheduler.core';
-import type { OutboxDraft } from '../outbox/outbox.core';
+import type { OutboxDraft } from '../outbox/outbox.types';
+import {
+  agentVersionIdSchema,
+  approvalIdOf,
+  routineIdOf,
+  type AgentVersionId,
+  type ApprovalId,
+  type RoutineId,
+} from '../shared/ids';
 
 export type RunFailureKind =
   | 'maxTurns'
@@ -94,7 +102,7 @@ export const planRunOutcome = (outcome: RunOutcome, attempts: number, maxAttempt
 export const maxAttemptsOf = (attempts: ReadonlyArray<number>): number => Math.max(0, ...attempts);
 
 export type PendingApprovalRow = Readonly<{
-  id: string;
+  id: ApprovalId;
   callId: string;
   toolName: string;
   arguments: unknown;
@@ -109,21 +117,17 @@ export type DeferralPlan = Readonly<{
 
 const pendingStateSchema = z.object({
   state: z.string(),
-  callIds: z.array(z.string()),
-  replyTo: z.object({ channel: z.string(), address: z.string() }).nullable(),
-  agentVersionId: z.string().min(1),
-  routineId: z.string().nullable().default(null),
-  deliveryWrites: z.array(z.object({ path: z.string(), content: z.string() })).default([]),
+  callIds: z.array(z.string()).readonly(),
+  replyTo: replyTargetSchema.nullable(),
+  agentVersionId: agentVersionIdSchema,
+  routineId: z.string().transform(routineIdOf).nullable().default(null),
+  deliveryWrites: z
+    .array(z.object({ path: z.string(), content: z.string() }))
+    .readonly()
+    .default([]),
 });
 
-export type PendingState = Readonly<{
-  state: string;
-  callIds: ReadonlyArray<string>;
-  replyTo: ReplyTarget | null;
-  agentVersionId: string;
-  routineId: string | null;
-  deliveryWrites: ReadonlyArray<MemoryWrite>;
-}>;
+export type PendingState = Readonly<z.infer<typeof pendingStateSchema>>;
 
 export const encodePendingState = (pending: PendingState): string => JSON.stringify(pending);
 
@@ -139,17 +143,17 @@ export const decodePendingState = (raw: string): PendingState | null => {
 export const planDeferral = (
   state: string,
   requests: ReadonlyArray<ApprovalRequest>,
-  ids: ReadonlyArray<string>,
+  ids: ReadonlyArray<ApprovalId>,
   replyTo: ReplyTarget | null,
   now: Date,
   ttlMs: number,
   describe: (request: ApprovalRequest) => string,
-  agentVersionId: string,
-  routineId: string | null = null,
+  agentVersionId: AgentVersionId,
+  routineId: RoutineId | null = null,
   deliveryWrites: ReadonlyArray<MemoryWrite> = [],
 ): DeferralPlan => {
   const approvals = requests.map((request, index) => ({
-    id: ids[index] ?? `${request.callId}-approval`,
+    id: ids[index] ?? approvalIdOf(`${request.callId}-approval`),
     callId: request.callId,
     toolName: request.toolName,
     arguments: request.arguments,

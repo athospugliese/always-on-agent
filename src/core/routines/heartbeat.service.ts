@@ -12,6 +12,7 @@ import { RunUsageRepository } from '../usage/run-usage.repository';
 import { dueOccurrences, heartbeatWindow, missedOccurrences, missedRoutineAlert } from './heartbeat.core';
 import type { Routine } from './routine.core';
 import { RoutineRepository } from './routine.repository';
+import { runIdOf } from '../shared/ids';
 
 @Injectable()
 export class HeartbeatService {
@@ -86,7 +87,7 @@ export class HeartbeatService {
         await this.outbox.insertDrafts(
           tx,
           { orgId: routine.orgId, agentId: routine.agentId, conversationId: routine.conversationId, personId: routine.ownerPersonId },
-          randomUUID(),
+          runIdOf(randomUUID()),
           [{ channel: target.channel, kind: 'message', body: { address: target.address, text: missedRoutineAlert(routine.slug, occurrence, timezone) } }],
           identity,
           false,

@@ -27,9 +27,11 @@ import { MemoryRepository } from './memory/memory.repository';
 import { DispatcherProcessor } from './outbox/dispatcher.processor';
 import { DispatcherService } from './outbox/dispatcher.service';
 import { OutboxRepository } from './outbox/outbox.repository';
-import { ChannelRegistry } from './registry/channel.registry';
-import { EventRouter } from './registry/event.router';
-import { ToolRegistry } from './registry/tool.registry';
+import { ChannelRegistry } from './outbox/channel.registry';
+import { EventRouter } from './inbox/event.router';
+import { AgentToolsAudit } from './tools/agent-tools.audit';
+import { BUILTIN_TOOLS } from './tools/builtin';
+import { ToolRegistry } from './tools/tool.registry';
 import { SessionRepository } from './session/session.repository';
 import { SchedulerProcessor } from './scheduler/scheduler.processor';
 import { SchedulerService } from './scheduler/scheduler.service';
@@ -81,6 +83,7 @@ const DISPATCH_INTERVAL_MS = 2_000;
     AgentRepository,
     OrgRepository,
     ToolRegistry,
+    AgentToolsAudit,
     EventRouter,
     ChannelRegistry,
     InboxRepository,
@@ -111,9 +114,6 @@ const DISPATCH_INTERVAL_MS = 2_000;
     ToolRegistry,
     EventRouter,
     ChannelRegistry,
-    AgentRepository,
-    OrgRepository,
-    ApprovalRepository,
     RoutineRepository,
     PersonTimezoneService,
   ],
@@ -123,11 +123,13 @@ export class CoreModule implements OnModuleInit, OnApplicationBootstrap {
     private readonly trigger: TriggerService,
     private readonly sweeper: SweepService,
     private readonly router: EventRouter,
+    private readonly tools: ToolRegistry,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   onModuleInit(): void {
     this.router.register({ kind: OUTBOX_FAILED, describe: describeDeliveryFailure });
+    this.tools.register(...BUILTIN_TOOLS);
   }
 
   async onApplicationBootstrap(): Promise<void> {

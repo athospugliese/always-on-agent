@@ -1,6 +1,7 @@
 import { INSTRUCTIONS_PATH, NOTES_INDEX_PATH } from './core/memory/memory.core';
 import { err, ok, type Result } from './core/shared/result';
 import { personIdForDiscordUser } from './features/discord/discord.core';
+import type { PersonId } from './core/shared/ids';
 
 export type SeedFile = Readonly<{ path: string; content: string }>;
 
@@ -14,7 +15,7 @@ export const OWNER_DISPLAY_NAME = 'Dono';
 export const AGENTS_DIRECTORY = 'agents';
 export const ROUTINES_DIRECTORY = 'routines';
 
-export type SeedOwner = Readonly<{ discordUserId: string; personId: string }>;
+export type SeedOwner = Readonly<{ discordUserId: string; personId: PersonId }>;
 export type SeedError = Readonly<{ kind: 'missingOwner'; message: string }>;
 
 const argumentValue = (argv: ReadonlyArray<string>, name: string): string | undefined => {

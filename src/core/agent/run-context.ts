@@ -7,10 +7,12 @@ import {
   type MemoryScope,
   type MemoryWrite,
 } from '../memory/memory.core';
-import type { OutboxDraft } from '../outbox/outbox.core';
-import { checkWriteAccess, readableScopes, type MemoryAccess, type MemoryAccessError } from '../routines/routine.core';
+import type { OutboxDraft } from '../outbox/outbox.types';
+import { checkWriteAccess, readableScopes } from '../routines/routine.core';
+import type { MemoryAccessError } from '../routines/routines.errors';
 import { applyTimerOps, type Timer, type TimerOp } from '../scheduler/scheduler.core';
 import type { Result } from '../shared/result';
+import type { RunScope, ToolRunContext } from '../tools/tool-context.types';
 
 export interface MemoryStore {
   load(scope: MemoryScope, paths: ReadonlyArray<string>): Promise<ReadonlyMap<string, string>>;
@@ -21,22 +23,14 @@ export interface TimerStore {
   listActive(key: InboxKey): Promise<ReadonlyArray<Timer>>;
 }
 
-export type RunScope = Readonly<{
-  event: EventScope;
-  runId: string;
-  now: Date;
-  timezone: string;
-  replyTo: ReplyTarget | null;
-  memoryAccess: MemoryAccess;
-}>;
-
 export type RunStores = Readonly<{ memory: MemoryStore; timers: TimerStore; newId: () => string }>;
 
-export class AgentRunContext {
+export class AgentRunContext implements ToolRunContext {
   private readonly drafts: OutboxDraft[] = [];
   private readonly memoryWrites: MemoryWrite[] = [];
   private readonly deliveryWrites: MemoryWrite[] = [];
   private readonly timerOps: TimerOp[] = [];
+  private readonly outputCuts: string[] = [];
 
   constructor(
     readonly scope: RunScope,
@@ -132,6 +126,18 @@ export class AgentRunContext {
   async activeTimers(): Promise<ReadonlyArray<Timer>> {
     return applyTimerOps(await this.stores.timers.listActive(this.inboxKey), this.timerOps);
   }
+
+  toolConfigOf(toolName: string): unknown {
+    return Object.hasOwn(this.scope.toolConfig, toolName) ? this.scope.toolConfig[toolName] : undefined;
+  }
+
+  noteOutputCut(callId: string): void {
+    this.outputCuts.push(callId);
+  }
+
+  cutOutputs(): ReadonlyArray<string> {
+    return [...this.outputCuts];
+  }
 }
 
 export type SerializableRunContext = {
@@ -150,9 +156,6 @@ export const toRunContext = (runtime: AgentRunContext): SerializableRunContext =
 
 export const runtimeOf = (runContext: { context: unknown } | undefined): AgentRunContext | undefined => {
   const value = runContext?.context;
-  if (value instanceof AgentRunContext) {
-    return value;
-  }
   if (typeof value === 'object' && value !== null && 'runtime' in value && value.runtime instanceof AgentRunContext) {
     return value.runtime;
   }

@@ -1,5 +1,6 @@
 import type { EventScope } from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
+import type { AgentId, AgentVersionId, ConversationId, OrgId, PersonId } from '../shared/ids';
 
 export type ModelAlias = 'fast' | 'strong';
 
@@ -11,18 +12,18 @@ export const modelNameFor = (alias: ModelAlias, names: ModelNames): string =>
   alias === 'strong' ? names.modelStrong : names.modelFast;
 
 export type AgentIdentity = Readonly<{
-  id: string;
-  orgId: string;
+  id: AgentId;
+  orgId: OrgId;
   slug: string;
   displayName: string;
   avatarUrl: string | null;
-  homeConversationId: string;
+  homeConversationId: ConversationId;
   status: 'active' | 'disabled';
 }>;
 
 export type AgentVersion = Readonly<{
-  id: string;
-  agentId: string;
+  id: AgentVersionId;
+  agentId: AgentId;
   version: number;
   instructions: string;
   model: ModelAlias;
@@ -32,29 +33,10 @@ export type AgentVersion = Readonly<{
 
 export type ResolvedAgent = Readonly<{ identity: AgentIdentity; version: AgentVersion }>;
 
-export type AgentLookupError =
-  | Readonly<{ kind: 'agentNotFound'; agentId: string }>
-  | Readonly<{ kind: 'agentDisabled'; slug: string }>
-  | Readonly<{ kind: 'noActiveVersion'; slug: string }>
-  | Readonly<{ kind: 'versionGone'; agentVersionId: string }>;
-
-export const describeAgentLookupError = (error: AgentLookupError): string => {
-  switch (error.kind) {
-    case 'agentNotFound':
-      return `Agente ${error.agentId} não existe.`;
-    case 'agentDisabled':
-      return `Agente ${error.slug} está desabilitado.`;
-    case 'noActiveVersion':
-      return `Agente ${error.slug} não tem versão ativa.`;
-    case 'versionGone':
-      return `A versão ${error.agentVersionId} do agente não existe mais, então a aprovação pendente não pode ser retomada.`;
-  }
-};
-
 export const scopeForAgent = (
   agent: AgentIdentity,
-  conversationId: string,
-  personId: string | null,
+  conversationId: ConversationId,
+  personId: PersonId | null,
 ): EventScope => ({
   orgId: agent.orgId,
   agentId: agent.id,

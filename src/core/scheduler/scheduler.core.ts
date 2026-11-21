@@ -1,6 +1,15 @@
-import { CURRENT_SCHEMA_VERSION, type EventScope, type NewEvent, type ReplyTarget } from '../inbox/inbox.types';
+import { z } from 'zod';
+import {
+  CURRENT_SCHEMA_VERSION,
+  replyTargetSchema,
+  type EventScope,
+  type NewEvent,
+  type ReplyTarget,
+} from '../inbox/inbox.types';
 import { err, ok, type Result } from '../shared/result';
-import { describeRecurrenceError, nextOccurrence, parseRecurrence, validateTimezone } from './recurrence.core';
+import { nextOccurrence, parseRecurrence, validateTimezone } from './recurrence.core';
+import { describeRecurrenceError, type TimerError } from './scheduler.errors';
+import { routineIdOf, timerIdOf, type RoutineId, type TimerId } from '../shared/ids';
 
 export const TIMER_SOURCE = 'timer';
 export const TIMER_DUE = 'timer.due';
@@ -12,7 +21,7 @@ export type TimerKind = 'followup' | 'schedule';
 export type TimerPayload = Readonly<{ note: string; replyTo: ReplyTarget | null }>;
 
 export type Timer = Readonly<{
-  id: string;
+  id: TimerId;
   scope: EventScope;
   kind: TimerKind;
   dueAt: Date;
@@ -20,10 +29,10 @@ export type Timer = Readonly<{
   timezone: string | null;
   payload: TimerPayload;
   createdAt: Date;
-  routineId: string | null;
+  routineId: RoutineId | null;
 }>;
 
-export type TimerOp = Readonly<{ kind: 'create'; timer: Timer }> | Readonly<{ kind: 'cancel'; timerId: string }>;
+export type TimerOp = Readonly<{ kind: 'create'; timer: Timer }> | Readonly<{ kind: 'cancel'; timerId: TimerId }>;
 
 export type TimerUpdate =
   | Readonly<{ kind: 'done' }>
@@ -33,29 +42,23 @@ export type TimerUpdate =
 export type TimerFire = Readonly<{ event: NewEvent | null; update: TimerUpdate }>;
 
 export type RoutineFire = Readonly<{
-  id: string;
+  id: RoutineId;
   initialMessage: string;
   replyTo: ReplyTarget;
   timezone: string;
   active: boolean;
 }>;
 
-export type TimerDuePayload = Readonly<{
-  timerId: string;
-  timerKind: TimerKind;
-  dueAt: string;
-  note: string;
-  replyTo: ReplyTarget | null;
-  routineId?: string;
-}>;
+export const timerDuePayloadSchema = z.object({
+  timerId: z.string().transform(timerIdOf),
+  timerKind: z.enum(['followup', 'schedule']),
+  dueAt: z.string(),
+  note: z.string(),
+  replyTo: replyTargetSchema.nullable(),
+  routineId: z.string().transform(routineIdOf).optional(),
+});
 
-export type TimerError =
-  | Readonly<{ kind: 'emptyNote' }>
-  | Readonly<{ kind: 'tooSoon'; minimumMs: number }>
-  | Readonly<{ kind: 'tooManyTimers'; limit: number }>
-  | Readonly<{ kind: 'neverFires' }>
-  | Readonly<{ kind: 'notFound'; timerId: string }>
-  | Readonly<{ kind: 'recurrence'; message: string }>;
+export type TimerDuePayload = Readonly<z.infer<typeof timerDuePayloadSchema>>;
 
 export const timerSourceId = (timer: Pick<Timer, 'id' | 'dueAt'>): string => `${timer.id}:${timer.dueAt.toISOString()}`;
 
@@ -105,7 +108,7 @@ export type FollowupRequest = Readonly<{ note: string; dueAt: Date }>;
 export type ScheduleRequest = Readonly<{ note: string; rrule: string; timezone: string }>;
 
 export type TimerScope = Readonly<{
-  id: string;
+  id: TimerId;
   scope: EventScope;
   now: Date;
   replyTo: ReplyTarget | null;
@@ -174,24 +177,9 @@ export const planSchedule = (request: ScheduleRequest, scope: TimerScope): Resul
   });
 };
 
-export const planCancel = (timerId: string, active: ReadonlyArray<Timer>): Result<TimerOp, TimerError> =>
-  active.some((timer) => timer.id === timerId) ? ok({ kind: 'cancel', timerId }) : err({ kind: 'notFound', timerId });
-
-export const describeTimerError = (error: TimerError): string => {
-  switch (error.kind) {
-    case 'emptyNote':
-      return 'Informe uma nota dizendo o que fazer quando o timer vencer.';
-    case 'tooSoon':
-      return `O follow-up precisa ser pelo menos ${String(error.minimumMs / 60_000)} min no futuro.`;
-    case 'tooManyTimers':
-      return `Limite de ${String(error.limit)} timers ativos atingido. Cancele algum antes.`;
-    case 'neverFires':
-      return 'A regra nunca dispara no futuro.';
-    case 'notFound':
-      return `Timer ${error.timerId} não encontrado entre os ativos.`;
-    case 'recurrence':
-      return error.message;
-  }
+export const planCancel = (timerId: string, active: ReadonlyArray<Timer>): Result<TimerOp, TimerError> => {
+  const found = active.find((timer) => timer.id === timerId);
+  return found === undefined ? err({ kind: 'notFound', timerId }) : ok({ kind: 'cancel', timerId: found.id });
 };
 
 export const describeTimer = (timer: Timer, timezone: string): string =>

@@ -1,6 +1,5 @@
-import { tool } from '@openai/agents';
 import { z } from 'zod';
-import { runtimeOf, type AgentRunContext } from '../../core/agent/run-context';
+import { quote } from '../../core/approval';
 import {
   describeTimer,
   describeTimerError,
@@ -9,107 +8,123 @@ import {
   planSchedule,
   type Timer,
   type TimerScope,
-} from '../../core/scheduler/scheduler.core';
+} from '../../core/scheduler';
+import { err, ok, timerIdOf } from '../../core/shared';
+import { defineTool, type ToolDefinition, type ToolRunContext } from '../../core/tools';
 import { describeDueAtError, resolveDueAt } from './timers.core';
-import { toolFailure } from '../../core/guards/tool-failure.core';
 
-const NO_CONTEXT = toolFailure('Contexto da run indisponível.');
+const NOTE_INSTRUCTIONS = 'A nota do timer é a instrução para você mesmo no futuro: escreva o que fazer e o contexto necessário.';
+const CONFIRM_INSTRUCTIONS = 'Confirme ao usuário o horário local do próximo disparo.';
+const CLOCK_INSTRUCTIONS = 'A mensagem da run informa a hora atual. Converta horários do usuário com base nela.';
 
-const contextOf = runtimeOf;
-
-const scopeFor = async (context: AgentRunContext): Promise<TimerScope> => ({
-  id: context.newId(),
-  scope: context.eventScope,
-  now: context.scope.now,
-  replyTo: context.replyTo,
-  activeCount: (await context.activeTimers()).length,
+const scopeFor = async (run: ToolRunContext): Promise<TimerScope> => ({
+  id: timerIdOf(run.newId()),
+  scope: run.scope.event,
+  now: run.scope.now,
+  replyTo: run.scope.replyTo,
+  activeCount: (await run.activeTimers()).length,
 });
 
-const confirm = (timer: Timer, context: AgentRunContext): string =>
-  `Timer criado (vale ao fim da run): ${describeTimer(timer, context.scope.timezone)}`;
+const confirm = (timer: Timer, run: ToolRunContext): string =>
+  `Timer criado (vale ao fim da run): ${describeTimer(timer, run.scope.timezone)}`;
 
-export const timerFollowupTool = tool({
+const shownTimezone = (timezone: string | null): string => (timezone === null ? 'null' : timezone || 'timezone padrão');
+
+export const timerFollowupTool = defineTool({
   name: 'timer_followup',
   description: 'Agenda um retorno único. Informe in_minutes ou at (ISO 8601 com offset).',
+  instructions: [
+    'Você pode agendar o próprio retorno. timer_followup dispara uma vez.',
+    NOTE_INSTRUCTIONS,
+    CONFIRM_INSTRUCTIONS,
+    CLOCK_INSTRUCTIONS,
+  ].join('\n'),
   parameters: z.object({
     note: z.string().describe('O que fazer quando o timer vencer.'),
     in_minutes: z.number().int().positive().nullable(),
     at: z.string().nullable(),
   }),
-  execute: async ({ note, in_minutes, at }, runContext): Promise<string> => {
-    const context = contextOf(runContext);
-    if (context === undefined) {
-      return NO_CONTEXT;
-    }
-    const dueAt = resolveDueAt({ inMinutes: in_minutes, at }, context.scope.now);
+  toolClass: 'stage',
+  approval: 'never',
+  execute: async ({ note, in_minutes: inMinutes, at }, { run }) => {
+    const dueAt = resolveDueAt({ inMinutes, at }, run.scope.now);
     if (!dueAt.ok) {
-      return toolFailure(describeDueAtError(dueAt.error));
+      return err(describeDueAtError(dueAt.error));
     }
-    const planned = planFollowup({ note, dueAt: dueAt.value }, await scopeFor(context));
+    const planned = planFollowup({ note, dueAt: dueAt.value }, await scopeFor(run));
     if (!planned.ok) {
-      return toolFailure(describeTimerError(planned.error));
+      return err(describeTimerError(planned.error));
     }
-    context.stageTimer({ kind: 'create', timer: planned.value });
-    return confirm(planned.value, context);
+    run.stageTimer({ kind: 'create', timer: planned.value });
+    return ok(confirm(planned.value, run));
   },
 });
 
-export const timerScheduleTool = tool({
+export const timerScheduleTool = defineTool({
   name: 'timer_schedule',
   description: 'Agenda um retorno recorrente com RRULE (sem DTSTART) e timezone IANA. Pede aprovação do usuário.',
-  needsApproval: true,
+  instructions: [
+    'timer_schedule dispara de forma recorrente via RRULE (FREQ=DAILY, WEEKLY ou MONTHLY, sempre com BYHOUR e BYMINUTE) num timezone IANA.',
+    NOTE_INSTRUCTIONS,
+    CONFIRM_INSTRUCTIONS,
+    CLOCK_INSTRUCTIONS,
+  ].join('\n'),
   parameters: z.object({
     note: z.string().describe('O que fazer a cada disparo.'),
     rrule: z.string().describe('Ex.: FREQ=DAILY;BYHOUR=8;BYMINUTE=0;BYSECOND=0'),
     timezone: z.string().nullable().describe('IANA; null usa o timezone padrão.'),
   }),
-  execute: async ({ note, rrule, timezone }, runContext): Promise<string> => {
-    const context = contextOf(runContext);
-    if (context === undefined) {
-      return NO_CONTEXT;
-    }
-    const planned = planSchedule(
-      { note, rrule, timezone: timezone ?? context.scope.timezone },
-      await scopeFor(context),
-    );
+  toolClass: 'stage',
+  approval: 'always',
+  describeApproval: ({ note, rrule, timezone }) =>
+    `Criar schedule \`${rrule}\` (${shownTimezone(timezone)}):\n${quote(note)}`,
+  execute: async ({ note, rrule, timezone }, { run }) => {
+    const planned = planSchedule({ note, rrule, timezone: timezone ?? run.scope.timezone }, await scopeFor(run));
     if (!planned.ok) {
-      return toolFailure(describeTimerError(planned.error));
+      return err(describeTimerError(planned.error));
     }
-    context.stageTimer({ kind: 'create', timer: planned.value });
-    return confirm(planned.value, context);
+    run.stageTimer({ kind: 'create', timer: planned.value });
+    return ok(confirm(planned.value, run));
   },
 });
 
-export const timerListTool = tool({
+export const timerListTool = defineTool({
   name: 'timer_list',
   description: 'Lista os timers ativos do usuário.',
+  instructions: 'Use timer_list antes de cancelar ou para evitar duplicatas.',
   parameters: z.object({}),
-  execute: async (_input, runContext): Promise<string> => {
-    const context = contextOf(runContext);
-    if (context === undefined) {
-      return NO_CONTEXT;
-    }
-    const active = await context.activeTimers();
-    return active.length === 0
-      ? 'Nenhum timer ativo.'
-      : active.map((timer) => describeTimer(timer, context.scope.timezone)).join('\n');
+  toolClass: 'read',
+  approval: 'never',
+  execute: async (_input, { run }) => {
+    const active = await run.activeTimers();
+    return ok(
+      active.length === 0
+        ? 'Nenhum timer ativo.'
+        : active.map((timer) => describeTimer(timer, run.scope.timezone)).join('\n'),
+    );
   },
 });
 
-export const timerCancelTool = tool({
+export const timerCancelTool = defineTool({
   name: 'timer_cancel',
   description: 'Cancela um timer ativo pelo id.',
+  instructions: 'Use timer_list antes de cancelar.',
   parameters: z.object({ timer_id: z.string() }),
-  execute: async ({ timer_id }, runContext): Promise<string> => {
-    const context = contextOf(runContext);
-    if (context === undefined) {
-      return NO_CONTEXT;
-    }
-    const planned = planCancel(timer_id, await context.activeTimers());
+  toolClass: 'stage',
+  approval: 'never',
+  execute: async ({ timer_id: timerId }, { run }) => {
+    const planned = planCancel(timerId, await run.activeTimers());
     if (!planned.ok) {
-      return toolFailure(describeTimerError(planned.error));
+      return err(describeTimerError(planned.error));
     }
-    context.stageTimer(planned.value);
-    return `Timer ${timer_id} cancelado (vale ao fim da run).`;
+    run.stageTimer(planned.value);
+    return ok(`Timer ${timerId} cancelado (vale ao fim da run).`);
   },
 });
+
+export const TIMER_TOOLS: ReadonlyArray<ToolDefinition> = [
+  timerFollowupTool,
+  timerScheduleTool,
+  timerListTool,
+  timerCancelTool,
+];

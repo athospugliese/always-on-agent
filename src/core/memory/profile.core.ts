@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { validateTimezone } from '../scheduler/recurrence.core';
 import { splitFrontmatter } from '../shared/frontmatter.core';
 import { err, ok, type Result } from '../shared/result';
+import type { ProfileError } from './memory.errors';
 
 export const PROFILE_PATH = 'profile.md';
 
@@ -12,11 +13,6 @@ export const profileFitsScope = (path: string, scopeKind: string): boolean => pa
 const profileSchema = z.object({ timezone: z.string().min(1).optional() });
 
 export type Profile = Readonly<{ timezone: string | null }>;
-
-export type ProfileError =
-  | Readonly<{ kind: 'noFrontmatter' }>
-  | Readonly<{ kind: 'invalidFields'; reason: string }>
-  | Readonly<{ kind: 'invalidTimezone'; timezone: string }>;
 
 export const parseProfile = (content: string): Result<Profile, ProfileError> => {
   const split = splitFrontmatter(content);
@@ -32,17 +28,6 @@ export const parseProfile = (content: string): Result<Profile, ProfileError> => 
     return err({ kind: 'invalidTimezone', timezone });
   }
   return ok({ timezone });
-};
-
-export const describeProfileError = (error: ProfileError): string => {
-  switch (error.kind) {
-    case 'noFrontmatter':
-      return 'profile.md precisa de frontmatter entre linhas "---", por exemplo "timezone: America/Sao_Paulo".';
-    case 'invalidFields':
-      return `Frontmatter inválido em profile.md: ${error.reason}`;
-    case 'invalidTimezone':
-      return `Fuso inválido em profile.md: ${error.timezone}. Use um nome IANA, como America/Sao_Paulo.`;
-  }
 };
 
 export const timezoneFromProfile = (content: string | null, fallback: string): string => {

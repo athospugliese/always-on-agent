@@ -2,8 +2,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, gte, isNull, or, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { stopRequests } from '../db/schema';
+import type { AgentId, ConversationId, EventId, OrgId } from '../shared/ids';
 
-export type StopRequest = Readonly<{ orgId: string; conversationId: string | null; agentId: string | null; eventId: string }>;
+export type StopRequest = Readonly<{
+  orgId: OrgId;
+  conversationId: ConversationId | null;
+  agentId: AgentId | null;
+  eventId: EventId;
+}>;
 
 const CLOCK_SKEW_MS = 5_000;
 
@@ -15,7 +21,7 @@ export class StopRequestRepository {
     await executor.insert(stopRequests).values({ id, ...request, ...(consumed ? { consumedAt: sql`now()` } : {}) });
   }
 
-  async consumeFor(conversationId: string, agentId: string, since: Date): Promise<boolean> {
+  async consumeFor(conversationId: ConversationId, agentId: AgentId, since: Date): Promise<boolean> {
     const consumed = await this.db
       .update(stopRequests)
       .set({ consumedAt: sql`now()` })

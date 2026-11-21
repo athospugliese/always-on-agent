@@ -4,22 +4,35 @@ import { and, eq, ne, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { outbox } from '../db/schema';
 import type { EventScope } from '../inbox/inbox.types';
-import type { DeliveryIdentity } from '../registry/channel.registry';
-import type { OutboxDraft } from './outbox.core';
+import type { DeliveryIdentity, OutboxDraft } from './outbox.types';
+import {
+  agentIdOf,
+  approvalIdOf,
+  conversationIdOf,
+  orgIdOf,
+  outboxIdOf,
+  runIdOf,
+  type AgentId,
+  type ApprovalId,
+  type ConversationId,
+  type OrgId,
+  type OutboxId,
+  type RunId,
+} from '../shared/ids';
 
 export type OutboxMessage = Readonly<{
-  id: string;
+  id: OutboxId;
   channel: string;
   kind: 'message' | 'approval_request';
   address: string;
   text: string;
-  approvalId: string | null;
+  approvalId: ApprovalId | null;
   identity: DeliveryIdentity | null;
   attempts: number;
-  runId: string;
-  orgId: string;
-  agentId: string;
-  conversationId: string;
+  runId: RunId;
+  orgId: OrgId;
+  agentId: AgentId;
+  conversationId: ConversationId;
   notifyOnFailure: boolean;
 }>;
 
@@ -45,18 +58,18 @@ const toMessage = (row: ClaimedRow): OutboxMessage => {
     identity?: DeliveryIdentity;
   };
   return {
-    id: row.id,
+    id: outboxIdOf(row.id),
     channel: row.channel,
     kind: row.kind === 'approval_request' ? 'approval_request' : 'message',
     address: body.address,
     text: body.text,
-    approvalId: body.approvalId ?? null,
+    approvalId: body.approvalId === undefined ? null : approvalIdOf(body.approvalId),
     identity: body.identity ?? null,
     attempts: row.attempts,
-    runId: row.run_id,
-    orgId: row.org_id,
-    agentId: row.agent_id,
-    conversationId: row.conversation_id,
+    runId: runIdOf(row.run_id),
+    orgId: orgIdOf(row.org_id),
+    agentId: agentIdOf(row.agent_id),
+    conversationId: conversationIdOf(row.conversation_id),
     notifyOnFailure: row.notify_on_failure,
   };
 };
@@ -68,7 +81,7 @@ export class OutboxRepository {
   async insertDrafts(
     executor: Executor,
     scope: EventScope,
-    runId: string,
+    runId: RunId,
     drafts: ReadonlyArray<OutboxDraft>,
     identity: DeliveryIdentity,
     notifyOnFailure = true,
@@ -79,7 +92,7 @@ export class OutboxRepository {
     }
     await executor.insert(outbox).values(
       drafts.map((draft) => ({
-        id: randomUUID(),
+        id: outboxIdOf(randomUUID()),
         orgId: scope.orgId,
         agentId: scope.agentId,
         conversationId: scope.conversationId,
@@ -119,7 +132,7 @@ export class OutboxRepository {
       .map(toMessage);
   }
 
-  async markSent(executor: Executor, id: string, claimedAttempts: number): Promise<boolean> {
+  async markSent(executor: Executor, id: OutboxId, claimedAttempts: number): Promise<boolean> {
     const updated = await executor
       .update(outbox)
       .set({ status: 'sent', sentAt: sql`now()`, lockedUntil: null })
@@ -128,7 +141,7 @@ export class OutboxRepository {
     return updated.length > 0;
   }
 
-  async markFailed(executor: Executor, id: string, claimedAttempts: number): Promise<boolean> {
+  async markFailed(executor: Executor, id: OutboxId, claimedAttempts: number): Promise<boolean> {
     const updated = await executor
       .update(outbox)
       .set({ status: 'failed', lockedUntil: null })
@@ -137,7 +150,7 @@ export class OutboxRepository {
     return updated.length > 0;
   }
 
-  async unsentCount(executor: Executor, runId: string): Promise<number> {
+  async unsentCount(executor: Executor, runId: RunId): Promise<number> {
     const rows = await executor
       .select({ id: outbox.id })
       .from(outbox)

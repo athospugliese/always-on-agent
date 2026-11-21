@@ -1,7 +1,6 @@
-import { z } from 'zod';
-import type { EventInput, InboxEvent } from '../../core/inbox/inbox.types';
-import type { EventDescribeError } from '../../core/registry/event.router';
-import { err, ok, type Result } from '../../core/shared/result';
+import type { EventDescribeError, EventInput, InboxEvent } from '../../core/inbox';
+import { timerDuePayloadSchema } from '../../core/scheduler';
+import { err, ok, type Result } from '../../core/shared';
 
 export type DueAtInput = Readonly<{ inMinutes: number | null; at: string | null }>;
 
@@ -29,17 +28,8 @@ export const describeDueAtError = (error: DueAtError): string => {
   }
 };
 
-const timerDuePayload = z.object({
-  timerId: z.string(),
-  timerKind: z.enum(['followup', 'schedule']),
-  dueAt: z.string(),
-  note: z.string(),
-  replyTo: z.object({ channel: z.string(), address: z.string() }).nullable(),
-  routineId: z.string().optional(),
-});
-
 export const describeTimerDue = (event: InboxEvent): Result<EventInput, EventDescribeError> => {
-  const parsed = timerDuePayload.safeParse(event.payload);
+  const parsed = timerDuePayloadSchema.safeParse(event.payload);
   if (!parsed.success) {
     return err({
       kind: 'invalidPayload',
@@ -52,7 +42,7 @@ export const describeTimerDue = (event: InboxEvent): Result<EventInput, EventDes
     return ok({ text: `rotina agendada para ${dueAt}. Mensagem da rotina: ${JSON.stringify(note)}`, replyTo });
   }
   return ok({
-    text: `${timerKind} ${timerId} venceu (previsto para ${dueAt}). Nota que você deixou: ${JSON.stringify(note)}`,
+    text: `${timerKind} ${timerId} venceu (previsto para ${dueAt}). Nota que você deixou: ${JSON.stringify(note)}. Cumpra a nota; se não houver nada útil a dizer, fique em silêncio.`,
     replyTo,
   });
 };

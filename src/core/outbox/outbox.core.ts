@@ -1,19 +1,10 @@
 import type { ReplyTarget } from '../inbox/inbox.types';
-import type { DeliveryError } from '../registry/channel.registry';
+import type { SendError } from './outbox.errors';
+import type { DeliveryError, OutboxDraft } from './outbox.types';
 import { err, ok, type Result } from '../shared/result';
+import type { OutboxId } from '../shared/ids';
 
-export type OutboxDraft =
-  | Readonly<{ channel: string; kind: 'message'; body: Readonly<{ address: string; text: string }> }>
-  | Readonly<{
-      channel: string;
-      kind: 'approval_request';
-      body: Readonly<{ address: string; text: string; approvalId: string }>;
-    }>;
-
-export type SendError =
-  | Readonly<{ kind: 'emptyText' }>
-  | Readonly<{ kind: 'noReplyTarget' }>
-  | Readonly<{ kind: 'tooLong'; length: number; maxLength: number }>;
+export const MAX_MESSAGE_LENGTH = 2000;
 
 export const planSend = (
   text: string,
@@ -33,20 +24,9 @@ export const planSend = (
   return ok({ channel: replyTo.channel, kind: 'message', body: { address: replyTo.address, text: trimmed } });
 };
 
-export const describeSendError = (error: SendError): string => {
-  switch (error.kind) {
-    case 'emptyText':
-      return 'A mensagem está vazia. Envie um texto com conteúdo.';
-    case 'noReplyTarget':
-      return 'Não há destino para responder nesta run. Fique em silêncio.';
-    case 'tooLong':
-      return `A mensagem tem ${String(error.length)} caracteres; o limite é ${String(error.maxLength)}. Encurte ou divida em mais de um send.`;
-  }
-};
-
 export const MAX_IDEMPOTENCY_KEY_LENGTH = 25;
 
-export const idempotencyKeyFor = (outboxId: string): string =>
+export const idempotencyKeyFor = (outboxId: OutboxId): string =>
   outboxId.replaceAll('-', '').slice(0, MAX_IDEMPOTENCY_KEY_LENGTH);
 
 export type DeliveryPlan =

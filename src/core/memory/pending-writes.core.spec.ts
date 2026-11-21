@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { deliveryWritesTarget, planDeliveryEffect, scopeOfStored } from './pending-writes.core';
+import { agentIdOf, orgIdOf, personIdOf } from '../shared/ids';
 
 describe('scopeOfStored', () => {
   it('rebuilds the memory scope of a stored write', () => {
-    expect(scopeOfStored({ orgId: 'o', scope: 'person', agentId: 'a', personId: 'p' })).toEqual({
+    expect(scopeOfStored({ orgId: orgIdOf('o'), scope: 'person', agentId: agentIdOf('a'), personId: personIdOf('p') })).toEqual({
       kind: 'person',
       orgId: 'o',
       agentId: 'a',
       personId: 'p',
     });
-    expect(scopeOfStored({ orgId: 'o', scope: 'agent', agentId: null, personId: null })).toBeNull();
+    expect(scopeOfStored({ orgId: orgIdOf('o'), scope: 'agent', agentId: null, personId: null })).toBeNull();
   });
 });
 

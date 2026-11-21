@@ -1,10 +1,25 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Agent, run, RunContext, RunState, type AgentInputItem, type Model, type RunToolApprovalItem } from '@openai/agents';
 import type { ModelAlias, ResolvedAgent } from '../agents/agents.core';
-import { parseToolArguments, type ApprovalRequest, type ApprovalVerdict } from '../approval/approval.core';
+import {
+  approvalMessage,
+  parseToolArguments,
+  type ApprovalRequest,
+  type ApprovalVerdict,
+} from '../approval/approval.core';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config.core';
-import { ToolRegistry, withoutWrites } from '../registry/tool.registry';
+import { err, ok, type Result } from '../shared/result';
+import { ToolRegistry } from '../tools/tool.registry';
+import {
+  checkAgentTools,
+  describeApprovalWith,
+  REPLY_TOOL_NAME,
+  toolInstructionSections,
+  withConfigDescriptions,
+  withoutWrites,
+} from '../tools/tools.core';
+import { describeAgentToolsError } from '../tools/tools.errors';
 import type { RoutineScope } from '../routines/routine.core';
 import { withRoutineScope } from './routine-scope';
 import type { PostgresSession } from '../session/postgres-session';
@@ -59,7 +74,11 @@ export class AgentService {
   ): Promise<RunOutcome> {
     const { signal } = options;
     try {
-      const agent = await this.buildAgent(resolved, options);
+      const built = await this.buildAgent(resolved, options);
+      if (!built.ok) {
+        return { kind: 'failed', failure: 'configuration', reason: built.error };
+      }
+      const agent = built.value;
       session.excludeFromHistory(preamble);
       const items: AgentInputItem[] = [
         { role: 'user', content: preamble },
@@ -69,6 +88,8 @@ export class AgentService {
       return this.toOutcome(result, context);
     } catch (error: unknown) {
       return this.failureOf(error, signal);
+    } finally {
+      options.guard.recordTruncations(context.cutOutputs());
     }
   }
 
@@ -82,7 +103,11 @@ export class AgentService {
   ): Promise<RunOutcome> {
     const { signal } = options;
     try {
-      const agent = await this.buildAgent(resolved, options);
+      const built = await this.buildAgent(resolved, options);
+      if (!built.ok) {
+        return { kind: 'failed', failure: 'configuration', reason: built.error };
+      }
+      const agent = built.value;
       const state = await RunState.fromStringWithContext(agent, savedState, new RunContext(toRunContext(context)), {
         contextStrategy: 'replace',
       });
@@ -98,7 +123,13 @@ export class AgentService {
       return this.toOutcome(result, context);
     } catch (error: unknown) {
       return this.failureOf(error, signal);
+    } finally {
+      options.guard.recordTruncations(context.cutOutputs());
     }
+  }
+
+  describeApproval(request: ApprovalRequest): string {
+    return approvalMessage(describeApprovalWith(this.tools.find(request.toolName), request));
   }
 
   private sdkMaxTurns(): number {
@@ -113,17 +144,29 @@ export class AgentService {
     return { kind: 'failed', failure: classifyRunError(error), reason: errorReason(error) };
   }
 
-  private async buildAgent(resolved: ResolvedAgent, options: RunOptions): Promise<Agent<SerializableRunContext>> {
-    const selected = this.tools.select(resolved.version.toolNames);
-    const writable = options.readOnly ? withoutWrites(selected) : selected;
-    const contributions = options.routineScope === null ? writable : withRoutineScope(writable, options.routineScope);
-    const model = await this.resolveModel(resolved.version.model);
-    return new Agent<SerializableRunContext>({
-      name: resolved.identity.slug,
-      instructions: buildInstructions(resolved.version.instructions, contributions),
-      model: new MeteredModel(model, options.meter, options.guard),
-      tools: contributions.flatMap((contribution) => [...contribution.tools]),
-    });
+  private async buildAgent(
+    resolved: ResolvedAgent,
+    options: RunOptions,
+  ): Promise<Result<Agent<SerializableRunContext>, string>> {
+    const { version } = resolved;
+    const checked = checkAgentTools(version.toolNames, version.toolConfig, this.tools.all(), REPLY_TOOL_NAME);
+    if (!checked.ok) {
+      return err(describeAgentToolsError(checked.error));
+    }
+    const described = withConfigDescriptions(checked.value.tools, version.toolConfig);
+    const available = options.readOnly ? withoutWrites(described) : described;
+    const model = await this.resolveModel(version.model);
+    return ok(
+      new Agent<SerializableRunContext>({
+        name: resolved.identity.slug,
+        instructions: buildInstructions(version.instructions, toolInstructionSections(available)),
+        model: new MeteredModel(model, options.meter, options.guard),
+        tools:
+          options.routineScope === null
+            ? available.map((definition) => definition.tool)
+            : [...withRoutineScope(available, options.routineScope)],
+      }),
+    );
   }
 
   private toOutcome(result: RunResultLike, context: AgentRunContext): RunOutcome {

@@ -39,21 +39,41 @@ Estratégias de estado: `result.history`, `session`, `conversationId` e `previou
 
 ## Tools
 
-```ts
-import { tool } from '@openai/agents';
-import { z } from 'zod';
+Nenhuma tool chama `tool()` do SDK direto. Toda tool nasce de `defineTool` (`src/core/tools`), que monta a tool do SDK e cuida do que se repetia em cada uma. Desenho completo: `.claude/docs/tools.md`. Passo a passo: skill `vertical-slice`.
 
-export const sendMessage = tool({
-  name: 'send',
-  description: 'Envia mensagem ao usuário pela outbox',
-  parameters: z.object({ body: z.string() }),
-  execute: async ({ body }, runContext) => {
-    const { userId } = runContext!.context as AgentContext;
-    // grava na outbox; nunca entrega direto
-    return 'queued';
+```ts
+import { z } from 'zod';
+import { err, ok } from '../../core/shared';
+import { defineTool } from '../../core/tools';
+
+export const webhookPostTool = defineTool({
+  name: 'webhook_post',
+  description: 'Posta uma mensagem num webhook do Discord.',
+  instructions: 'Monte a mensagem completa antes de chamar; o usuário aprova exatamente o texto proposto.',
+  parameters: z.object({ webhook: z.string(), content: z.string() }),
+  toolClass: 'external',
+  approval: 'always',
+  describeApproval: ({ webhook, content }) => `Postar no webhook **${webhook}**:\n${content}`,
+  destinationOf: ({ webhook }) => `webhook:${webhook}`,
+  execute: ({ webhook, content }, { run }) => {
+    const planned = planWebhookPost(webhook, content, allowed);
+    if (!planned.ok) {
+      return err(describeWebhookError(planned.error));
+    }
+    run.queue(planned.value);
+    return ok(`Mensagem na fila para o webhook ${webhook}.`);
   },
 });
 ```
+
+O que a factory faz no `execute` do SDK:
+- resolve o contexto da run (`runContext.context.runtime`); a tool recebe `{ run, config }` pronto;
+- valida o trecho de `tool_config` do agente com o schema `config` da tool;
+- converte `err(mensagem)` em `Erro: mensagem` (`toolFailure`), que conta para a trava de erros seguidos;
+- corta a saída acima de 40 KB e registra o corte no recibo da run.
+
+O `needsApproval` do SDK sai de `approval`: `never` e `always` viram booleano, e uma função pura da entrada vira o callback.
+O contexto que vai ao `run()` tem uma forma só: `{ agentId, conversationId, runId, runtime }` (`toRunContext`). O `runtime` não é serializado no RunState; a retomada entra com um contexto novo (`contextStrategy: 'replace'`).
 
 ## Human-in-the-loop (deferred tool call)
 
@@ -66,7 +86,9 @@ const deleteThing = tool({
 });
 ```
 
-- Se os args não passarem no parse, o SDK pede aprovação sem chamar o callback, e a tool não executa.
+Esse é o formato cru do SDK. No projeto, declare `approval: 'always'` (ou uma função pura da entrada) e `describeApproval` em `defineTool`.
+
+- Argumentos que não passam no schema nunca executam a tool: o modelo recebe o erro de entrada inválida. Se o SDK pede aprovação antes disso depende da política (booleana ou callback) e da versão; confira `runner/toolExecution` na versão instalada antes de depender do detalhe. Na factory, uma política em função trata entrada inválida como "pede aprovação".
 - A run **pausa no fim do turno**, e as pendências aparecem em `result.interruptions` (inclui `agent.asTool()` aninhado).
 
 Fluxo no worker:

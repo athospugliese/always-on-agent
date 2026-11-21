@@ -15,23 +15,37 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type {
+  AgentId,
+  AgentVersionId,
+  ApprovalId,
+  ConversationId,
+  EventId,
+  OrgId,
+  OutboxId,
+  PersonId,
+  RoutineId,
+  RunId,
+  SessionId,
+  TimerId,
+} from '../shared/ids';
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull().defaultNow();
 
 export const orgs = pgTable('orgs', {
-  id: uuid('id').primaryKey(),
+  id: uuid('id').$type<OrgId>().primaryKey(),
   name: text('name').notNull(),
   paused: boolean('paused').notNull().default(false),
   readOnly: boolean('read_only').notNull().default(false),
   controlsChangedAt: timestamp('controls_changed_at', { withTimezone: true }),
-  controlsChangedBy: uuid('controls_changed_by'),
+  controlsChangedBy: uuid('controls_changed_by').$type<PersonId>(),
   createdAt: createdAt(),
 });
 
 export const people = pgTable('people', {
-  id: uuid('id').primaryKey(),
-  orgId: uuid('org_id')
+  id: uuid('id').$type<PersonId>().primaryKey(),
+  orgId: uuid('org_id').$type<OrgId>()
     .notNull()
     .references(() => orgs.id),
   displayName: text('display_name').notNull(),
@@ -41,7 +55,7 @@ export const people = pgTable('people', {
 export const personIdentities = pgTable(
   'person_identities',
   {
-    personId: uuid('person_id')
+    personId: uuid('person_id').$type<PersonId>()
       .notNull()
       .references(() => people.id),
     provider: text('provider').notNull(),
@@ -57,14 +71,14 @@ export const personIdentities = pgTable(
 export const agents = pgTable(
   'agents',
   {
-    id: uuid('id').primaryKey(),
-    orgId: uuid('org_id')
+    id: uuid('id').$type<AgentId>().primaryKey(),
+    orgId: uuid('org_id').$type<OrgId>()
       .notNull()
       .references(() => orgs.id),
     slug: text('slug').notNull(),
     displayName: text('display_name').notNull(),
     avatarUrl: text('avatar_url'),
-    homeConversationId: uuid('home_conversation_id').notNull(),
+    homeConversationId: uuid('home_conversation_id').$type<ConversationId>().notNull(),
     status: text('status').notNull().default('active'),
     paused: boolean('paused').notNull().default(false),
     readOnly: boolean('read_only').notNull().default(false),
@@ -80,8 +94,8 @@ export const agents = pgTable(
 export const agentVersions = pgTable(
   'agent_versions',
   {
-    id: uuid('id').primaryKey(),
-    agentId: uuid('agent_id')
+    id: uuid('id').$type<AgentVersionId>().primaryKey(),
+    agentId: uuid('agent_id').$type<AgentId>()
       .notNull()
       .references(() => agents.id),
     version: integer('version').notNull(),
@@ -98,10 +112,10 @@ export const agentVersions = pgTable(
 );
 
 export const agentActiveVersions = pgTable('agent_active_versions', {
-  agentId: uuid('agent_id')
+  agentId: uuid('agent_id').$type<AgentId>()
     .primaryKey()
     .references(() => agents.id),
-  agentVersionId: uuid('agent_version_id')
+  agentVersionId: uuid('agent_version_id').$type<AgentVersionId>()
     .notNull()
     .references(() => agentVersions.id),
   updatedAt: updatedAt(),
@@ -110,11 +124,11 @@ export const agentActiveVersions = pgTable('agent_active_versions', {
 export const events = pgTable(
   'events',
   {
-    id: uuid('id').primaryKey(),
-    orgId: uuid('org_id').notNull(),
-    agentId: uuid('agent_id').notNull(),
-    conversationId: uuid('conversation_id').notNull(),
-    personId: uuid('person_id'),
+    id: uuid('id').$type<EventId>().primaryKey(),
+    orgId: uuid('org_id').$type<OrgId>().notNull(),
+    agentId: uuid('agent_id').$type<AgentId>().notNull(),
+    conversationId: uuid('conversation_id').$type<ConversationId>().notNull(),
+    personId: uuid('person_id').$type<PersonId>(),
     source: text('source').notNull(),
     schemaVersion: integer('schema_version').notNull().default(1),
     sourceId: text('source_id').notNull(),
@@ -122,7 +136,7 @@ export const events = pgTable(
     payload: jsonb('payload').notNull(),
     status: text('status').notNull().default('pending'),
     attempts: integer('attempts').notNull().default(0),
-    runId: uuid('run_id'),
+    runId: uuid('run_id').$type<RunId>(),
     controlIntent: text('control_intent'),
     classifiedAt: timestamp('classified_at', { withTimezone: true }),
     createdAt: createdAt(),
@@ -150,12 +164,12 @@ export const events = pgTable(
 export const timers = pgTable(
   'timers',
   {
-    id: uuid('id').primaryKey(),
-    orgId: uuid('org_id').notNull(),
-    agentId: uuid('agent_id').notNull(),
-    conversationId: uuid('conversation_id').notNull(),
-    personId: uuid('person_id'),
-    routineId: uuid('routine_id').references(() => routines.id),
+    id: uuid('id').$type<TimerId>().primaryKey(),
+    orgId: uuid('org_id').$type<OrgId>().notNull(),
+    agentId: uuid('agent_id').$type<AgentId>().notNull(),
+    conversationId: uuid('conversation_id').$type<ConversationId>().notNull(),
+    personId: uuid('person_id').$type<PersonId>(),
+    routineId: uuid('routine_id').$type<RoutineId>().references(() => routines.id),
     kind: text('kind').notNull(),
     dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
     rrule: text('rrule'),
@@ -175,10 +189,10 @@ export const timers = pgTable(
 export const sessions = pgTable(
   'sessions',
   {
-    id: uuid('id').primaryKey(),
-    orgId: uuid('org_id').notNull(),
-    agentId: uuid('agent_id').notNull(),
-    conversationId: uuid('conversation_id').notNull(),
+    id: uuid('id').$type<SessionId>().primaryKey(),
+    orgId: uuid('org_id').$type<OrgId>().notNull(),
+    agentId: uuid('agent_id').$type<AgentId>().notNull(),
+    conversationId: uuid('conversation_id').$type<ConversationId>().notNull(),
     status: text('status').notNull().default('active'),
     pendingState: text('pending_state'),
     pendingVersion: integer('pending_version').notNull().default(0),
@@ -199,7 +213,7 @@ export const sessions = pgTable(
 export const sessionItems = pgTable(
   'session_items',
   {
-    sessionId: uuid('session_id')
+    sessionId: uuid('session_id').$type<SessionId>()
       .notNull()
       .references(() => sessions.id),
     seq: bigint('seq', { mode: 'number' }).notNull(),
@@ -213,10 +227,10 @@ export const memory = pgTable(
   'memory',
   {
     id: uuid('id').primaryKey(),
-    orgId: uuid('org_id').notNull(),
+    orgId: uuid('org_id').$type<OrgId>().notNull(),
     scope: text('scope').notNull(),
-    agentId: uuid('agent_id'),
-    personId: uuid('person_id'),
+    agentId: uuid('agent_id').$type<AgentId>(),
+    personId: uuid('person_id').$type<PersonId>(),
     path: text('path').notNull(),
     content: text('content').notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -239,16 +253,16 @@ export const memory = pgTable(
 export const outbox = pgTable(
   'outbox',
   {
-    id: uuid('id').primaryKey(),
-    orgId: uuid('org_id').notNull(),
-    agentId: uuid('agent_id').notNull(),
-    conversationId: uuid('conversation_id').notNull(),
+    id: uuid('id').$type<OutboxId>().primaryKey(),
+    orgId: uuid('org_id').$type<OrgId>().notNull(),
+    agentId: uuid('agent_id').$type<AgentId>().notNull(),
+    conversationId: uuid('conversation_id').$type<ConversationId>().notNull(),
     channel: text('channel').notNull(),
     kind: text('kind').notNull(),
     body: jsonb('body').notNull(),
     status: text('status').notNull().default('pending'),
     attempts: integer('attempts').notNull().default(0),
-    runId: uuid('run_id').notNull(),
+    runId: uuid('run_id').$type<RunId>().notNull(),
     createdAt: createdAt(),
     sentAt: timestamp('sent_at', { withTimezone: true }),
     lockedUntil: timestamp('locked_until', { withTimezone: true }),
@@ -265,14 +279,14 @@ export const outbox = pgTable(
 export const approvals = pgTable(
   'approvals',
   {
-    id: uuid('id').primaryKey(),
-    sessionId: uuid('session_id')
+    id: uuid('id').$type<ApprovalId>().primaryKey(),
+    sessionId: uuid('session_id').$type<SessionId>()
       .notNull()
       .references(() => sessions.id),
-    orgId: uuid('org_id').notNull(),
-    agentId: uuid('agent_id').notNull(),
-    conversationId: uuid('conversation_id').notNull(),
-    personId: uuid('person_id'),
+    orgId: uuid('org_id').$type<OrgId>().notNull(),
+    agentId: uuid('agent_id').$type<AgentId>().notNull(),
+    conversationId: uuid('conversation_id').$type<ConversationId>().notNull(),
+    personId: uuid('person_id').$type<PersonId>(),
     callId: text('call_id').notNull(),
     toolName: text('tool_name').notNull(),
     arguments: jsonb('arguments').notNull(),
@@ -293,12 +307,12 @@ export const runUsage = pgTable(
   'run_usage',
   {
     id: uuid('id').primaryKey(),
-    runId: uuid('run_id').notNull(),
-    orgId: uuid('org_id').notNull(),
-    agentId: uuid('agent_id').notNull(),
-    agentVersionId: uuid('agent_version_id').notNull(),
-    conversationId: uuid('conversation_id').notNull(),
-    originEventId: uuid('origin_event_id'),
+    runId: uuid('run_id').$type<RunId>().notNull(),
+    orgId: uuid('org_id').$type<OrgId>().notNull(),
+    agentId: uuid('agent_id').$type<AgentId>().notNull(),
+    agentVersionId: uuid('agent_version_id').$type<AgentVersionId>().notNull(),
+    conversationId: uuid('conversation_id').$type<ConversationId>().notNull(),
+    originEventId: uuid('origin_event_id').$type<EventId>(),
     model: text('model').notNull(),
     modelCalls: integer('model_calls').notNull(),
     inputTokens: integer('input_tokens').notNull(),
@@ -310,7 +324,7 @@ export const runUsage = pgTable(
     cuts: jsonb('cuts').notNull().default(sql`'[]'::jsonb`),
     initiatorKind: text('initiator_kind').notNull(),
     initiatorId: uuid('initiator_id'),
-    routineId: uuid('routine_id'),
+    routineId: uuid('routine_id').$type<RoutineId>(),
     occurrenceDueAt: timestamp('occurrence_due_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
@@ -332,16 +346,16 @@ export const runUsage = pgTable(
 export const routines = pgTable(
   'routines',
   {
-    id: uuid('id').primaryKey(),
-    orgId: uuid('org_id')
+    id: uuid('id').$type<RoutineId>().primaryKey(),
+    orgId: uuid('org_id').$type<OrgId>()
       .notNull()
       .references(() => orgs.id),
-    agentId: uuid('agent_id')
+    agentId: uuid('agent_id').$type<AgentId>()
       .notNull()
       .references(() => agents.id),
     slug: text('slug').notNull(),
-    conversationId: uuid('conversation_id').notNull(),
-    ownerPersonId: uuid('owner_person_id')
+    conversationId: uuid('conversation_id').$type<ConversationId>().notNull(),
+    ownerPersonId: uuid('owner_person_id').$type<PersonId>()
       .notNull()
       .references(() => people.id),
     rrule: text('rrule').notNull(),
@@ -369,7 +383,7 @@ export const routines = pgTable(
 export const routineAlerts = pgTable(
   'routine_alerts',
   {
-    routineId: uuid('routine_id')
+    routineId: uuid('routine_id').$type<RoutineId>()
       .notNull()
       .references(() => routines.id),
     occurrenceDueAt: timestamp('occurrence_due_at', { withTimezone: true }).notNull(),
@@ -382,10 +396,10 @@ export const stopRequests = pgTable(
   'stop_requests',
   {
     id: uuid('id').primaryKey(),
-    orgId: uuid('org_id').notNull(),
-    conversationId: uuid('conversation_id'),
-    agentId: uuid('agent_id'),
-    eventId: uuid('event_id').notNull(),
+    orgId: uuid('org_id').$type<OrgId>().notNull(),
+    conversationId: uuid('conversation_id').$type<ConversationId>(),
+    agentId: uuid('agent_id').$type<AgentId>(),
+    eventId: uuid('event_id').$type<EventId>().notNull(),
     requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
     consumedAt: timestamp('consumed_at', { withTimezone: true }),
   },
@@ -399,11 +413,11 @@ export const pendingMemoryWrites = pgTable(
   'pending_memory_writes',
   {
     id: uuid('id').primaryKey(),
-    runId: uuid('run_id').notNull(),
-    orgId: uuid('org_id').notNull(),
+    runId: uuid('run_id').$type<RunId>().notNull(),
+    orgId: uuid('org_id').$type<OrgId>().notNull(),
     scope: text('scope').notNull(),
-    agentId: uuid('agent_id'),
-    personId: uuid('person_id'),
+    agentId: uuid('agent_id').$type<AgentId>(),
+    personId: uuid('person_id').$type<PersonId>(),
     path: text('path').notNull(),
     content: text('content').notNull(),
     status: text('status').notNull().default('pending'),

@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { InboxEvent } from '../../core/inbox/inbox.types';
 import { ok } from '../../core/shared/result';
 import { describeMessage } from './chat.core';
+import { agentIdOf, conversationIdOf, eventIdOf, orgIdOf, personIdOf } from '../../core/shared/ids';
 
 const event = (payload: unknown, schemaVersion = 2): InboxEvent => ({
-  id: 'e1',
-  scope: { orgId: 'org-1', agentId: 'agent-1', conversationId: 'conv-1', personId: 'person-1' },
+  id: eventIdOf('e1'),
+  scope: {
+    orgId: orgIdOf('org-1'),
+    agentId: agentIdOf('agent-1'),
+    conversationId: conversationIdOf('conv-1'),
+    personId: personIdOf('person-1'),
+  },
   source: 'discord',
   sourceId: 'm1',
   kind: 'message.received',

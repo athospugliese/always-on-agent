@@ -1,9 +1,9 @@
-import { err, ok, type Result } from '../../core/shared/result';
+import { err, ok, type Result } from '../../core/shared';
 
 export const WEBHOOK_CHANNEL = 'webhook';
 export const MAX_WEBHOOK_CONTENT = 2000;
 
-const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+export const WEBHOOK_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const DISCORD_WEBHOOK = /^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 
 export type WebhookConfig = ReadonlyMap<string, string>;
@@ -20,7 +20,7 @@ export const parseWebhookConfig = (raw: string | undefined): Result<WebhookConfi
     const separator = entry.indexOf('=');
     const name = entry.slice(0, separator).trim();
     const url = entry.slice(separator + 1).trim();
-    if (separator <= 0 || !NAME.test(name) || !DISCORD_WEBHOOK.test(url)) {
+    if (separator <= 0 || !WEBHOOK_NAME.test(name) || !DISCORD_WEBHOOK.test(url)) {
       return err({ kind: 'invalidEntry', entry: separator > 0 ? name : '(sem nome)' });
     }
     parsed.push([name, url]);
@@ -61,7 +61,7 @@ export const describeWebhookError = (error: WebhookPostError): string => {
   switch (error.kind) {
     case 'unknownWebhook':
       return error.available.length === 0
-        ? 'Nenhum webhook configurado.'
+        ? 'Nenhum webhook liberado para este agente.'
         : `Webhook ${error.webhook} não existe. Disponíveis: ${error.available.join(', ')}.`;
     case 'emptyContent':
       return 'O conteúdo está vazio.';

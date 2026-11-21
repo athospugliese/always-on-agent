@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseRoutineDefinition, planRoutineImport, resolveTarget, type RoutineDefinition } from './routine-definition.core';
+import { agentIdOf, conversationIdOf, orgIdOf, personIdOf, routineIdOf } from '../shared/ids';
 
 const file = `---
 slug: bom-dia
@@ -28,11 +29,11 @@ const parsed = (): RoutineDefinition => {
 };
 
 const context = {
-  routineId: 'r1',
-  orgId: 'o1',
-  agentId: 'a1',
-  conversationId: 'home',
-  ownerPersonId: 'p1',
+  routineId: routineIdOf('r1'),
+  orgId: orgIdOf('o1'),
+  agentId: agentIdOf('a1'),
+  conversationId: conversationIdOf('home'),
+  ownerPersonId: personIdOf('p1'),
   agentToolNames: ['send', 'memory_write'],
   defaultTarget: { channel: 'discord', address: 'owner-dm' },
   timezone: 'UTC',

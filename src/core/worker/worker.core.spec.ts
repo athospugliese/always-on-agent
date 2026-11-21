@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodePendingState, maxAttemptsOf, planAbort, planDeferral, planRunOutcome, planSessionState } from './worker.core';
+import { agentVersionIdOf, approvalIdOf } from '../shared/ids';
 
 const draft = { channel: 'discord', kind: 'message' as const, body: { address: 'c', text: 'oi' } };
 
@@ -56,12 +57,12 @@ describe('deferral', () => {
     const plan = planDeferral(
       'STATE',
       [{ callId: 'c1', toolName: 'webhook_post', arguments: { webhook: 'w', content: 'x' } }],
-      ['ap1'],
+      [approvalIdOf('ap1')],
       { channel: 'discord', address: 'chan' },
       new Date('2026-11-15T20:00:00Z'),
       60_000,
       (request) => `aprovar ${request.toolName}?`,
-      'version-1',
+      agentVersionIdOf('version-1'),
     );
     expect(plan.approvals).toEqual([
       {

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { homeScopeFor, mentionsAgent, parseModelAlias, routeToAgent, scopeForAgent, type AgentIdentity } from './agents.core';
+import { agentIdOf, conversationIdOf, orgIdOf, personIdOf } from '../shared/ids';
 
 const agent = (slug: string, displayName: string, status: AgentIdentity['status'] = 'active'): AgentIdentity => ({
-  id: `id-${slug}`,
-  orgId: 'org-1',
+  id: agentIdOf(`id-${slug}`),
+  orgId: orgIdOf('org-1'),
   slug,
   displayName,
   avatarUrl: null,
-  homeConversationId: `home-${slug}`,
+  homeConversationId: conversationIdOf(`home-${slug}`),
   status,
 });
 
@@ -56,7 +57,7 @@ describe('routeToAgent', () => {
 
 describe('scopes', () => {
   it('builds the event scope from the agent, the conversation and the person', () => {
-    expect(scopeForAgent(ferro, 'conv-1', 'person-1')).toEqual({
+    expect(scopeForAgent(ferro, conversationIdOf('conv-1'), personIdOf('person-1'))).toEqual({
       orgId: 'org-1',
       agentId: 'id-ferro',
       conversationId: 'conv-1',

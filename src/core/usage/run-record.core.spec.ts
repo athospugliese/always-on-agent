@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { InboxEvent } from '../inbox/inbox.types';
 import { initiatorOf, oneRoutineOccurrence, routineOccurrenceOf } from './run-record.core';
+import { agentIdOf, conversationIdOf, eventIdOf, orgIdOf, personIdOf, routineIdOf } from '../shared/ids';
 
-const routineId = '11111111-1111-4111-8111-111111111111';
+const routineId = routineIdOf('11111111-1111-4111-8111-111111111111');
 
 const event = (kind: string, personId: string | null, payload: unknown = {}): InboxEvent => ({
-  id: `${kind}-${personId ?? 'none'}`,
-  scope: { orgId: 'o', agentId: 'a', conversationId: 'c', personId },
+  id: eventIdOf(`${kind}-${personId ?? 'none'}`),
+  scope: {
+    orgId: orgIdOf('o'),
+    agentId: agentIdOf('a'),
+    conversationId: conversationIdOf('c'),
+    personId: personId === null ? null : personIdOf(personId),
+  },
   source: 'test',
   sourceId: 's',
   kind,
@@ -44,10 +50,10 @@ describe('routineOccurrenceOf', () => {
 
 describe('oneRoutineOccurrence', () => {
   it('keeps the first occurrence with the other events and defers the rest', () => {
-    const first = { ...event('timer.due', null, { routineId, dueAt: '2026-11-21T09:00:00.000Z' }), id: 'r1' };
-    const second = { ...event('timer.due', null, { routineId, dueAt: '2026-11-21T10:00:00.000Z' }), id: 'r2' };
+    const first = { ...event('timer.due', null, { routineId, dueAt: '2026-11-21T09:00:00.000Z' }), id: eventIdOf('r1') };
+    const second = { ...event('timer.due', null, { routineId, dueAt: '2026-11-21T10:00:00.000Z' }), id: eventIdOf('r2') };
     const message = event('message.received', 'p1');
-    const followup = { ...event('timer.due', null, { kind: 'followup' }), id: 'f1' };
+    const followup = { ...event('timer.due', null, { kind: 'followup' }), id: eventIdOf('f1') };
     expect(oneRoutineOccurrence([first, message, second, followup])).toEqual({
       batch: [first, message, followup],
       deferred: [second],

@@ -4,6 +4,7 @@ import { DB, type Database, type Executor } from '../db/db.module';
 import { events } from '../db/schema';
 import { needsControlClassification } from '../control/control.core';
 import { MESSAGE_RECEIVED, type InboxEvent, type InboxKey, type NewEvent } from './inbox.types';
+import type { AgentId, ConversationId, EventId, RunId } from '../shared/ids';
 
 type EventRow = typeof events.$inferSelect;
 
@@ -32,7 +33,7 @@ const matchesKey = (key: InboxKey) =>
 export class InboxRepository {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async insert(event: NewEvent, id: string, executor: Executor = this.db): Promise<boolean> {
+  async insert(event: NewEvent, id: EventId, executor: Executor = this.db): Promise<boolean> {
     const inserted = await executor
       .insert(events)
       .values({
@@ -55,7 +56,7 @@ export class InboxRepository {
 
   async claimPending(
     key: InboxKey,
-    runId: string,
+    runId: RunId,
     onlyKinds: ReadonlyArray<string> | null = null,
   ): Promise<ReadonlyArray<InboxEvent>> {
     const rows = await this.db
@@ -81,7 +82,7 @@ export class InboxRepository {
     return rows.map(toInboxEvent);
   }
 
-  async findUnclassified(id: string): Promise<InboxEvent | null> {
+  async findUnclassified(id: EventId): Promise<InboxEvent | null> {
     const [row] = await this.db
       .select()
       .from(events)
@@ -89,7 +90,7 @@ export class InboxRepository {
     return row === undefined ? null : toInboxEvent(row);
   }
 
-  async classify(executor: Executor, id: string, intent: string, done: boolean): Promise<boolean> {
+  async classify(executor: Executor, id: EventId, intent: string, done: boolean): Promise<boolean> {
     const updated = await executor
       .update(events)
       .set({
@@ -102,7 +103,7 @@ export class InboxRepository {
     return updated.length > 0;
   }
 
-  async unclassifiedOlderThan(cutoff: Date): Promise<ReadonlyArray<string>> {
+  async unclassifiedOlderThan(cutoff: Date): Promise<ReadonlyArray<EventId>> {
     const rows = await this.db
       .select({ id: events.id })
       .from(events)
@@ -110,7 +111,7 @@ export class InboxRepository {
     return rows.map((row) => row.id);
   }
 
-  async isRunning(agentId: string, conversationId: string | null): Promise<boolean> {
+  async isRunning(agentId: AgentId, conversationId: ConversationId | null): Promise<boolean> {
     const rows = await this.db
       .select({ id: events.id })
       .from(events)
@@ -125,7 +126,7 @@ export class InboxRepository {
     return rows.length > 0;
   }
 
-  async insertClassified(executor: Executor, event: NewEvent, id: string, intent: string): Promise<boolean> {
+  async insertClassified(executor: Executor, event: NewEvent, id: EventId, intent: string): Promise<boolean> {
     const inserted = await executor
       .insert(events)
       .values({
@@ -155,23 +156,23 @@ export class InboxRepository {
     return rows.map(toInboxEvent);
   }
 
-  async markDone(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+  async markDone(executor: Executor, eventIds: ReadonlyArray<EventId>): Promise<void> {
     await this.setFinalStatus(executor, eventIds, 'done');
   }
 
-  async markFailed(eventIds: ReadonlyArray<string>): Promise<void> {
+  async markFailed(eventIds: ReadonlyArray<EventId>): Promise<void> {
     await this.setFinalStatus(this.db, eventIds, 'failed');
   }
 
-  async markFailedWith(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+  async markFailedWith(executor: Executor, eventIds: ReadonlyArray<EventId>): Promise<void> {
     await this.setFinalStatus(executor, eventIds, 'failed');
   }
 
-  async markCancelled(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+  async markCancelled(executor: Executor, eventIds: ReadonlyArray<EventId>): Promise<void> {
     await this.setFinalStatus(executor, eventIds, 'cancelled');
   }
 
-  async releaseWith(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+  async releaseWith(executor: Executor, eventIds: ReadonlyArray<EventId>): Promise<void> {
     if (eventIds.length === 0) {
       return;
     }
@@ -181,7 +182,7 @@ export class InboxRepository {
       .where(and(inArray(events.id, [...eventIds]), eq(events.status, 'processing')));
   }
 
-  async unclaim(executor: Executor, eventIds: ReadonlyArray<string>): Promise<void> {
+  async unclaim(executor: Executor, eventIds: ReadonlyArray<EventId>): Promise<void> {
     if (eventIds.length === 0) {
       return;
     }
@@ -191,7 +192,7 @@ export class InboxRepository {
       .where(and(inArray(events.id, [...eventIds]), eq(events.status, 'processing')));
   }
 
-  async release(eventIds: ReadonlyArray<string>): Promise<void> {
+  async release(eventIds: ReadonlyArray<EventId>): Promise<void> {
     if (eventIds.length === 0) {
       return;
     }
@@ -240,7 +241,7 @@ export class InboxRepository {
 
   private async setFinalStatus(
     executor: Executor,
-    eventIds: ReadonlyArray<string>,
+    eventIds: ReadonlyArray<EventId>,
     status: 'done' | 'failed' | 'cancelled',
   ): Promise<void> {
     if (eventIds.length === 0) {

@@ -8,11 +8,10 @@ import { NestFactory } from '@nestjs/core';
 import { AgentRepository } from './core/agents/agent.repository';
 import {
   definitionMatchesVersion,
-  describeDefinitionError,
   parseAgentDefinition,
-  validateToolNames,
   type AgentDefinition,
 } from './core/agents/agent-definition.core';
+import { describeDefinitionError } from './core/agents/agents.errors';
 import { ConfigModule } from './core/config/config.module';
 import { DB, type Database, DbModule } from './core/db/db.module';
 import { memory } from './core/db/schema';
@@ -22,15 +21,11 @@ import { OrgRepository } from './core/org/org.repository';
 import { RoutineImportService } from './core/routines/routine-import.service';
 import { RoutineRepository } from './core/routines/routine.repository';
 import { DEFAULT_AGENT_SLUG, DISCORD_SOURCE } from './features/discord/discord.core';
-import { sendTool } from './features/chat/chat.tools';
-import { memoryListTool, memoryReadTool, memoryWriteTool } from './features/memory/memory.tools';
-import {
-  timerCancelTool,
-  timerFollowupTool,
-  timerListTool,
-  timerScheduleTool,
-} from './features/timers/timers.tools';
-import { buildWebhookPostTool } from './features/webhooks/webhooks.tools';
+import { BUILTIN_TOOLS } from './core/tools/builtin';
+import type { ToolDefinition } from './core/tools/tool.types';
+import { agentToolsFinding, REPLY_TOOL_NAME } from './core/tools/tools.core';
+import { TIMER_TOOLS } from './features/timers/timers.tools';
+import { webhookTools } from './features/webhooks/webhooks.tools';
 import {
   AGENTS_DIRECTORY,
   BASELINE_MEMORY,
@@ -42,6 +37,15 @@ import {
   resolveOwner,
   type AgentSeedOutcome,
 } from './seed.core';
+import {
+  agentIdOf,
+  agentVersionIdOf,
+  conversationIdOf,
+  orgIdOf,
+  type AgentId,
+  type OrgId,
+  type PersonId,
+} from './core/shared/ids';
 
 @Module({
   imports: [ConfigModule, DbModule],
@@ -56,17 +60,7 @@ import {
 })
 class SeedModule {}
 
-const KNOWN_TOOL_NAMES: ReadonlyArray<string> = [
-  sendTool,
-  memoryReadTool,
-  memoryListTool,
-  memoryWriteTool,
-  timerFollowupTool,
-  timerScheduleTool,
-  timerListTool,
-  timerCancelTool,
-  buildWebhookPostTool([]),
-].map((item) => item.name);
+const TOOL_CATALOG: ReadonlyArray<ToolDefinition> = [...BUILTIN_TOOLS, ...TIMER_TOOLS, ...webhookTools([])];
 
 const report = (line: string): void => {
   process.stdout.write(`${line}\n`);
@@ -81,11 +75,14 @@ const loadDefinitions = async (): Promise<ReadonlyArray<AgentDefinition>> => {
     if (!parsed.ok) {
       throw new Error(`${file}: ${describeDefinitionError(parsed.error)}`);
     }
-    const checked = validateToolNames(parsed.value, KNOWN_TOOL_NAMES);
-    if (!checked.ok) {
-      throw new Error(`${file}: ${describeDefinitionError(checked.error)}`);
+    const finding = agentToolsFinding(parsed.value.toolNames, parsed.value.toolConfig, TOOL_CATALOG, REPLY_TOOL_NAME);
+    if (finding?.level === 'error') {
+      throw new Error(`${file}: ${finding.message}`);
     }
-    definitions.push(checked.value);
+    if (finding !== null) {
+      report(`${file}: aviso: ${finding.message}`);
+    }
+    definitions.push(parsed.value);
   }
   return definitions;
 };
@@ -98,7 +95,7 @@ const routineFiles = async (): Promise<ReadonlyArray<string>> => {
   }
 };
 
-const seedRoutines = async (importer: RoutineImportService, orgId: string, ownerPersonId: string): Promise<void> => {
+const seedRoutines = async (importer: RoutineImportService, orgId: OrgId, ownerPersonId: PersonId): Promise<void> => {
   for (const file of await routineFiles()) {
     const raw = await readFile(join(ROUTINES_DIRECTORY, file), 'utf8');
     const imported = await importer.importFile(raw, orgId, ownerPersonId, new Date());
@@ -112,7 +109,7 @@ const seedRoutines = async (importer: RoutineImportService, orgId: string, owner
 const seedAgent = async (
   db: Database,
   agents: AgentRepository,
-  orgId: string,
+  orgId: OrgId,
   definition: AgentDefinition,
 ): Promise<AgentSeedOutcome> => {
   const existing = await agents.findBySlug(orgId, definition.slug);
@@ -121,12 +118,12 @@ const seedAgent = async (
       await agents.insertAgent(
         tx,
         {
-          id: randomUUID(),
+          id: agentIdOf(randomUUID()),
           orgId,
           slug: definition.slug,
           displayName: definition.displayName,
           avatarUrl: definition.avatarUrl,
-          homeConversationId: randomUUID(),
+          homeConversationId: conversationIdOf(randomUUID()),
           version: {
             instructions: definition.instructions,
             model: definition.model,
@@ -134,7 +131,7 @@ const seedAgent = async (
             toolConfig: definition.toolConfig,
           },
         },
-        randomUUID(),
+        agentVersionIdOf(randomUUID()),
       );
     });
     return 'created';
@@ -143,7 +140,7 @@ const seedAgent = async (
   if (resolved.ok && definitionMatchesVersion(definition, resolved.value.version)) {
     return 'unchanged';
   }
-  const versionId = randomUUID();
+  const versionId = agentVersionIdOf(randomUUID());
   const nextVersion = await agents.nextVersionNumber(existing.id);
   await db.transaction(async (tx) => {
     await agents.insertVersion(tx, existing.id, versionId, nextVersion, {
@@ -163,9 +160,9 @@ const seedAgent = async (
 
 const seedBaselineMemory = async (
   db: Database,
-  orgId: string,
-  agentId: string,
-  personId: string,
+  orgId: OrgId,
+  agentId: AgentId,
+  personId: PersonId,
 ): Promise<ReadonlyArray<string>> => {
   const inserted = await db
     .insert(memory)
@@ -199,7 +196,7 @@ const main = async (): Promise<void> => {
     const orgs = app.get(OrgRepository);
     const agents = app.get(AgentRepository);
     const existingOrg = await orgs.defaultOrg();
-    const orgId = existingOrg?.id ?? randomUUID();
+    const orgId = existingOrg?.id ?? orgIdOf(randomUUID());
     await db.transaction(async (tx) => {
       await orgs.ensureOrg(tx, orgId, DEFAULT_ORG_NAME);
       await orgs.ensurePerson(tx, { id: owner.value.personId, orgId, displayName: OWNER_DISPLAY_NAME });

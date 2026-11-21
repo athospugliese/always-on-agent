@@ -3,6 +3,7 @@ import { and, eq, ne, sql } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { agents, orgs } from '../db/schema';
 import type { Controls, ControlFlag } from './controls.core';
+import type { AgentId, OrgId, PersonId } from '../shared/ids';
 
 export type AgentControlState = Readonly<{ paused: boolean; changedAt: Date }>;
 
@@ -10,7 +11,7 @@ export type AgentControlState = Readonly<{ paused: boolean; changedAt: Date }>;
 export class ControlRepository {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async controlsFor(orgId: string, agentId: string): Promise<Controls> {
+  async controlsFor(orgId: OrgId, agentId: AgentId): Promise<Controls> {
     const [row] = await this.db
       .select({ orgPaused: orgs.paused, orgReadOnly: orgs.readOnly, agentPaused: agents.paused, agentReadOnly: agents.readOnly })
       .from(agents)
@@ -19,7 +20,7 @@ export class ControlRepository {
     return row ?? { orgPaused: false, orgReadOnly: false, agentPaused: false, agentReadOnly: false };
   }
 
-  async agentControls(): Promise<ReadonlyMap<string, AgentControlState>> {
+  async agentControls(): Promise<ReadonlyMap<AgentId, AgentControlState>> {
     const rows = await this.db
       .select({
         id: agents.id,
@@ -41,7 +42,7 @@ export class ControlRepository {
     );
   }
 
-  async setOrgFlag(executor: Executor, orgId: string, flag: ControlFlag, value: boolean, personId: string | null): Promise<boolean> {
+  async setOrgFlag(executor: Executor, orgId: OrgId, flag: ControlFlag, value: boolean, personId: PersonId | null): Promise<boolean> {
     const column = flag === 'paused' ? orgs.paused : orgs.readOnly;
     const updated = await executor
       .update(orgs)
@@ -51,7 +52,7 @@ export class ControlRepository {
     return updated.length > 0;
   }
 
-  async setAgentFlag(executor: Executor, agentId: string, flag: ControlFlag, value: boolean): Promise<boolean> {
+  async setAgentFlag(executor: Executor, agentId: AgentId, flag: ControlFlag, value: boolean): Promise<boolean> {
     const column = flag === 'paused' ? agents.paused : agents.readOnly;
     const updated = await executor
       .update(agents)

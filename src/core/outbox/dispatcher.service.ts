@@ -10,11 +10,13 @@ import { deliveryFailureEvent } from './delivery-failure.core';
 import { planDeliveryEffect } from '../memory/pending-writes.core';
 import { PendingWritesRepository } from '../memory/pending-writes.repository';
 import type { AppConfig } from '../config/config.core';
-import { ChannelRegistry, type Delivery, type DeliveryError } from '../registry/channel.registry';
+import { ChannelRegistry } from './channel.registry';
+import type { Delivery, DeliveryError } from './outbox.types';
 import { assertNever } from '../shared/assert-never';
 import { err, type Result } from '../shared/result';
 import { idempotencyKeyFor, planDelivery } from './outbox.core';
 import { OutboxRepository, type OutboxMessage } from './outbox.repository';
+import { eventIdOf } from '../shared/ids';
 
 const BATCH_SIZE = 20;
 const LEASE_MS = 45_000;
@@ -78,7 +80,7 @@ export class DispatcherService {
             reason,
             discardedPaths: pending.map((entry) => entry.write.path),
           }),
-          randomUUID(),
+          eventIdOf(randomUUID()),
           tx,
         );
       }
