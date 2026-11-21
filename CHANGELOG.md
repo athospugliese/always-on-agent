@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-21
+
 ### Added
 - Desenho e migration da fatia 7: tabelas `routines`, `routine_alerts`, `stop_requests` e `pending_memory_writes`; flags `paused` e `read_only` em `orgs` e `agents`; `routine_id` nos timers; `outbox.failed`, status `cancelled` e classificação de controle nos eventos; `notify_on_failure` na outbox.
 - O registro de cada run em `run_usage` ganha iniciador (`person`, `routine`, `handoff`, `system`), rotina e ocorrência de origem, e a lista do que foi cortado.
@@ -28,6 +30,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Checks 14 a 20 no verify-cycle: fuso da pessoa, entrega com falha, rotina que não rodou, teto de tempo, "pare", pausa e modo só leitura, escrita fora do escopo da rotina.
 
 ### Changed
+- O `CLAUDE.md` registra as regras do classificador de controle e da lista `readTools`.
 - O desfecho `completed` do registro de run se divide em `sent` (a run enfileirou mensagem) e `silent` (terminou sem mensagem). As linhas antigas foram migradas pelo que existe na outbox.
 - O agente não cancela pelo `timer_cancel` o timer de uma rotina; ele é gerido pelo import.
 - O parser de frontmatter (agentes e rotinas) virou um helper compartilhado do core.
