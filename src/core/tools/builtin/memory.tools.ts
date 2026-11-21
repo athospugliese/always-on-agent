@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { quote } from '../../approval/approval.core';
-import { INSTRUCTIONS_PATH, planMemoryWrite, validateReadPath } from '../../memory/memory.core';
+import { checkNoteEvidence, INSTRUCTIONS_PATH, planMemoryWrite, validateReadPath } from '../../memory/memory.core';
 import { describeMemoryError } from '../../memory/memory.errors';
 import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../memory/profile.core';
 import { describeMemoryAccessError } from '../../routines/routines.errors';
@@ -74,6 +74,10 @@ export const memoryWriteTool = defineTool({
     const planned = planMemoryWrite(path, content);
     if (!planned.ok) {
       return err(describeMemoryError(planned.error));
+    }
+    const evidenced = checkNoteEvidence(planned.value, access.value.kind);
+    if (!evidenced.ok) {
+      return err(describeMemoryError(evidenced.error));
     }
     if (afterDelivery === true) {
       run.stageMemoryAfterDelivery(planned.value);

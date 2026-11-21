@@ -27,6 +27,20 @@ export const containsSecret = (content: string): boolean => SECRET_PATTERNS.some
 
 export type MemoryWrite = Readonly<{ path: string; content: string }>;
 
+const EVIDENCE_LINE = /^\s*(?:[-*]\s*)?\*{0,2}evid[êe]ncia\*{0,2}\s*:\s*\S/im;
+const STATUS_LINE = /^\s*(?:[-*]\s*)?\*{0,2}status\*{0,2}\s*:\s*(?:confirmado|não confirmado|nao confirmado)\b/im;
+
+export const requiresEvidence = (path: string, scope: MemoryScopeKind): boolean =>
+  scope === 'person' && WRITABLE_NOTE.test(path) && path !== NOTES_INDEX_PATH;
+
+export const checkNoteEvidence = (
+  write: MemoryWrite,
+  scope: MemoryScopeKind,
+): Result<MemoryWrite, MemoryError> =>
+  !requiresEvidence(write.path, scope) || (EVIDENCE_LINE.test(write.content) && STATUS_LINE.test(write.content))
+    ? ok(write)
+    : err({ kind: 'missingEvidence', path: write.path });
+
 export type MemoryVersion = string;
 
 export type ExpectedVersion =

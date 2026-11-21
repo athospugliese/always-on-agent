@@ -77,22 +77,41 @@ describe('session_read', () => {
   });
 });
 
+const NOTE = 'Prefere respostas curtas.\nEvidência: itens 3, 4.\nStatus: confirmado';
+
 describe('memory_write', () => {
+  it('refuses a note about the person without evidence and status, but not a note of the agent about its own work', async () => {
+    const person = fakeToolRunContext();
+    expect(await runTool(memoryWriteTool, { path: 'notes/p.md', content: 'Prefere curto.' }, person)).toContain(
+      'Nota sobre a pessoa sem evidência em notes/p.md',
+    );
+    expect(await runTool(memoryWriteTool, { path: 'notes/p.md', content: 'Prefere curto.\nEvidência: item 2' }, person)).toContain(
+      'sem evidência',
+    );
+    expect(await runTool(memoryWriteTool, { path: 'notes/index.md', content: '- notes/p.md: preferências' }, person)).toBe(
+      'notes/index.md gravado.',
+    );
+    const agentOnly = fakeToolRunContext({ scope: { event: { ...FAKE_RUN_SCOPE.event, personId: null } } });
+    expect(await runTool(memoryWriteTool, { path: 'notes/trabalho.md', content: 'O deploy roda às 18h.' }, agentOnly)).toBe(
+      'notes/trabalho.md gravado.',
+    );
+  });
+
   it('stages the write for the end of the run', async () => {
     const context = fakeToolRunContext();
     expect(memoryWriteTool.toolClass).toBe('stage');
-    expect(await runTool(memoryWriteTool, { path: 'notes/a.md', content: 'a' }, context)).toBe('notes/a.md gravado.');
-    expect(context.stagedMemory()).toEqual([{ path: 'notes/a.md', content: 'a' }]);
+    expect(await runTool(memoryWriteTool, { path: 'notes/a.md', content: NOTE }, context)).toBe('notes/a.md gravado.');
+    expect(context.stagedMemory()).toEqual([{ path: 'notes/a.md', content: NOTE }]);
     expect(context.stagedAfterDelivery()).toEqual([]);
   });
 
   it('holds a delivery-dependent write until the messages of the run are sent', async () => {
     const context = fakeToolRunContext();
-    expect(await runTool(memoryWriteTool, { path: 'notes/a.md', content: 'a', after_delivery: true }, context)).toBe(
+    expect(await runTool(memoryWriteTool, { path: 'notes/a.md', content: NOTE, after_delivery: true }, context)).toBe(
       'notes/a.md gravado quando as mensagens desta run forem entregues.',
     );
     expect(context.stagedMemory()).toEqual([]);
-    expect(context.stagedAfterDelivery()).toEqual([{ path: 'notes/a.md', content: 'a' }]);
+    expect(context.stagedAfterDelivery()).toEqual([{ path: 'notes/a.md', content: NOTE }]);
   });
 
   it('refuses a scope without write access, a profile outside a person and a path it may not write', async () => {

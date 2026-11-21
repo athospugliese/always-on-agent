@@ -75,6 +75,8 @@ import {
   type RoutineId,
 } from './core/shared/ids';
 
+const noted = (text: string): string => `${text}\nEvidência: mensagem do teste.\nStatus: confirmado.`;
+
 const replyTurn = (text: string) => [
   [functionCall('send', { text }, { callId: `call-${randomUUID()}` })],
   [assistantMessage('ok')],
@@ -527,7 +529,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       [
         functionCall(
           'memory_write',
-          { path: 'notes/segredo.md', content: 'só o tester sabe' },
+          { path: 'notes/segredo.md', content: noted('só o tester sabe') },
           { callId: `call-${randomUUID()}` },
         ),
       ],
@@ -959,7 +961,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
     const callsBefore = model.calls.length;
     model.enqueue(
-      [functionCall('memory_write', { path: 'notes/rotina.md', content: 'tentativa' }, { callId: `call-${randomUUID()}` })],
+      [functionCall('memory_write', { path: 'notes/rotina.md', content: noted('tentativa') }, { callId: `call-${randomUUID()}` })],
       ...replyTurn('nada pendente hoje'),
     );
     await db.update(timers).set({ dueAt: new Date(Date.now() - 1_000) }).where(eq(timers.id, timer?.id ?? timerIdOf('')));
@@ -1090,7 +1092,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
   });
 
   const markedTurns = (path: string) => [
-    [functionCall('memory_write', { path, content: 'reportado', after_delivery: true }, { callId: `call-${randomUUID()}` })],
+    [functionCall('memory_write', { path, content: noted('reportado'), after_delivery: true }, { callId: `call-${randomUUID()}` })],
     [functionCall('send', { text: 'resumo do dia' }, { callId: `call-${randomUUID()}` })],
     [assistantMessage('ok')],
   ];
@@ -1139,7 +1141,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       randomUUID,
     );
     const read = () => [functionCall('memory_read', { path }, { callId: `call-${randomUUID()}` })];
-    const write = (content: string) => [functionCall('memory_write', { path, content }, { callId: `call-${randomUUID()}` })];
+    const write = (content: string) => [functionCall('memory_write', { path, content: noted(content) }, { callId: `call-${randomUUID()}` })];
     const slow = new ScriptedModel();
     const fast = new ScriptedModel();
     slow.enqueue(read(), {
@@ -1163,7 +1165,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       activeModel = model;
     }
     const [stored] = await db.select().from(memory).where(eq(memory.path, path));
-    expect(stored?.content).toBe('base\nB\nA');
+    expect(stored?.content).toBe(noted('base\nB\nA'));
     const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, first));
     expect(receipts.map((receipt) => receipt.outcome).sort()).toEqual(['retry', 'silent']);
     expect(receipts.find((receipt) => receipt.outcome === 'retry')?.cuts).toEqual([{ kind: 'memoryConflict', detail: path }]);
@@ -1175,7 +1177,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const conversationId = conversation();
     const path = `notes/marcador-${conversationId.slice(0, 8)}.md`;
     model.enqueue(
-      pricedTurn(100_000, [functionCall('memory_write', { path, content: 'cedo demais', after_delivery: true }, { callId: `call-${randomUUID()}` })]),
+      pricedTurn(100_000, [functionCall('memory_write', { path, content: noted('cedo demais'), after_delivery: true }, { callId: `call-${randomUUID()}` })]),
     );
     await inbox.enqueue(probeMessage(conversationId, `early-${conversationId}`, 'faça o relatório'));
     await waitFor(async () => (await sessionOf(conversationId))?.status === 'paused');
@@ -1195,7 +1197,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const conversationId = conversation();
     const path = `notes/marcador-${conversationId.slice(0, 8)}.md`;
     model.enqueue(
-      [functionCall('memory_write', { path, content: 'publicado', after_delivery: true }, { callId: `call-${randomUUID()}` })],
+      [functionCall('memory_write', { path, content: noted('publicado'), after_delivery: true }, { callId: `call-${randomUUID()}` })],
       [functionCall('webhook_post', { webhook: 'anuncios', content: 'novidade' }, { callId: `call-${randomUUID()}` })],
     );
     await inbox.enqueue(probeMessage(conversationId, `carry-${conversationId}`, 'publique e me avise'));
@@ -1220,7 +1222,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     });
     await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path))).length === 1);
     probe.release('ok');
-    await waitFor(async () => (await db.select().from(memory).where(eq(memory.path, path)))[0]?.content === 'publicado');
+    await waitFor(async () => (await db.select().from(memory).where(eq(memory.path, path)))[0]?.content === noted('publicado'));
   });
 
   it('discards a delivery-dependent write and reports the failure to the agent once', async () => {
@@ -1406,7 +1408,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const conversationId = conversation();
     const path = `notes/parada-${conversationId.slice(0, 8)}.md`;
     model.enqueue(
-      [functionCall('memory_write', { path, content: 'não deve valer' }, { callId: `call-${randomUUID()}` })],
+      [functionCall('memory_write', { path, content: noted('não deve valer') }, { callId: `call-${randomUUID()}` })],
       {
         type: 'responder',
         respond: async () => {

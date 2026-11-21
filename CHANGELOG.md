@@ -6,6 +6,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ## [Unreleased]
 
 ### Added
+- O prompt base de todo agente manda ler o índice e as notas relevantes antes de agir e escrever nota como regra, evidência e status (`confirmado` ou `não confirmado`). `memory_write` recusa uma nota sobre a pessoa sem as linhas de evidência e de status; notas do agente sobre o próprio trabalho continuam livres.
 - Tempo até a primeira resposta por run (`run_usage.first_reply_ms`), do evento mais antigo do lote até o envio da primeira mensagem do agente, gravado pelo dispatcher. `npm run stats:latency -- [--agent=<slug>] [--days=7]` mostra p50 e p95 por agente.
 - Limites por versão do agente: o frontmatter de `agents/<slug>.md` aceita `limits` opcional (turnos, duração, teto por resposta, liberações automáticas, repetição e erros da trava anti-loop, corte de resultado de tool, limite de compactação, itens recentes, idade dos resultados na janela e teto do contexto injetado), com padrão no env. Mudar um limite cria versão nova no seed.
 - Checkpoint por turno: antes de cada chamada ao modelo, os turnos da run que só usaram tools de leitura são gravados na sessão numa transação curta, com uma marca versionada (`format: 1`). Uma run que morre no meio retoma do último checkpoint, sem reenviar o evento nem refazer as leituras; efeitos de escrita continuam só no commit final.

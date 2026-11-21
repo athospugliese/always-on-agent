@@ -26,7 +26,8 @@ export type MemoryError =
   | Readonly<{ kind: 'readOnlyPath'; path: string }>
   | Readonly<{ kind: 'tooLarge'; length: number; maxLength: number }>
   | Readonly<{ kind: 'secretDetected' }>
-  | Readonly<{ kind: 'invalidProfile'; reason: string }>;
+  | Readonly<{ kind: 'invalidProfile'; reason: string }>
+  | Readonly<{ kind: 'missingEvidence'; path: string }>;
 
 export const describeMemoryError = (error: MemoryError): string => {
   switch (error.kind) {
@@ -40,5 +41,7 @@ export const describeMemoryError = (error: MemoryError): string => {
       return 'O conteúdo parece ter um segredo (chave, token ou webhook). Não grave segredos na memória.';
     case 'invalidProfile':
       return error.reason;
+    case 'missingEvidence':
+      return `Nota sobre a pessoa sem evidência em ${error.path}. Escreva a regra, uma linha "Evidência: ..." (itens da sessão ou a data e a hora da mensagem) e "Status: confirmado" ou "Status: não confirmado".`;
   }
 };
