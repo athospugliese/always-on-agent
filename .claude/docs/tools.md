@@ -372,7 +372,7 @@ src/core/tools/
     send.tool.ts
     memory.tools.ts
     index.ts                  BUILTIN_TOOLS
-  index.ts                    API pública
+  index.ts                    API pública: defineTool, ToolRegistry e os tipos que a slice usa
 src/core/inbox/
   inbox.types.ts              + EventHandler, EventInput (já está), EnqueueOutcome
   inbox.errors.ts             BuildRunInputError, EventDescribeError, describeInputError
