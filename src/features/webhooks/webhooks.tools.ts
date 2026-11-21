@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { quote } from '../../core/approval';
 import { err, ok } from '../../core/shared';
 import { defineTool, type ToolDefinition } from '../../core/tools';
-import { describeWebhookError, planWebhookPost, WEBHOOK_CHANNEL } from './webhooks.core';
+import { describeWebhookError, planWebhookPost, WEBHOOK_CHANNEL, WEBHOOK_NAME } from './webhooks.core';
 
-const webhookPostConfig = z.strictObject({ webhooks: z.array(z.string().min(1)) }).default({ webhooks: [] });
+const webhookPostConfig = z.strictObject({ webhooks: z.array(z.string().regex(WEBHOOK_NAME)) }).default({ webhooks: [] });
 
 const describeWebhookPost = (allowed: ReadonlyArray<string>): string =>
   `Posta uma mensagem num webhook do Discord. Sempre pede aprovação do usuário. Webhooks: ${allowed.length === 0 ? 'nenhum configurado' : allowed.join(', ')}.`;

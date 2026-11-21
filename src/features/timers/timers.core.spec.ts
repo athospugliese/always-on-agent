@@ -48,7 +48,7 @@ describe('describeTimerDue', () => {
     });
     expect(result).toEqual(
       ok({
-        text: 'followup t1 venceu (previsto para 2026-11-15T21:00:00.000Z). Nota que você deixou: "perguntar do deploy"',
+        text: 'followup t1 venceu (previsto para 2026-11-15T21:00:00.000Z). Nota que você deixou: "perguntar do deploy". Cumpra a nota; se não houver nada útil a dizer, fique em silêncio.',
         replyTo: { channel: 'discord', address: 'c1' },
       }),
     );

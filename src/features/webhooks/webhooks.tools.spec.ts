@@ -73,6 +73,7 @@ describe('webhook_post', () => {
     expect(webhookPost.checkConfig({})).toMatchObject({ ok: false });
     expect(webhookPost.checkConfig({ webhooks: 'anuncios' })).toMatchObject({ ok: false });
     expect(webhookPost.checkConfig({ webhooks: ['anuncios'], urls: ['https://exemplo'] })).toMatchObject({ ok: false });
+    expect(webhookPost.checkConfig({ webhooks: ['https://discord.com/api/webhooks/1/abc'] })).toMatchObject({ ok: false });
     expect(webhookPost.checkConfig({ webhook: ['anuncios'] })).toEqual(err(expect.stringContaining('webhook')));
   });
 

@@ -89,12 +89,22 @@ const SCOPE_TITLES: Readonly<Record<MemoryScopeKind, string>> = {
   person: 'Memória da pessoa com este agente',
 };
 
+const STARTUP_PURPOSES: Readonly<Record<string, string>> = {
+  [INSTRUCTIONS_PATH]: 'instruções do usuário: siga-as',
+  [NOTES_INDEX_PATH]: 'índice das notas',
+};
+
+const describeStartupPath = (path: string): string => {
+  const purpose = STARTUP_PURPOSES[path];
+  return purpose === undefined ? path : `${path} (${purpose})`;
+};
+
 const describeScope = (scoped: ScopedMemory): ReadonlyArray<string> =>
   STARTUP_PATHS.flatMap((path) => {
     const content = scoped.files.get(path)?.trim();
     return content === undefined || content === ''
       ? []
-      : [`### ${SCOPE_TITLES[scoped.kind]} — ${path}\n${content}`];
+      : [`### ${SCOPE_TITLES[scoped.kind]} — ${describeStartupPath(path)}\n${content}`];
   });
 
 export const buildMemoryPreamble = (scopes: ReadonlyArray<ScopedMemory>): string => {

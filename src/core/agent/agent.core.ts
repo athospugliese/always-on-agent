@@ -8,7 +8,14 @@ export const BASE_INSTRUCTIONS = [
   'Responda em português, de forma curta e direta.',
 ].join('\n');
 
+const bySectionName = (left: InstructionSection, right: InstructionSection): number => {
+  if (left.name === right.name) {
+    return 0;
+  }
+  return left.name < right.name ? -1 : 1;
+};
+
 export const buildInstructions = (base: string, sections: ReadonlyArray<InstructionSection>): string =>
-  [base, ...[...sections].sort((left, right) => left.name.localeCompare(right.name)).map(
-    (section) => `## ${section.name}\n${section.instructions}`,
-  )].join('\n\n');
+  [base, ...[...sections].sort(bySectionName).map((section) => `## ${section.name}\n${section.instructions}`)].join(
+    '\n\n',
+  );

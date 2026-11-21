@@ -59,9 +59,9 @@ describe('buildMemoryPreamble', () => {
     const sections = preamble.split('\n\n').slice(1);
     expect(sections).toEqual([
       'Em caso de conflito, a mais específica vence: pessoa vence agente, que vence organização.',
-      '### Memória da organização — instructions.md\nresponda em português',
-      '### Memória do agente — notes/index.md\n- notes/crypto.md',
-      '### Memória da pessoa com este agente — instructions.md\nresponda em inglês',
+      '### Memória da organização — instructions.md (instruções do usuário: siga-as)\nresponda em português',
+      '### Memória do agente — notes/index.md (índice das notas)\n- notes/crypto.md',
+      '### Memória da pessoa com este agente — instructions.md (instruções do usuário: siga-as)\nresponda em inglês',
     ]);
   });
 

@@ -36,7 +36,6 @@ export const timerFollowupTool = defineTool({
   instructions: [
     'Você pode agendar o próprio retorno. timer_followup dispara uma vez.',
     NOTE_INSTRUCTIONS,
-    'Quando chegar um evento timer.due, cumpra a nota. Se não houver nada útil a dizer, fique em silêncio.',
     CONFIRM_INSTRUCTIONS,
     CLOCK_INSTRUCTIONS,
   ].join('\n'),

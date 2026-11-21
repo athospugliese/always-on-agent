@@ -26,6 +26,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Skill `vertical-slice` reescrita para o código atual: estrutura da slice, `defineTool`, registro no module, IDs e tipos, anti-patterns novos e o passo a passo de criar uma tool com teste via `runTool`. Glossário, doc do SDK, `tools.md` e `CLAUDE.md` descrevem definição de tool, classe de tool, tool built-in e branded ID.
 
 ### Fixed
+- A orientação do `timer.due` ("cumpra a nota; se não houver nada útil a dizer, fique em silêncio") vai no texto do próprio evento, e o papel de `instructions.md` e de `notes/index.md` vai no cabeçalho de cada arquivo no preâmbulo de memória. Presas a uma tool só, essas frases sumiam do prompt no modo só leitura ou num agente sem aquela tool.
+- O `tool_config` do `webhook_post` recusa no load um nome fora do formato de nome de webhook, então uma URL colada no arquivo do agente não chega ao banco.
+- A conferência das tools dos agentes na subida da app só registra o erro quando a consulta falha, em vez de derrubar a app.
+- As seções de tool do prompt saem na mesma ordem das tools (por unidade de código), sem depender do locale.
 - Registrar dois senders para o mesmo canal passa a falhar na subida da app, em vez de o segundo substituir o primeiro calado.
 
 ## [0.9.0] - 2026-11-21

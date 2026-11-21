@@ -114,7 +114,7 @@ export type ToolDefinition = Readonly<{
 
 ## Contexto da tool
 
-Arquivo: `src/core/tools/tool-context.types.ts`. O `tool.registry.ts` e a factory importam só este contrato; a classe `AgentRunContext` (`src/core/agent/run-context.ts`) passa a implementá-lo.
+Arquivo: `src/core/tools/tool-context.types.ts`. O `tool.registry.ts`, as tools e os testes dependem só deste contrato; a classe `AgentRunContext` (`src/core/agent/run-context.ts`) o implementa. A factory importa de `run-context.ts` só o `runtimeOf` e o `SerializableRunContext`, para achar o contexto dentro do `RunContext` do SDK; `run-context.ts` importa `src/core/tools` só como tipo, então não há ciclo em runtime.
 
 ```ts
 export interface ToolRunContext {
@@ -188,7 +188,8 @@ export const timerCancelTool = defineTool({
 - Hoje o corte acontece no `MeteredModel`, a cada chamada ao modelo: a sessão guarda a saída inteira e o corte é refeito a cada turno.
 - Depois: a factory corta na saída da tool, então a sessão já guarda o texto cortado. O `MeteredModel` continua cortando como rede (sessões antigas e saídas que não vêm da factory).
 - `truncateText` reserva o espaço do aviso dentro do limite, então cortar um texto já cortado não muda nada e o aviso não se repete. Vale enquanto o limite for maior que o próprio aviso (cerca de 170 bytes); o limite real é 40 KB.
-- O recibo (`run_usage.cuts`) continua com `toolOutput` e a mesma contagem: ao fim da run, o `AgentService` repassa `context.cutOutputs()` para `RunGuard.recordTruncations`, que guarda os IDs num conjunto. Uma chamada cortada pela factory e pelo `MeteredModel` conta uma vez.
+- O recibo (`run_usage.cuts`) continua com `toolOutput`: ao fim da run, o `AgentService` repassa `context.cutOutputs()` para `RunGuard.recordTruncations`, que guarda os IDs num conjunto. Uma chamada cortada pela factory e pelo `MeteredModel` conta uma vez.
+- O sentido do recibo muda entre runs: só a run que executou a tool registra o corte. Antes, toda run que reenviava ao modelo um resultado grande do histórico registrava de novo; agora a sessão já guarda o texto cortado.
 
 ### Helper de teste
 
@@ -242,7 +243,7 @@ export const withConfigDescriptions = (definitions, toolConfig): ReadonlyArray<T
 export const describeApprovalWith = (definition: ToolDefinition | undefined, request: ApprovalRequest): string
 ```
 
-- `selectTools` ordena por unidade de código (não por `localeCompare`), para a ordem não depender do locale do ICU. Os nomes desconhecidos voltam sem repetição, na ordem pedida.
+- `selectTools` ordena por unidade de código (não por `localeCompare`), para a ordem não depender do locale do ICU. Os nomes desconhecidos voltam sem repetição, na ordem pedida. `buildInstructions` ordena as seções do prompt do mesmo jeito.
 - `checkAgentTools` confere, nesta ordem: nomes desconhecidos; trecho de `tool_config` para uma tool que o agente não selecionou; o trecho de cada tool selecionada (`checkConfig`). Devolve as definições selecionadas (`tools`), para o `buildAgent` validar e selecionar numa chamada só, e `missingReply` quando o agente não selecionou a tool de resposta (`replyToolName`).
 
 - `withConfigDescriptions` troca a descrição de cada tool pela `descriptionFor` do trecho do agente, na definição e numa cópia da tool do SDK. O `AgentService.buildAgent` aplica isso antes do filtro do modo só leitura e do escopo da rotina, então o modelo vê a descrição daquele agente. Tool cuja descrição não muda volta intacta.
@@ -268,7 +269,7 @@ export const describeApprovalWith = (definition: ToolDefinition | undefined, req
 
 - `buildInstructions(base, sections)` continua igual. As seções vêm de `toolInstructionSections(selecionadas)`: uma seção `## <nome da tool>` por tool selecionada, em ordem de nome. Os arquivos `<slice>.prompt.ts` não existem mais; o texto mora no `instructions` de cada tool.
 - O texto das instruções é agrupado por tool (antes era por slice: `## chat`, `## memory`, `## timers`, `## webhooks`). O conteúdo das frases foi mantido; mudou a divisão. No modo só leitura, o prompt não cita as tools removidas.
-- As frases que falam de evento e não de tool (ex.: "Eventos message.received são mensagens do usuário") ficam na tool que responde a ele (`send`, `timer_followup`). A frase sobre o início da mensagem da run (`instructions.md` e `notes/index.md`) fica no `memory_read`.
+- Frase que fala de evento ou do começo da run, e não de uma tool, não fica presa a uma tool: senão ela some quando o agente não tem aquela tool (ou quando o modo só leitura a tira). A orientação do `timer.due` vai no texto do próprio evento (`describeTimerDue`), e o papel de `instructions.md` e de `notes/index.md` vai no cabeçalho de cada arquivo no preâmbulo de memória (`buildMemoryPreamble`). A frase sobre `message.received` fica no `send`.
 - Frases que valem para mais de uma tool (a nota do timer, a confirmação do horário e a hora atual) aparecem no `timer_followup` e no `timer_schedule`, para cada seção valer sozinha quando o agente só tem uma delas.
 
 ### Descrição da aprovação
@@ -297,6 +298,9 @@ Os textos de `webhook_post`, `memory_write` e `timer_schedule` são os mesmos de
 - A descrição que o modelo vê lista os webhooks daquele agente (`describeWith`), para ele não pedir aprovação para um nome que não pode usar.
 - As URLs continuam só no ambiente; a config do agente lista nomes, nunca segredos.
 - Para um agente postar: declarar `tool_config: { webhook_post: { webhooks: [nome] } }` no `agents/<slug>.md` e rodar `npm run seed`, que cria uma versão nova.
+- Cada nome da lista passa pela mesma regra de nome do `DISCORD_WEBHOOKS` (`WEBHOOK_NAME`), então uma URL colada no frontmatter é recusada no load, antes de ir para o banco ou para o git.
+- A aprovação é pedida antes da conferência da lista (a política de aprovação é função pura da entrada, sem config). Um nome fora da lista pede aprovação e depois falha; a descrição da tool lista os nomes válidos para o modelo não errar.
+- Limitação conhecida: `RunScope.toolConfig` e `toolConfigOf(nome)` fazem parte do contrato que a tool recebe, então uma tool consegue ler o trecho de outra. A config leva nomes, nunca segredos.
 
 ## Branded IDs
 

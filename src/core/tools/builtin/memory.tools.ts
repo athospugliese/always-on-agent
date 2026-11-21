@@ -10,10 +10,7 @@ import { defineTool } from '../define-tool';
 export const memoryReadTool = defineTool({
   name: 'memory_read',
   description: 'Lê um arquivo da memória do usuário, por exemplo notes/crypto.md.',
-  instructions: [
-    'A mensagem da run começa com instructions.md (instruções do usuário) e notes/index.md (índice das notas). Siga as instruções do usuário.',
-    'Use memory_read para abrir uma nota citada no índice antes de responder sobre ela.',
-  ].join('\n'),
+  instructions: 'Use memory_read para abrir uma nota citada no índice (notes/index.md) antes de responder sobre ela.',
   parameters: z.object({ path: z.string() }),
   toolClass: 'read',
   approval: 'never',
