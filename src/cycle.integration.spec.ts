@@ -398,7 +398,8 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     model.enqueue(...replyTurn('hello'));
     await inbox.enqueue(message(conversationId, `next-${conversationId}`, 'oi'));
     await waitFor(async () => (await outboxOf(conversationId)).length === 2);
-    expect(JSON.stringify(model.lastCall?.request.input)).toContain('Responder sempre em inglês.');
+    expect(model.lastCall?.request.systemInstructions).toMatch(/## Preferências\n[\s\S]*Responder sempre em inglês\.$/);
+    expect(JSON.stringify(model.lastCall?.request.input)).toContain('Memória carregada no início da run: (vazia)');
     const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? sessionIdOf('')));
     expect(JSON.stringify(items.map((row) => row.item))).not.toContain('Memória carregada');

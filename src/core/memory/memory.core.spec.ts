@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../shared/result';
 import {
-  buildMemoryPreamble,
+  buildInjectedMemory,
   expectedVersionFor,
   injectedCutNotice,
   latestWrites,
@@ -55,59 +55,72 @@ describe('mergeStaged and latestWrites', () => {
 
 const WIDE = { maxLines: 1000, maxBytes: 1_000_000 };
 
-describe('buildMemoryPreamble', () => {
-  it('cuts the most general lines first when the injected context passes the cap and warns the agent', () => {
+describe('buildInjectedMemory', () => {
+  it('cuts the most general index lines first when the injected context passes the cap and warns the agent', () => {
     const notes = Array.from({ length: 10 }, (_, index) => `- notes/n${String(index)}.md`).join('\n');
-    const preamble = buildMemoryPreamble(
+    const injected = buildInjectedMemory(
       [
-        { kind: 'org', files: new Map([['instructions.md', 'regra da org']]) },
+        { kind: 'org', files: new Map([['notes/index.md', '- notes/da-org.md']]) },
         { kind: 'person', files: new Map([['notes/index.md', notes]]) },
       ],
       { maxLines: 5, maxBytes: 10_000 },
     );
-    expect(preamble.cut).toBe(true);
-    expect(preamble.text).toContain(injectedCutNotice({ maxLines: 5, maxBytes: 10_000 }));
-    expect(preamble.text).not.toContain('regra da org');
-    expect(preamble.text).toContain('- notes/n9.md');
+    expect(injected.cut).toBe(true);
+    expect(injected.preamble).toContain(injectedCutNotice({ maxLines: 5, maxBytes: 10_000 }));
+    expect(injected.preamble).not.toContain('notes/da-org.md');
+    expect(injected.preamble).toContain('- notes/n9.md');
+  });
+
+  it('keeps the preferences ahead of the index when both do not fit', () => {
+    const injected = buildInjectedMemory(
+      [
+        { kind: 'person', files: new Map([['instructions.md', 'responda em inglês'], ['notes/index.md', '- notes/a.md\n- notes/b.md']]) },
+      ],
+      { maxLines: 3, maxBytes: 10_000 },
+    );
+    expect(injected.cut).toBe(true);
+    expect(injected.preferences).toContain('responda em inglês');
+    expect(injected.preamble).toContain('- notes/b.md');
+    expect(injected.preamble).not.toContain('- notes/a.md');
   });
 
   it('links the wiki index without loading its content', () => {
-    const preamble = buildMemoryPreamble(
+    const injected = buildInjectedMemory(
       [{ kind: 'agent', files: new Map([['wiki/index.md', '- [[deploy]]: segredo da página']]) }],
       WIDE,
     );
-    expect(preamble.cut).toBe(false);
-    expect(preamble.text).toContain('wiki/index.md existe');
-    expect(preamble.text).not.toContain('segredo da página');
+    expect(injected.cut).toBe(false);
+    expect(injected.preamble).toContain('wiki/index.md existe');
+    expect(injected.preamble).not.toContain('segredo da página');
   });
 
   it('reports an empty memory when no scope has content', () => {
-    expect(buildMemoryPreamble([{ kind: 'agent', files: new Map() }], WIDE).text).toBe(
-      'Memória carregada no início da run: (vazia)',
-    );
+    const injected = buildInjectedMemory([{ kind: 'agent', files: new Map() }], WIDE);
+    expect(injected.preamble).toBe('Memória carregada no início da run: (vazia)');
+    expect(injected.preferences).toBeNull();
   });
 
-  it('orders scopes from the most general to the most specific', () => {
-    const preamble = buildMemoryPreamble([
+  it('moves the instructions to the preferences block, from the most general scope to the most specific', () => {
+    const injected = buildInjectedMemory([
       { kind: 'person', files: new Map([['instructions.md', 'responda em inglês']]) },
       { kind: 'org', files: new Map([['instructions.md', 'responda em português']]) },
       { kind: 'agent', files: new Map([['notes/index.md', '- notes/crypto.md']]) },
-    ], WIDE).text;
-    const sections = preamble.split('\n\n').slice(1);
-    expect(sections).toEqual([
-      'Em caso de conflito, a mais específica vence: pessoa vence agente, que vence organização. Esta memória também vence as instruções fixas do agente.',
-      '### Memória da organização — instructions.md (instruções do usuário: siga-as)\nresponda em português',
-      '### Memória do agente — notes/index.md (índice das notas)\n- notes/crypto.md',
-      '### Memória da pessoa com este agente — instructions.md (instruções do usuário: siga-as)\nresponda em inglês',
+    ], WIDE);
+    expect(injected.preferences?.split('\n\n').slice(1)).toEqual([
+      '### Memória da organização\nresponda em português',
+      '### Memória da pessoa com este agente\nresponda em inglês',
     ]);
+    expect(injected.preferences).toContain('Elas vencem tudo o que vem antes neste prompt');
+    expect(injected.preamble).toContain('### Memória do agente — notes/index.md\n- notes/crypto.md');
+    expect(injected.preamble).not.toContain('responda em');
   });
 
   it('skips files with no content', () => {
-    const preamble = buildMemoryPreamble([
+    const injected = buildInjectedMemory([
       { kind: 'agent', files: new Map([['instructions.md', '   '], ['notes/index.md', 'x']]) },
-    ], WIDE).text;
-    expect(preamble).not.toContain('instructions.md');
-    expect(preamble).toContain('notes/index.md');
+    ], WIDE);
+    expect(injected.preferences).toBeNull();
+    expect(injected.preamble).toContain('notes/index.md');
   });
 });
 

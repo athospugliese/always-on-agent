@@ -49,6 +49,7 @@ export type RunOptions = Readonly<{
   readOnly: boolean;
   routineScope: RoutineScope | null;
   dreaming: boolean;
+  preferences: string | null;
 }>;
 
 export const REJECTION_MESSAGE = 'O usuário rejeitou esta ação (ou o pedido expirou). Não tente de novo sem um novo pedido dele.';
@@ -203,6 +204,7 @@ export class AgentService {
       routineScope: options.routineScope,
       defaultLimits: this.config.limits,
       dreaming: options.dreaming,
+      preferences: options.preferences,
     });
     if (!built.ok) {
       return err(describeAgentToolsError(built.error));

@@ -19,7 +19,7 @@ import { buildRunInput, orderBatch, personOfBatch, type DescribeEvent } from '..
 import { describeInputError } from '../inbox/inbox.errors';
 import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
-import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
+import { buildInjectedMemory, readScopesFor, STARTUP_PATHS, type InjectedMemory, type ScopedMemory } from '../memory/memory.core';
 import { activeTaskBlock, parseActiveTask } from '../memory/task.core';
 import { buildDreamBlock, DREAM_MAX_TURNS, isWikiPath, MEMORY_DREAM } from '../memory/dream.core';
 import {
@@ -330,14 +330,15 @@ export class RunService {
       }
     }
     return this.executeGuarded(frame, async () => {
-      const preamble = await this.preambleFor(frame);
+      const injected = await this.injectedFor(frame);
+      const preamble = await this.preambleFor(frame, injected);
       return this.agent.execute(
         active,
         preamble,
         text,
         frame.session,
         frame.context,
-        this.runOptions(frame),
+        this.runOptions(frame, injected.preferences),
       );
     });
   }
@@ -492,10 +493,16 @@ export class RunService {
     this.logger.warn(`run skipped run=${frame.runId} routine=${routine.slug} missing=${missing.map(requiredFileKey).join(',')}`);
   }
 
-  private async preambleFor(frame: RunFrame): Promise<string> {
+  private async injectedFor(frame: RunFrame): Promise<InjectedMemory> {
+    return buildInjectedMemory(
+      await this.loadMemory(frame.scope, frame.context.scope.memoryAccess),
+      frame.limits.injected,
+    );
+  }
+
+  private async preambleFor(frame: RunFrame, injected: InjectedMemory): Promise<string> {
     const access = frame.context.scope.memoryAccess;
-    const memoryPreamble = buildMemoryPreamble(await this.loadMemory(frame.scope, access), frame.limits.injected);
-    if (memoryPreamble.cut) {
+    if (injected.cut) {
       frame.guard.noteCut({
         kind: 'injectedContext',
         detail: `${String(frame.limits.injected.maxLines)} linhas / ${String(frame.limits.injected.maxBytes)} bytes`,
@@ -503,7 +510,7 @@ export class RunService {
     }
     const taskBlock = await this.activeTasks(frame.scope, access, taskPathsOf(frame.claimed));
     const dreamBlock = frame.dreaming ? await this.dreamBlock(frame) : null;
-    return [memoryPreamble.text, taskBlock, dreamBlock].filter((part): part is string => part !== null).join('\n\n');
+    return [injected.preamble, taskBlock, dreamBlock].filter((part): part is string => part !== null).join('\n\n');
   }
 
   private async dreamBlock(frame: RunFrame): Promise<string> {
@@ -604,9 +611,17 @@ export class RunService {
     for (const write of pending.deliveryWrites) {
       frame.context.stageMemoryAfterDelivery(write);
     }
-    return this.executeGuarded(frame, () =>
-      this.agent.resume(resumeAgent.value, pending.state, plan.verdicts, frame.session, frame.context, this.runOptions(frame)),
-    );
+    return this.executeGuarded(frame, async () => {
+      const injected = await this.injectedFor(frame);
+      return this.agent.resume(
+        resumeAgent.value,
+        pending.state,
+        plan.verdicts,
+        frame.session,
+        frame.context,
+        this.runOptions(frame, injected.preferences),
+      );
+    });
   }
 
   private async abandonPending(
@@ -1053,7 +1068,7 @@ export class RunService {
     }
   }
 
-  private runOptions(frame: RunFrame): RunOptions {
+  private runOptions(frame: RunFrame, preferences: string | null): RunOptions {
     return {
       meter: frame.meter,
       guard: frame.guard,
@@ -1061,6 +1076,7 @@ export class RunService {
       readOnly: frame.readOnly,
       routineScope: frame.routine === null ? null : routineScopeOf(frame.routine, this.config.defaultReplyTo),
       dreaming: frame.dreaming,
+      preferences,
     };
   }
 
