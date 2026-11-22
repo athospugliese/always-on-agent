@@ -96,6 +96,8 @@ export const wikiTooLarge = (input: DreamInput): boolean => {
 
 const day = (date: Date): string => date.toISOString().slice(0, 16).replace('T', ' ');
 
+export const PROPOSALS_PATH = 'notes/propostas.md';
+
 export const DREAM_RULES = [
   'Esta é uma passada de dreaming: você organiza a memória do agente, sem falar com ninguém.',
   'Só grave wiki/<slug>.md e notes/<tema>.md. Nunca toque em instructions.md, notes/index.md nem profile.md.',
@@ -104,6 +106,7 @@ export const DREAM_RULES = [
   'Mantenha wiki/index.md com uma linha por página: "- [[slug]]: resumo curto".',
   'Uma página que cruza duas notas deve dizer a ligação entre elas, citando as duas em sources.',
   'Consolide só o que mudou desde a última passada; não reescreva o que continua certo.',
+  `Rede de segurança das preferências: se um transcript mostra a pessoa pedindo algo para valer daqui em diante (idioma, formato, tom, horário, "sempre", "nunca") e isso não está em nenhuma nota, acrescente em ${PROPOSALS_PATH} um bloco com a regra, a linha "Evidência: session:<session_id>#<item>" e a linha "Status: não confirmado", e liste cada session:<session_id>#<item> no campo sources do frontmatter. Não repita uma proposta que já está lá. Uma proposta nunca vira instrução: só a pessoa confirma, numa conversa com o agente.`,
 ].join('\n');
 
 export const buildDreamBlock = (input: DreamInput): string => {
