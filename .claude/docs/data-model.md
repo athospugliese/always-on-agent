@@ -357,7 +357,7 @@ Rotina agendada de um agente, declarada em `routines/<slug>.md` (frontmatter + m
 - `tasks/<nome>.md`: estado de uma tarefa, com frontmatter `status` e a seção `## Progresso` (uma linha `- ` por entrada). Um follow-up pode apontar para a tarefa (`timer_followup` com `task`); a run do retorno recebe o bloco "tarefa ativa" com o status e a última entrada.
 - `profile.md` no escopo `person`: frontmatter com dados da pessoa que o shell lê sem passar pelo modelo. Hoje só `timezone` (IANA, ex.: `America/Sao_Paulo`), com fallback no `DEFAULT_TIMEZONE`. Usado no cabeçalho dos eventos e na expansão da RRULE.
 - Ordem no prompt: **org → agente → pessoa**, a mais específica por último. Conflito explícito: pessoa vence agente, que vence org.
-- A escrita em escopo `org` exige aprovação (hoje vale a regra de `instructions.md`; papel de admin entra na fase 14).
+- A escrita em escopo `org` exige aprovação (hoje vale a regra de `instructions.md`; papel de admin entra na fase 14). Desde 2026-11-22, o `instructions.md` do escopo `person` não pede aprovação; os do `agent` e da `org` pedem.
 
 ## outbox
 
@@ -480,10 +480,13 @@ Registro de cada run: uso, custo, desfecho, cortes e iniciador. Um por run, grav
 |---|---|---|---|
 | `session.compact` | a run que passou do limite | a mesma | iniciador `system`; sem `send`; grava o `summary` e fatos na memória |
 | `memory.dream` | rotina de dreaming do agente (`event_kind = 'memory.dream'`) | conversa própria `uuidv5('dream:<agentId>')` | iniciador `routine`; tools restritas (abaixo); teto de gasto da rotina |
+| `memory.extract` | o commit de uma run com mensagem de pessoa (desde 2026-11-22) | a mesma, com a pessoa | iniciador `system`; modelo `fast`, sem tools, saída por schema; grava no escopo `person` |
 
 - A rotina declara `event: memory.dream` no frontmatter; o import usa a conversa `uuidv5('dream:<agentId>')` e cria o timer sem pessoa, então a run escreve no escopo `agent`. A run usa o modelo `strong`, até 30 turnos (`DREAM_MAX_TURNS`), e recebe o bloco "Passada de dreaming" (regras, notas mudadas e sessões com itens novos desde a última run da rotina, tamanho da wiki, ordem de fundir quando passa do teto, tarefas do lint). `memory_search` busca nas sessões das outras conversas do agente e `session_read` aceita `session_id`, só nessa run.
 - A run de `memory.dream` monta o agente com a interseção entre a lista `tools` da versão e o conjunto do dreaming (as tools `read`, `memory_search`, `session_read`, `memory_write`). `memory_write` nessa run só aceita `wiki/*` e `notes/*` do escopo `agent` (função pura). Nunca `instructions.md`, `notes/index.md` do contexto injetado de outros escopos nem `profile.md`.
 - Só agente `active` dispara a rotina (regra da fatia 7).
+- `memory.extract` (2026-11-22): `source='system'`, `source_id = extract:<id da primeira mensagem do lote>` (dedupe), `payload = { messages: [{ text, at }] }` com as mensagens comuns da pessoa (sem comando de controle), até 20. Entra na mesma transação do commit da run, só quando a run terminou (`sent`, `silent` ou `deferred`), o agente tem `memory_write`, o modo só leitura está desligado, a run não é de dreaming, o escopo de escrita é `person` e `MEMORY_EXTRACT` está ligado. A run lê `instructions.md` e `notes/index.md` da pessoa, pede ao modelo `{ instructions, notes }` (cada item com `rule`, `replaces` e o número da mensagem) e aplica por função pura (`planExtraction`): uma linha por regra em `instructions.md`, substituindo a linha contradita e sem repetir; nota `notes/<tema>.md` com evidência (data e hora da mensagem) e `Status: confirmado`, mais a linha do índice. A escrita usa a versão otimista.
+- Compactação e extração são tarefas de manutenção: num lote com evento de pessoa, saem do lote e esperam a volta seguinte da drenagem; sem pessoa, roda uma tarefa por vez (um tipo, uma pessoa).
 - Decisões de 2026-11-21: resumo com o modelo `fast`, dreaming com o `strong`; rotina de dreaming diária às 3h no fuso do dono, teto fixo de US$ 0,20; `session_read` e `memory_search` nos agentes `ferro` e `arquivista`.
 
 ## Origem e retenção

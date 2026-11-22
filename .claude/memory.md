@@ -92,8 +92,10 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - Numa passada de dreaming, a evidência escrita como "itens N" vira `sources` com a sessão do dreaming; só `session:<id>#<seq>` no frontmatter aponta para a sessão certa.
 - `wiki/index.md` é escrito pelo dreaming a partir de transcripts de várias conversas. Hoje só o link entra no contexto injetado; se um dia o conteúdo entrar, validar o formato antes.
 - A escolha do modelo `strong` no dreaming está em dois lugares (`AgentService.buildAgent` e o medidor do `RunService`).
-- O eval de memória (2026-11-22, `gpt-6-luna`, depois de ligar as regras de todo agente): 7/8 com memória e 6/8 sem, ganho de +13 pontos, leitura da memória 100%, fatos marcados no resumo 100%. Falha restante: o pedido "responda sempre em inglês" vale na sessão, mas o modelo rápido não grava `instructions.md`, então a preferência some na sessão seguinte.
-- Decisão do usuário (2026-11-22): a memória da pessoa vence o corpo do agente. Regra na seção "Regras de todo agente" do prompt e no cabeçalho do preâmbulo de memória.
+- Decisão do usuário (2026-11-22): a memória da pessoa vence o corpo do agente. Regra na seção "Regras de todo agente" e na seção `## Preferências` do fim do prompt de sistema.
+- O `instructions.md` da pessoa é gravado sem aprovação (pelo agente e pelo extrator). Um texto de terceiros colado pela pessoa pode virar preferência dela com aquele agente.
+- O extrator (`memory.extract`) custa uma chamada ao modelo rápido por run com mensagem de pessoa, mesmo sem nada para gravar, e não vê a resposta do agente: um "sim" a uma pergunta do agente não vira preferência.
+- `notes/propostas.md` (dreaming) fica no escopo `agent` e ninguém lê sozinho; só aparece por busca.
 
 ## Roadmap de fatias
 
@@ -218,3 +220,11 @@ e esperar aprovação antes de uma ação de escrita.
   - Estado final: 454 unitários e 48 de integração.
   - Pendente: variáveis novas no `.env.example`.
 - 2026-11-22: no PR #14, as regras de todo agente passaram a entrar no prompt (o `BASE_INSTRUCTIONS` existia, mas a montagem não o usava) e a memória da pessoa passou a vencer o corpo do agente. Eval: 5/8 → 7/8 com memória.
+- 2026-11-22: preferências e extrator (branch `feat/memory-preferences`, a partir de `docs/memory-system`, que sai da `feat/slice-8-session-memory`; sem versão, entradas em `[Unreleased]`).
+  - Decisão do usuário: implementar a proposta do `memory-system.md` inteira (preferências no prompt de sistema, extrator automático, `instructions.md` da pessoa sem aprovação, propostas do dreaming) e registrar diagramas do funcionamento da memória.
+  - Decisões tomadas na implementação: `## Preferências` no fim do prompt de sistema, depois das seções das tools, para o prefixo continuar no cache; o teto do contexto injetado guarda as preferências antes do índice; a política de aprovação de uma tool recebe o escopo da run (`RunScope | null`, sem escopo pede aprovação); o evento `memory.extract` entra na mesma transação do commit, com `source_id = extract:<primeira mensagem>`, só com as mensagens da pessoa (nunca a resposta do agente nem texto de tool); o extrator só roda em agente que declara `memory_write`; `MEMORY_EXTRACT` (padrão ligado) desliga, e a suíte de integração roda com ele desligado; `instructions.md` ganha uma linha `- <regra>.` por instrução; propostas do dreaming em `notes/propostas.md` no escopo `agent`.
+  - Bug da fatia 8 achado e corrigido: uma compactação no mesmo lote que uma mensagem de pessoa deixava a mensagem presa em `processing` até o sweep de órfãs (5 min). O teste novo falha sem o fix (timeout) e passa com ele.
+  - Eval (`gpt-6-luna`): 8/8 com memória (era 7/8), 6/8 sem, leitura 100%, resumo 100%, US$ 0,036. O caso `idioma-depois` passou. O eval roda o `dist/`: rodar `npm run build` antes.
+  - Estado final: 470 unitários e 50 de integração.
+  - Pendente: `MEMORY_EXTRACT` no `.env.example`; PR depois do merge do #14.
+

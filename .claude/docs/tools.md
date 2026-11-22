@@ -92,9 +92,9 @@ export type ToolDefinition = Readonly<{
 
 ### Aprovação
 
-- `approval` é `never`, `always` ou uma função **pura da entrada** (sem contexto, sem I/O). Ex.: `memory_write` usa `({ path }) => path === INSTRUCTIONS_PATH`.
+- `approval` é `never`, `always` ou uma função **pura** da entrada e do escopo da run (`RunScope | null`, sem I/O). Ex.: `memory_write` usa `({ path }, scope) => writeNeedsApproval(path, scope?.event ?? null)`: `instructions.md` pede aprovação fora do escopo `person`, e sem escopo (`null`) pede sempre.
 - A factory gera o `needsApproval` do SDK a partir dela: `never` e `always` viram `false` e `true` fixos (o `true` fixo é a aprovação durável do SDK), e a função vira uma política que recebe a entrada crua.
-- `needsApproval(rawInput)` da definição responde o mesmo que a tool do SDK: `false` para `never` e `true` para `always`, qualquer que seja a entrada; com função, faz o parse e pede aprovação quando a entrada não passa no schema.
+- `needsApproval(rawInput, scope?)` da definição responde o mesmo que a tool do SDK (que passa o escopo do contexto da run): `false` para `never` e `true` para `always`, qualquer que seja a entrada; com função, faz o parse e pede aprovação quando a entrada não passa no schema.
 - A regra da rotina (tool de escrita fora de `allowed_tools` ou destino fora de `allowed_destinations` pede aprovação) continua em `withRoutineScope`, que agora lê `toolClass` e `destinationOf` da definição em vez dos mapas da contribuição.
 - `describeApproval(input)` devolve o texto do pedido. Sem ele, ou se a entrada não passar no schema, o core usa o JSON dos argumentos (fallback atual).
 
@@ -106,7 +106,7 @@ export type ToolDefinition = Readonly<{
 | `memory_read` | core (built-in) | `read` | `never` | | | não |
 | `memory_search` | core (built-in) | `read` | `never` | | | não |
 | `session_read` | core (built-in) | `read` | `never` | | | não |
-| `memory_write` | core (built-in) | `stage` | `path === instructions.md` | | | sim |
+| `memory_write` | core (built-in) | `stage` | `instructions.md` fora do escopo `person` | | | sim |
 | `timer_followup` | `features/timers` | `stage` | `never` | | | não |
 | `timer_schedule` | `features/timers` | `stage` | `always` | | | sim |
 | `timer_list` | `features/timers` | `read` | `never` | | | não |
