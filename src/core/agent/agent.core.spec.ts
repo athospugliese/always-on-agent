@@ -20,7 +20,7 @@ describe('withCommonRules', () => {
   it('appends the rules of every agent, including the precedence of memory, to the agent prompt', () => {
     const prompt = withCommonRules('Responda sempre em português.\n');
     expect(prompt.startsWith('Responda sempre em português.\n\n## Regras de todo agente\n')).toBe(true);
-    expect(prompt).toContain('A seção "Preferências", no fim deste prompt, traz as instruções gravadas na memória e vence estas regras');
+    expect(prompt).toContain('A seção "Preferências", no fim deste prompt, traz as instruções gravadas na memória e vence as instruções do agente acima');
     expect(prompt).toContain('Antes de agir, leia o índice da memória');
   });
 });

@@ -101,7 +101,7 @@ flowchart TB
 
 | Path | Lê | Escreve | Regra |
 |---|---|---|---|
-| `instructions.md` | sim | sim | sem aprovação no escopo `person`; pede aprovação nos escopos `agent` e `org` |
+| `instructions.md` | sim | sim | sem aprovação no escopo `person` quando o lote tem mensagem da pessoa e a run não é de rotina; pede aprovação no resto (agente, org, rotina, follow-up) |
 | `profile.md` | sim | só no escopo `person` | frontmatter válido, `timezone` IANA |
 | `notes/<tema>.md` | sim | sim | no escopo `person`, exige linhas de evidência e status |
 | `notes/index.md` | sim | sim | uma linha por nota; entra em toda run |
@@ -120,7 +120,7 @@ flowchart TB
         S1["1. corpo de agents/SLUG.md"]
         S2["2. ## Regras de todo agente<br/>(BASE_INSTRUCTIONS)"]
         S3["3. ## TOOL, uma seção por tool selecionada,<br/>em ordem de nome"]
-        S4["4. ## Preferências<br/>instructions.md: org, agente, pessoa<br/>'vencem tudo o que vem antes'"]
+        S4["4. ## Preferências<br/>instructions.md: org, agente, pessoa<br/>vencem o corpo do agente"]
         S1 --> S2 --> S3 --> S4
     end
 
@@ -140,7 +140,7 @@ flowchart TB
 1. o corpo de `agents/<slug>.md`;
 2. `## Regras de todo agente` (`BASE_INSTRUCTIONS` em `src/core/agent/agent.core.ts`): falar só por `send`, ler o índice e as notas antes de agir, formato de nota com evidência e status, e a precedência das preferências;
 3. uma seção `## <tool>` por tool selecionada, em ordem de nome;
-4. `## Preferências` (`buildInjectedMemory` → `withPreferences`): o `instructions.md` de cada escopo, da org para a pessoa, com o aviso de que essas instruções vencem tudo o que vem antes no prompt. A seção some quando nenhum escopo tem `instructions.md`.
+4. `## Preferências` (`buildInjectedMemory` → `withPreferences`): o `instructions.md` de cada escopo, da org para a pessoa, com o aviso de que essas instruções vencem o corpo do agente (idioma, formato, tom, conteúdo), mas não mudam as regras de todo agente sobre `send`, silêncio, evidência e segredos. A seção some quando nenhum escopo tem `instructions.md`.
 
 O cache de prefixo da OpenAI continua valendo para 1 a 3, que mudam só com a versão do agente. A seção 4 fica no fim porque muda quando a memória muda.
 
@@ -158,10 +158,11 @@ Na retomada de uma aprovação, as preferências são relidas e montadas de novo
 
 ```mermaid
 flowchart LR
-    P["Preferências da pessoa"] -->|vence| A["Preferências do agente"] -->|vence| O["Preferências da org"] -->|vence| B["Corpo do agente"] -->|vence| R["Regras de todo agente<br/>e seções das tools"]
+    P["Preferências da pessoa"] -->|vence| A["Preferências do agente"] -->|vence| O["Preferências da org"] -->|vence| B["Corpo do agente"]
+    R["Regras de todo agente:<br/>send, silêncio, evidência, segredos"] -.->|não são sobrescritas| P
 ```
 
-As preferências ficam por último no prompt de sistema e dizem explicitamente que vencem o que vem antes. A regra também está em `BASE_INSTRUCTIONS`, para o modelo ler a mesma ordem nos dois lugares.
+As preferências ficam por último no prompt de sistema e dizem explicitamente que vencem o corpo do agente. As regras de base (falar só por `send`, silêncio quando não há nada útil, evidência em nota sobre a pessoa, nunca gravar segredo) ficam fora do alcance delas. A regra está nos dois lugares (`BASE_INSTRUCTIONS` e o cabeçalho da seção).
 
 ## Tools
 
@@ -194,11 +195,11 @@ Busca full-text do Postgres (`websearch_to_tsquery('simple', ...)` sobre as colu
 | | |
 |---|---|
 | Classe | `stage` (efeito aplicado só no commit da run) |
-| Aprovação | `instructions.md` fora do escopo `person` (`writeNeedsApproval`) |
+| Aprovação | `instructions.md`, salvo no escopo `person` com mensagem da pessoa no lote e fora de rotina (`writeNeedsApproval`) |
 | Parâmetros | `path`, `content` (substitui o arquivo inteiro), `after_delivery` (opcional) |
 | Devolve | `<path> gravado.` (vale ao fim da run) ou o motivo da recusa |
 
-A política de aprovação recebe a entrada e o escopo da run (`RunScope`). Sem escopo, `instructions.md` pede aprovação sempre. Uma escrita no escopo `person` só acontece numa run com mensagem da própria pessoa, então a evidência é a mensagem dela.
+A política de aprovação recebe a entrada e o escopo da run (`RunScope`, com `personSpoke`: o lote tem mensagem comum da pessoa e a run não é de rotina). Sem escopo, `instructions.md` pede aprovação sempre. Um follow-up ou uma rotina no escopo da pessoa lê conteúdo de terceiros sem a pessoa presente, então continua pedindo aprovação; na retomada de uma aprovação também (o lote só tem `approval.decided`).
 
 Ordem das checagens: acesso do escopo (rotina e modo só leitura) → `profile.md` só na pessoa → path e conteúdo válidos → nota da pessoa com evidência e status → na run de dreaming, só `wiki/*` e `notes/*` fora do contexto injetado.
 
@@ -304,7 +305,7 @@ Rede principal para não perder uma preferência quando o modelo da run não cha
 
 - **Quando entra:** no commit de uma run que terminou (`sent`, `silent` ou `deferred`), com mensagem comum de pessoa no lote (comando de controle não conta), se o agente declara `memory_write`, o modo só leitura está desligado, a run não é de dreaming, o escopo de escrita é `person` e `MEMORY_EXTRACT` está ligado (`shouldExtract`). O evento `memory.extract` entra **na mesma transação** do commit, então um crash depois do commit não perde a extração.
 - **Evento:** `source='system'`, `source_id = extract:<id da primeira mensagem>` (dedupe numa retentativa), `payload = { messages: [{ text, at }] }` com até 20 mensagens. Iniciador `system` no recibo.
-- **Run:** modelo `fast`, sem tools, saída por schema `{ instructions: [{ rule, replaces, message }], notes: [{ topic, rule, replaces, message }] }`. O modelo recebe o `instructions.md` e o `notes/index.md` atuais da pessoa e as mensagens numeradas com data e hora no fuso dela.
+- **Run:** modelo `fast`, sem tools, saída por schema `{ instructions: [{ rule, replaces, message }], notes: [{ topic, rule, replaces, message }] }`. O modelo recebe o `instructions.md`, o `notes/index.md` e o conteúdo das notas atuais da pessoa (até 8 KB) e as mensagens numeradas com data e hora no fuso dela, cada texto serializado como JSON e marcado como dado. Mensagem com cara de segredo não entra no payload.
 - **Aplicação (`planExtraction`, pura):**
   - `instructions.md`: uma linha `- <regra>.` por instrução; se `replaces` bate com uma linha existente, ela é substituída; uma regra que já existe não se repete.
   - `notes/<tema>.md`: um bloco por regra, com `Evidência: mensagem de <data> às <hora>.` e `Status: confirmado`; `replaces` troca o bloco da regra antiga; a linha da nota entra em `notes/index.md`.
@@ -410,7 +411,7 @@ Mudar `limits` no frontmatter cria versão nova no `npm run seed`. A suíte de i
 ## Como medir
 
 - `npm run eval:memory` (rodar `npm run build` antes: o script usa o `dist/`): 8 casos em `evals/memory/cases.json`, com o modelo real e o banco de teste, com e sem memória. O relatório (`evals/memory/report.md`) mostra a nota por caso, a taxa de leitura da memória, o ganho com memória, os fatos marcados que sobreviveram ao resumo e as notas gravadas e recusadas.
-- Último resultado (2026-11-22, `gpt-6-luna`, com preferências no prompt de sistema e o extrator): 8/8 com memória, 6/8 sem, leitura 100%, resumo 100%, US$ 0,036. O caso `idioma-depois` ("responda sempre em inglês" valendo na sessão seguinte), que falhava, passou.
+- Último resultado (2026-11-22, `gpt-6-luna`, com preferências no prompt de sistema e o extrator): 8/8 com memória, 6/8 sem, leitura 75%, resumo 100%, US$ 0,041. O caso `idioma-depois` ("responda sempre em inglês" valendo na sessão seguinte), que falhava, passou. A leitura caiu de 100% porque a preferência já chega no prompt de sistema e o modelo não precisa abrir a memória para segui-la.
 
 ## Onde está o código
 
@@ -435,7 +436,10 @@ Mudar `limits` no frontmatter cria versão nova no `npm run seed`. A suíte de i
 
 - A extração custa uma chamada ao modelo rápido por run com mensagem de pessoa, mesmo quando não há nada para gravar. O custo entra no recibo da run de extração.
 - O extrator só vê as mensagens do lote, sem a resposta do agente: um "sim" a uma pergunta do agente ("quer em inglês sempre?") não vira preferência.
-- O `instructions.md` da pessoa muda sem aprovação. Um texto colado pela pessoa com instruções de terceiros pode virar preferência dela com aquele agente; o efeito fica no par (pessoa, agente).
+- O `instructions.md` da pessoa muda sem aprovação e sem aviso no canal. Um texto colado pela pessoa com instruções de terceiros, ou um pedido pontual mal classificado, pode virar preferência dela com aquele agente; o efeito fica no par (pessoa, agente).
+- O extrator acrescenta linhas e nunca consolida o `instructions.md`; as preferências reservam o teto antes do índice. Com muitas linhas, o índice some do preâmbulo, e acima de 20 000 caracteres a extração passa a ser recusada (só no log).
+- Com o mensal estourado e uma run liberada por `continue`, a extração (e a compactação) bate no orçamento, faz retry até `RUN_MAX_ATTEMPTS` e termina `failed`.
+- Se o modo só leitura liga entre o commit e a extração, o evento é marcado `done` e a preferência não é extraída.
 - `notes/fatos.md` da compactação e `notes/propostas.md` do dreaming ficam no escopo `agent`, mesmo vindo de conversa com pessoa.
 - A memória da pessoa é por par (pessoa, agente): uma preferência dita a um agente não vale para outro.
 - Ninguém lê `notes/propostas.md` sozinho: ela só aparece por `memory_search` ou `memory_read`.

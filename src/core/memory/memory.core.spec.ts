@@ -110,7 +110,7 @@ describe('buildInjectedMemory', () => {
       '### Memória da organização\nresponda em português',
       '### Memória da pessoa com este agente\nresponda em inglês',
     ]);
-    expect(injected.preferences).toContain('Elas vencem tudo o que vem antes neste prompt');
+    expect(injected.preferences).toContain('Elas vencem as instruções do agente acima');
     expect(injected.preamble).toContain('### Memória do agente — notes/index.md\n- notes/crypto.md');
     expect(injected.preamble).not.toContain('responda em');
   });

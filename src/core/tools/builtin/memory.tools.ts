@@ -52,7 +52,7 @@ export const memorySearchTool = defineTool({
 export const memoryWriteTool = defineTool({
   name: 'memory_write',
   description:
-    'Grava (substitui) um arquivo da memória: instructions.md, profile.md (frontmatter com o fuso da pessoa, ex.: "timezone: America/Sao_Paulo") ou notes/<nome>.md. Vale ao fim da run. O instructions.md da pessoa vale direto; o do agente e o da organização pedem aprovação.',
+    'Grava (substitui) um arquivo da memória: instructions.md, profile.md (frontmatter com o fuso da pessoa, ex.: "timezone: America/Sao_Paulo") ou notes/<nome>.md. Vale ao fim da run. O instructions.md da pessoa vale direto quando ela pediu na mensagem; fora disso (agente, organização, rotina, follow-up) pede aprovação.',
   instructions: [
     'Quando o usuário pedir algo para sempre ("sempre", "a partir de agora", "nunca"), grave em instructions.md com memory_write, reescrevendo o arquivo inteiro.',
     'Preferências e fatos sobre temas vão para notes/<tema>.md. Ao criar ou mudar uma nota, atualize notes/index.md com uma linha por nota: "- notes/<tema>.md: <resumo curto>".',
@@ -70,7 +70,7 @@ export const memoryWriteTool = defineTool({
       .describe('true = a escrita só vale se as mensagens desta run forem entregues (ex.: marcador do que foi reportado).'),
   }),
   toolClass: 'stage',
-  approval: ({ path }, scope) => writeNeedsApproval(path, scope?.event ?? null),
+  approval: ({ path }, scope) => writeNeedsApproval(path, scope?.event ?? null, scope?.personSpoke ?? false),
   describeApproval: ({ path, content }) => `Alterar **${path}** para:\n${quote(content)}`,
   execute: ({ path, content, after_delivery: afterDelivery }, { run }) => {
     const access = run.checkWrite();

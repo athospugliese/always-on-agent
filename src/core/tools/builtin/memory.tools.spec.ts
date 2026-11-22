@@ -140,12 +140,13 @@ describe('memory_write', () => {
     expect(withoutPerson.stagedMemory()).toEqual([]);
   });
 
-  it('asks approval to change instructions.md outside the person scope only', () => {
+  it('asks approval to change instructions.md unless the person asked for it in the batch', () => {
     const instructions = { path: 'instructions.md', content: 'x', after_delivery: null };
     const agentScope = { ...FAKE_RUN_SCOPE, event: { ...FAKE_RUN_SCOPE.event, personId: null } };
     expect(memoryWriteTool.needsApproval(instructions, FAKE_RUN_SCOPE)).toBe(false);
     expect(memoryWriteTool.needsApproval(instructions, agentScope)).toBe(true);
     expect(memoryWriteTool.needsApproval(instructions)).toBe(true);
+    expect(memoryWriteTool.needsApproval(instructions, { ...FAKE_RUN_SCOPE, personSpoke: false })).toBe(true);
     expect(memoryWriteTool.needsApproval({ path: 'notes/a.md', content: 'x', after_delivery: null }, agentScope)).toBe(false);
   });
 

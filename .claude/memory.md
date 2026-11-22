@@ -93,9 +93,11 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - `wiki/index.md` é escrito pelo dreaming a partir de transcripts de várias conversas. Hoje só o link entra no contexto injetado; se um dia o conteúdo entrar, validar o formato antes.
 - A escolha do modelo `strong` no dreaming está em dois lugares (`AgentService.buildAgent` e o medidor do `RunService`).
 - Decisão do usuário (2026-11-22): a memória da pessoa vence o corpo do agente. Regra na seção "Regras de todo agente" e na seção `## Preferências` do fim do prompt de sistema.
-- O `instructions.md` da pessoa é gravado sem aprovação (pelo agente e pelo extrator). Um texto de terceiros colado pela pessoa pode virar preferência dela com aquele agente.
+- O `instructions.md` da pessoa é gravado sem aprovação e sem aviso (pelo agente, só com mensagem da pessoa no lote e fora de rotina, e pelo extrator). Um texto de terceiros colado pela pessoa pode virar preferência dela com aquele agente.
+- O extrator só acrescenta linhas ao `instructions.md`: sem consolidação, o arquivo cresce, o índice some do preâmbulo (as preferências reservam o teto antes) e acima de 20 000 caracteres a extração é recusada só no log.
+- Extração e compactação com o mensal estourado (run liberada por `continue`) fazem retry até falhar. Modo só leitura ligado entre o commit e a extração descarta a extração.
 - O extrator (`memory.extract`) custa uma chamada ao modelo rápido por run com mensagem de pessoa, mesmo sem nada para gravar, e não vê a resposta do agente: um "sim" a uma pergunta do agente não vira preferência.
-- `notes/propostas.md` (dreaming) fica no escopo `agent` e ninguém lê sozinho; só aparece por busca.
+- `notes/propostas.md` (dreaming) fica no escopo `agent`: a preferência de uma pessoa fica visível nas conversas do agente com qualquer pessoa (mesmo risco da compactação, fase 14), e ninguém lê sozinho.
 
 ## Roadmap de fatias
 
@@ -224,7 +226,8 @@ e esperar aprovação antes de uma ação de escrita.
   - Decisão do usuário: implementar a proposta do `memory-system.md` inteira (preferências no prompt de sistema, extrator automático, `instructions.md` da pessoa sem aprovação, propostas do dreaming) e registrar diagramas do funcionamento da memória.
   - Decisões tomadas na implementação: `## Preferências` no fim do prompt de sistema, depois das seções das tools, para o prefixo continuar no cache; o teto do contexto injetado guarda as preferências antes do índice; a política de aprovação de uma tool recebe o escopo da run (`RunScope | null`, sem escopo pede aprovação); o evento `memory.extract` entra na mesma transação do commit, com `source_id = extract:<primeira mensagem>`, só com as mensagens da pessoa (nunca a resposta do agente nem texto de tool); o extrator só roda em agente que declara `memory_write`; `MEMORY_EXTRACT` (padrão ligado) desliga, e a suíte de integração roda com ele desligado; `instructions.md` ganha uma linha `- <regra>.` por instrução; propostas do dreaming em `notes/propostas.md` no escopo `agent`.
   - Bug da fatia 8 achado e corrigido: uma compactação no mesmo lote que uma mensagem de pessoa deixava a mensagem presa em `processing` até o sweep de órfãs (5 min). O teste novo falha sem o fix (timeout) e passa com ele.
-  - Eval (`gpt-6-luna`): 8/8 com memória (era 7/8), 6/8 sem, leitura 100%, resumo 100%, US$ 0,036. O caso `idioma-depois` passou. O eval roda o `dist/`: rodar `npm run build` antes.
+  - Eval (`gpt-6-luna`, depois das correções da revisão): 8/8 com memória (era 7/8), 6/8 sem, leitura 75% (a preferência já vem no prompt de sistema), resumo 100%, US$ 0,041. O caso `idioma-depois` passou. O eval roda o `dist/`: rodar `npm run build` antes.
+  - architecture-reviewer: nenhum invariante quebrado. HIGH corrigido: a escrita sem aprovação valia para follow-up e rotina no escopo da pessoa (conteúdo de terceiros sem ela presente); agora só com mensagem da pessoa no lote e fora de rotina (`RunScope.personSpoke`). MEDIUM corrigidos: as preferências não sobrescrevem as regras de base (`send`, silêncio, evidência, segredos); o extrator vê o conteúdo das notas para achar a linha contradita. LOW corrigidos: mensagens como JSON no input do extrator, mensagem com segredo fora do payload, nome `housekeeping`. Viraram risco: escrita silenciosa, crescimento do `instructions.md`, orçamento estourado, modo só leitura, propostas no escopo `agent`.
   - Estado final: 470 unitários e 50 de integração.
   - Pendente: `MEMORY_EXTRACT` no `.env.example`; PR depois do merge do #14.
 

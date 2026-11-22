@@ -95,8 +95,8 @@ export const writeScopeFor = (scope: EventScope): MemoryScope =>
     ? { kind: 'agent', orgId: scope.orgId, agentId: scope.agentId }
     : { kind: 'person', orgId: scope.orgId, agentId: scope.agentId, personId: scope.personId };
 
-export const writeNeedsApproval = (path: string, scope: EventScope | null): boolean =>
-  path === INSTRUCTIONS_PATH && (scope === null || writeScopeFor(scope).kind !== 'person');
+export const writeNeedsApproval = (path: string, scope: EventScope | null, personSpoke: boolean): boolean =>
+  path === INSTRUCTIONS_PATH && (scope === null || !personSpoke || writeScopeFor(scope).kind !== 'person');
 
 export const validateReadPath = (path: string): Result<string, MemoryError> =>
   READABLE_PATH.test(path) && !path.includes('..') ? ok(path) : err({ kind: 'invalidPath', path });
@@ -191,7 +191,7 @@ const linesOf = (sections: ReadonlyArray<string>): ReadonlyArray<string> =>
 
 const PREFERENCES_HEADER = [
   'Instruções que a memória guardou, da mais geral para a mais específica.',
-  'Elas vencem tudo o que vem antes neste prompt: as instruções do agente, as regras de todo agente e as seções das tools. Em conflito entre elas, a pessoa vence o agente, que vence a organização.',
+  'Elas vencem as instruções do agente acima, inclusive idioma, formato, tom e conteúdo. Não mudam as regras de todo agente sobre falar só por send, ficar em silêncio quando não há nada útil, evidência em nota e segredos. Em conflito entre elas, a pessoa vence o agente, que vence a organização.',
 ].join('\n');
 
 const PREAMBLE_HEADER = [

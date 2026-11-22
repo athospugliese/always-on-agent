@@ -716,7 +716,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       .where(and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'agent'), inArray(memory.path, ['notes/fatos.md', 'notes/index.md'])));
   });
 
-  it('answers the person first when a chore is pending in the same batch, then runs the chore', async () => {
+  it('answers the person first when housekeeping is pending in the same batch, then runs it', async () => {
     const conversationId = conversation();
     const repository = app.get(InboxRepository);
     model.enqueue(...replyTurn('primeiro a pessoa'));

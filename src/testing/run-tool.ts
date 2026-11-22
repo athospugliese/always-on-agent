@@ -33,6 +33,7 @@ export const FAKE_RUN_SCOPE: RunScope = {
   toolConfig: {},
   toolOutputBytes: 40 * 1024,
   dreaming: false,
+  personSpoke: true,
 };
 
 const memoryStoreOf = (scope: RunScope, files: FakeRunState['memory']): MemoryStore => {

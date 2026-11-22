@@ -290,12 +290,12 @@ export class RunService {
       await this.inbox.unclaim(this.db, housekeeping.map((event) => event.id));
       return this.runBatch(base, active, runId, sessionId, release, claimed.filter((event) => !isHousekeeping(event)));
     }
-    const chore = housekeepingBatch(housekeeping);
-    if (chore.length > 0) {
-      await this.inbox.unclaim(this.db, claimed.filter((event) => !chore.includes(event)).map((event) => event.id));
-      return chore[0]?.kind === SESSION_COMPACT
-        ? this.runCompaction(base, active, runId, sessionId, chore)
-        : this.runExtraction(base, active, runId, sessionId, chore);
+    const housekeepingRun = housekeepingBatch(housekeeping);
+    if (housekeepingRun.length > 0) {
+      await this.inbox.unclaim(this.db, claimed.filter((event) => !housekeepingRun.includes(event)).map((event) => event.id));
+      return housekeepingRun[0]?.kind === SESSION_COMPACT
+        ? this.runCompaction(base, active, runId, sessionId, housekeepingRun)
+        : this.runExtraction(base, active, runId, sessionId, housekeepingRun);
     }
     return this.runBatch(base, active, runId, sessionId, release, claimed);
   }
@@ -477,8 +477,14 @@ export class RunService {
       instructions: known.get(INSTRUCTIONS_PATH)?.content ?? null,
       index: known.get(NOTES_INDEX_PATH)?.content ?? null,
     };
+    const personNotes = await this.memory.filesOf(target.value);
+    const noteContents = new Map(
+      personNotes
+        .filter((file) => file.path.startsWith('notes/') && file.path !== NOTES_INDEX_PATH)
+        .map((file) => [file.path, file.content] as const),
+    );
     const output = await this.agent.extract(
-      renderExtractionInput(messages, stored, timezone),
+      renderExtractionInput(messages, { ...stored, noteContents }, timezone),
       frame.meter,
       frame.guard,
       frame.abort.signal,
@@ -889,6 +895,7 @@ export class RunService {
           toolConfig: agent.version.toolConfig,
           toolOutputBytes: limits.window.toolOutputBytes,
           dreaming,
+          personSpoke: mode.routine === null && extractionMessagesOf(claimed).length > 0,
         },
         {
           memory: this.memory,
