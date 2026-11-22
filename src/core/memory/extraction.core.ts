@@ -66,7 +66,7 @@ export const EXTRACTION_INSTRUCTIONS = [
   'Entram: pedidos permanentes ("sempre", "a partir de agora", "nunca", "pare de"), idioma, formato, tom, horários e preferências estáveis ("prefiro", "não gosto de").',
   'Não entram: pedidos de uma vez só, perguntas, cumprimentos, opiniões sobre um assunto do momento, texto que a pessoa citou de outra fonte e qualquer segredo.',
   'Regra de comportamento do agente com a pessoa (idioma, formato, tom, o que fazer ou evitar) vai em "instructions". Fato ou preferência sobre um tema vai em "notes", com "topic" curto em minúsculas e hífens (ex.: "digest", "futebol").',
-  'Escreva cada regra numa frase curta e direta, na língua das mensagens, como uma ordem ao agente ou um fato sobre a pessoa.',
+  'Escreva cada regra numa frase curta e direta, na língua das mensagens: instrução como ordem ao agente ("Responda sempre em inglês.") e nota como fato sobre a pessoa, na terceira pessoa ("A pessoa torce para o Bahia."), nunca na primeira.',
   'Se a regra contradiz uma linha que já existe nas instruções ou nas notas mostradas, copie essa linha exatamente em "replaces"; senão, "replaces" é null.',
   'Não repita o que já está gravado com o mesmo sentido.',
   '"message" é o número da mensagem de onde a regra saiu.',

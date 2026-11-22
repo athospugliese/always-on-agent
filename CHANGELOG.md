@@ -12,6 +12,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ### Changed
 - O `instructions.md` de cada escopo sai da mensagem de memória do início da run e entra no prompt de sistema, numa seção `## Preferências` depois das seções das tools, com a regra de que ela vence o corpo do agente, as regras de todo agente e as tools (pessoa > agente > organização). A mensagem do início da run fica com o índice das notas, o link da wiki e os blocos de tarefa e de dreaming. O teto do contexto injetado guarda as preferências antes do índice.
+- Eval de memória refeito com as preferências no prompt de sistema e o extrator: 8/8 com memória (era 7/8) e 6/8 sem, leitura da memória 100%. O caso "responda sempre em inglês" na sessão seguinte passou. O extrator escreve as notas na terceira pessoa.
 - `memory_write` grava o `instructions.md` da pessoa sem pedir aprovação: a escrita no escopo `person` só acontece numa run com mensagem da própria pessoa. O `instructions.md` do agente e o da organização continuam pedindo aprovação. A política de aprovação de uma tool passa a receber o escopo da run além da entrada.
 
 ### Fixed
