@@ -10,9 +10,10 @@ import {
   withoutWrites,
 } from '../tools/tools.core';
 import type { AgentToolsError } from '../tools/tools.errors';
-import { buildInstructions, withCommonRules } from './agent.core';
+import { buildInstructions, withCommonRules, withPreferences } from './agent.core';
 import { resolveAgentLimits, type AgentLimits } from '../agents/agent-limits.core';
 import { isDreamTool } from '../memory/dream.core';
+import { PREFERENCES_TITLE } from '../memory/memory.core';
 
 export type AgentSpecConfig = Readonly<{
   modelNames: ModelNames;
@@ -20,6 +21,7 @@ export type AgentSpecConfig = Readonly<{
   routineScope: RoutineScope | null;
   defaultLimits: AgentLimits;
   dreaming: boolean;
+  preferences: string | null;
 }>;
 
 export type AgentSpec = Readonly<{
@@ -47,7 +49,11 @@ export const buildAgentSpec = (
   const tools = config.readOnly ? withoutWrites(scoped) : scoped;
   return ok({
     name: identity.slug,
-    instructions: buildInstructions(withCommonRules(version.instructions), toolInstructionSections(tools)),
+    instructions: withPreferences(
+      buildInstructions(withCommonRules(version.instructions), toolInstructionSections(tools)),
+      config.preferences,
+      PREFERENCES_TITLE,
+    ),
     model: { alias: version.model, name: modelNameFor(version.model, config.modelNames) },
     tools,
     toolConfig: version.toolConfig,

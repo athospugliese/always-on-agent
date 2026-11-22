@@ -2,13 +2,13 @@ import type { Tool } from '@openai/agents';
 import type { z } from 'zod';
 import type { SerializableRunContext } from '../agent/run-context';
 import type { Result } from '../shared/result';
-import type { ToolContext, ToolRunContext } from './tool-context.types';
+import type { RunScope, ToolContext, ToolRunContext } from './tool-context.types';
 
 export type AgentTool = Tool<SerializableRunContext>;
 
 export type ToolClass = 'read' | 'stage' | 'external';
 
-export type ToolApproval<Input> = 'never' | 'always' | ((input: Input) => boolean);
+export type ToolApproval<Input> = 'never' | 'always' | ((input: Input, scope: RunScope | null) => boolean);
 
 export type ToolParameters<Input> = z.ZodObject & z.ZodType<Input>;
 
@@ -43,7 +43,7 @@ export type ToolDefinition = Readonly<{
   toolClass: ToolClass;
   keptInReadOnly: boolean;
   tool: AgentTool;
-  needsApproval: (rawInput: unknown) => boolean;
+  needsApproval: (rawInput: unknown, scope?: RunScope | null) => boolean;
   describeApproval: (rawInput: unknown) => string | null;
   destinationOf: (rawInput: unknown, run: ToolRunContext) => string | null;
   checkConfig: (rawConfig: unknown) => Result<void, string>;

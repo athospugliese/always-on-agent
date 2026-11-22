@@ -73,6 +73,7 @@ const config: AgentSpecConfig = {
   readOnly: false,
   routineScope: null,
   dreaming: false,
+  preferences: null,
   defaultLimits: {
     maxTurns: 10,
     maxDurationMs: 120_000,
@@ -101,6 +102,13 @@ describe('buildAgentSpec', () => {
       `Você é o Ferrobô.\n\n## ${COMMON_RULES_TITLE}\n${BASE_INSTRUCTIONS}\n\n## memory_read\nInstruções de memory_read.\n\n## send\nInstruções de send.`,
     );
     expect(spec.tools.map((tool) => tool.name)).toEqual(['memory_read', 'send']);
+  });
+
+  it('ends the prompt with the preferences block, after the tool sections', () => {
+    const spec = specOf(agent(['send']), { preferences: '### Memória da pessoa com este agente\nResponda em inglês.' });
+    expect(spec.instructions).toBe(
+      `Você é o Ferrobô.\n\n## ${COMMON_RULES_TITLE}\n${BASE_INSTRUCTIONS}\n\n## send\nInstruções de send.\n\n## Preferências\n### Memória da pessoa com este agente\nResponda em inglês.`,
+    );
   });
 
   it('gives the same prompt and tool order whatever order the agent file lists the tools in', () => {

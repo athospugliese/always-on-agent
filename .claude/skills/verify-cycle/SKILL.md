@@ -122,6 +122,10 @@ Os nomes de tabela e de endpoint abaixo seguem o `CLAUDE.md`. Ajuste se o códig
 27. **Fatos marcados sobrevivem ao resumo**
     - `npm run eval:memory` (modelo real, banco de teste).
     - Espere: "Fatos marcados que sobreviveram ao resumo: 100%" no relatório (`evals/memory/report.md`).
+29. **Preferência dita uma vez vale na conversa seguinte**
+    - Com `MEMORY_EXTRACT` ligado (padrão), mande "a partir de agora responda sempre em inglês" e, numa conversa nova com a mesma pessoa, uma pergunta qualquer.
+    - Espere: um evento `memory.extract` `done` na primeira conversa, recibo com iniciador `system`, `instructions.md` da pessoa com a linha nova e nenhum pedido de aprovação; a resposta da segunda conversa sai em inglês, e o prompt de sistema dela termina com `## Preferências`.
+    - Teste de integração: `extracts a lasting preference from a person message after the run and loads it as a preference in the next one`. Eval: caso `idioma-depois` do `npm run eval:memory`.
 28. **Agente novo só com arquivo; arquivado some do roteamento**
     - Crie `agents/<slug>.md` com a ficha e rode `npm run build && npm run seed`, sem mudar código.
     - Espere: `agent <slug>: created with version 1`; uma mensagem que cita o nome dele gera a run e a resposta com a identidade dele.

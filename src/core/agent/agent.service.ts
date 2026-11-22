@@ -13,6 +13,8 @@ import { shapeWindow } from '../session/window.core';
 import { resolveAgentLimits, type AgentLimits } from '../agents/agent-limits.core';
 import { DREAM_MAX_TURNS } from '../memory/dream.core';
 import { COMPACTION_INSTRUCTIONS, compactionOutputSchema, type CompactionOutput } from '../session/compaction.core';
+import { EXTRACTION_INSTRUCTIONS, extractionOutputSchema, type ExtractionOutput } from '../memory/extraction.core';
+import type { z } from 'zod';
 import type { ModelAlias, ResolvedAgent } from '../agents/agents.core';
 import {
   approvalMessage,
@@ -49,6 +51,7 @@ export type RunOptions = Readonly<{
   readOnly: boolean;
   routineScope: RoutineScope | null;
   dreaming: boolean;
+  preferences: string | null;
 }>;
 
 export const REJECTION_MESSAGE = 'O usuário rejeitou esta ação (ou o pedido expirou). Não tente de novo sem um novo pedido dele.';
@@ -148,22 +151,41 @@ export class AgentService {
     }
   }
 
-  async summarize(
+  summarize(
     transcript: string,
     meter: RunMeter,
     guard: RunGuard,
     signal: AbortSignal,
   ): Promise<Result<CompactionOutput, string>> {
+    return this.structured('compactador', COMPACTION_INSTRUCTIONS, compactionOutputSchema, transcript, { meter, guard, signal });
+  }
+
+  extract(
+    input: string,
+    meter: RunMeter,
+    guard: RunGuard,
+    signal: AbortSignal,
+  ): Promise<Result<ExtractionOutput, string>> {
+    return this.structured('extrator', EXTRACTION_INSTRUCTIONS, extractionOutputSchema, input, { meter, guard, signal });
+  }
+
+  private async structured<Output>(
+    name: string,
+    instructions: string,
+    schema: z.ZodType<Output> & z.ZodObject,
+    input: string,
+    call: Readonly<{ meter: RunMeter; guard: RunGuard; signal: AbortSignal }>,
+  ): Promise<Result<Output, string>> {
     try {
       const agent = new Agent({
-        name: 'compactador',
-        instructions: COMPACTION_INSTRUCTIONS,
-        model: new MeteredModel(await this.resolveModel('fast'), meter, guard),
-        outputType: compactionOutputSchema,
+        name,
+        instructions,
+        model: new MeteredModel(await this.resolveModel('fast'), call.meter, call.guard),
+        outputType: schema,
       });
-      const result = await run(agent, transcript, { maxTurns: 2, signal });
-      const parsed = compactionOutputSchema.safeParse(result.finalOutput);
-      return parsed.success ? ok(parsed.data) : err(`resumo fora do formato: ${parsed.error.message}`);
+      const result = await run(agent, input, { maxTurns: 2, signal: call.signal });
+      const parsed = schema.safeParse(result.finalOutput);
+      return parsed.success ? ok(parsed.data) : err(`saída fora do formato: ${parsed.error.message}`);
     } catch (error: unknown) {
       return err(errorReason(error));
     }
@@ -203,6 +225,7 @@ export class AgentService {
       routineScope: options.routineScope,
       defaultLimits: this.config.limits,
       dreaming: options.dreaming,
+      preferences: options.preferences,
     });
     if (!built.ok) {
       return err(describeAgentToolsError(built.error));

@@ -22,6 +22,7 @@ export type RunScope = Readonly<{
   toolConfig: AgentVersion['toolConfig'];
   toolOutputBytes: number;
   dreaming: boolean;
+  personSpoke: boolean;
 }>;
 
 export interface ToolRunContext {

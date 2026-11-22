@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { quote } from '../../approval/approval.core';
-import { checkNoteEvidence, INSTRUCTIONS_PATH, planDreamWrite, planMemoryWrite, validateReadPath } from '../../memory/memory.core';
+import {
+  checkNoteEvidence,
+  planDreamWrite,
+  planMemoryWrite,
+  validateReadPath,
+  writeNeedsApproval,
+} from '../../memory/memory.core';
 import { isDreamWritablePath } from '../../memory/dream.core';
 import { describeMemoryError, NOTE_EXAMPLE } from '../../memory/memory.errors';
 import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../memory/profile.core';
@@ -46,7 +52,7 @@ export const memorySearchTool = defineTool({
 export const memoryWriteTool = defineTool({
   name: 'memory_write',
   description:
-    'Grava (substitui) um arquivo da memória: instructions.md, profile.md (frontmatter com o fuso da pessoa, ex.: "timezone: America/Sao_Paulo") ou notes/<nome>.md. Vale ao fim da run. Alterar instructions.md pede aprovação do usuário.',
+    'Grava (substitui) um arquivo da memória: instructions.md, profile.md (frontmatter com o fuso da pessoa, ex.: "timezone: America/Sao_Paulo") ou notes/<nome>.md. Vale ao fim da run. O instructions.md da pessoa vale direto quando ela pediu na mensagem; fora disso (agente, organização, rotina, follow-up) pede aprovação.',
   instructions: [
     'Quando o usuário pedir algo para sempre ("sempre", "a partir de agora", "nunca"), grave em instructions.md com memory_write, reescrevendo o arquivo inteiro.',
     'Preferências e fatos sobre temas vão para notes/<tema>.md. Ao criar ou mudar uma nota, atualize notes/index.md com uma linha por nota: "- notes/<tema>.md: <resumo curto>".',
@@ -64,7 +70,7 @@ export const memoryWriteTool = defineTool({
       .describe('true = a escrita só vale se as mensagens desta run forem entregues (ex.: marcador do que foi reportado).'),
   }),
   toolClass: 'stage',
-  approval: ({ path }) => path === INSTRUCTIONS_PATH,
+  approval: ({ path }, scope) => writeNeedsApproval(path, scope?.event ?? null, scope?.personSpoke ?? false),
   describeApproval: ({ path, content }) => `Alterar **${path}** para:\n${quote(content)}`,
   execute: ({ path, content, after_delivery: afterDelivery }, { run }) => {
     const access = run.checkWrite();

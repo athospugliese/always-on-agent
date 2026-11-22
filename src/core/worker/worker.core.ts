@@ -5,6 +5,9 @@ import type { PauseReason } from '../guards/budget.core';
 import { replyTargetSchema, type ReplyTarget } from '../inbox/inbox.types';
 import { TIMER_DUE, timerDuePayloadSchema, type TimerOp } from '../scheduler/scheduler.core';
 import { isTaskPath } from '../memory/task.core';
+import { MEMORY_EXTRACT } from '../memory/extraction.core';
+import { SESSION_COMPACT } from '../session/compaction.core';
+import type { InboxEvent } from '../inbox/inbox.types';
 import type { OutboxDraft } from '../outbox/outbox.types';
 import {
   agentVersionIdSchema,
@@ -218,3 +221,16 @@ export const taskPathsOf = (events: ReadonlyArray<Readonly<{ kind: string; paylo
     }),
   ),
 ];
+
+const HOUSEKEEPING_KINDS: ReadonlySet<string> = new Set([SESSION_COMPACT, MEMORY_EXTRACT]);
+
+export const isHousekeeping = (event: Pick<InboxEvent, 'kind'>): boolean => HOUSEKEEPING_KINDS.has(event.kind);
+
+export const housekeepingBatch = <Event extends Pick<InboxEvent, 'kind' | 'scope'>>(
+  events: ReadonlyArray<Event>,
+): ReadonlyArray<Event> => {
+  const first = events[0];
+  return first === undefined
+    ? []
+    : events.filter((event) => event.kind === first.kind && event.scope.personId === first.scope.personId);
+};

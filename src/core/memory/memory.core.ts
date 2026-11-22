@@ -95,6 +95,9 @@ export const writeScopeFor = (scope: EventScope): MemoryScope =>
     ? { kind: 'agent', orgId: scope.orgId, agentId: scope.agentId }
     : { kind: 'person', orgId: scope.orgId, agentId: scope.agentId, personId: scope.personId };
 
+export const writeNeedsApproval = (path: string, scope: EventScope | null, personSpoke: boolean): boolean =>
+  path === INSTRUCTIONS_PATH && (scope === null || !personSpoke || writeScopeFor(scope).kind !== 'person');
+
 export const validateReadPath = (path: string): Result<string, MemoryError> =>
   READABLE_PATH.test(path) && !path.includes('..') ? ok(path) : err({ kind: 'invalidPath', path });
 
@@ -149,27 +152,16 @@ const SCOPE_TITLES: Readonly<Record<MemoryScopeKind, string>> = {
   person: 'Memória da pessoa com este agente',
 };
 
-const STARTUP_PURPOSES: Readonly<Record<string, string>> = {
-  [INSTRUCTIONS_PATH]: 'instruções do usuário: siga-as',
-  [NOTES_INDEX_PATH]: 'índice das notas',
-};
-
-const describeStartupPath = (path: string): string => {
-  const purpose = STARTUP_PURPOSES[path];
-  return purpose === undefined ? path : `${path} (${purpose})`;
-};
+export const PREFERENCES_TITLE = 'Preferências';
 
 export type InjectedLimits = Readonly<{ maxLines: number; maxBytes: number }>;
 
-export type MemoryPreamble = Readonly<{ text: string; cut: boolean }>;
+export type InjectedMemory = Readonly<{ preferences: string | null; preamble: string; cut: boolean }>;
 
-const describeScope = (scoped: ScopedMemory): ReadonlyArray<string> =>
-  INJECTED_PATHS.flatMap((path) => {
-    const content = scoped.files.get(path)?.trim();
-    return content === undefined || content === ''
-      ? []
-      : [`### ${SCOPE_TITLES[scoped.kind]} — ${describeStartupPath(path)}\n${content}`];
-  });
+const sectionOf = (scoped: ScopedMemory, path: string, title: string): ReadonlyArray<string> => {
+  const content = scoped.files.get(path)?.trim();
+  return content === undefined || content === '' ? [] : [`### ${title}\n${content}`];
+};
 
 const wikiLink = (scopes: ReadonlyArray<ScopedMemory>): ReadonlyArray<string> =>
   scopes.some((scoped) => scoped.kind === 'agent' && (scoped.files.get(WIKI_INDEX_PATH)?.trim() ?? '') !== '')
@@ -178,8 +170,10 @@ const wikiLink = (scopes: ReadonlyArray<ScopedMemory>): ReadonlyArray<string> =>
 
 const encoder = new TextEncoder();
 
+const bytesOf = (lines: ReadonlyArray<string>): number => encoder.encode(lines.join('\n')).length;
+
 const fitsInjected = (lines: ReadonlyArray<string>, limits: InjectedLimits): boolean =>
-  lines.length <= limits.maxLines && encoder.encode(lines.join('\n')).length <= limits.maxBytes;
+  lines.length <= limits.maxLines && bytesOf(lines) <= limits.maxBytes;
 
 export const injectedCutNotice = (limits: InjectedLimits): string =>
   `Aviso: a memória carregada passou do teto (${String(limits.maxLines)} linhas ou ${String(Math.floor(limits.maxBytes / 1024))} KB) e o começo foi cortado. Desça o detalhe para uma nota (notes/<tema>.md) e deixe no índice e nas instruções só uma linha com o link.`;
@@ -192,24 +186,39 @@ const keepTail = (lines: ReadonlyArray<string>, limits: InjectedLimits): Readonl
   return lines.slice(start);
 };
 
-export const buildMemoryPreamble = (scopes: ReadonlyArray<ScopedMemory>, limits: InjectedLimits): MemoryPreamble => {
+const linesOf = (sections: ReadonlyArray<string>): ReadonlyArray<string> =>
+  sections.length === 0 ? [] : sections.join('\n\n').split('\n');
+
+const PREFERENCES_HEADER = [
+  'Instruções que a memória guardou, da mais geral para a mais específica.',
+  'Elas vencem as instruções do agente acima, inclusive idioma, formato, tom e conteúdo. Não mudam as regras de todo agente sobre falar só por send, ficar em silêncio quando não há nada útil, evidência em nota e segredos. Em conflito entre elas, a pessoa vence o agente, que vence a organização.',
+].join('\n');
+
+const PREAMBLE_HEADER = [
+  'Memória carregada no início da run, da mais geral para a mais específica: o índice das notas de cada escopo.',
+  'As instruções gravadas estão na seção "Preferências" do prompt de sistema.',
+].join('\n');
+
+export const buildInjectedMemory = (scopes: ReadonlyArray<ScopedMemory>, limits: InjectedLimits): InjectedMemory => {
   const ordered = MEMORY_SCOPE_ORDER.flatMap((kind) => scopes.filter((scoped) => scoped.kind === kind));
-  const sections = ordered.flatMap(describeScope);
+  const preferenceLines = linesOf(ordered.flatMap((scoped) => sectionOf(scoped, INSTRUCTIONS_PATH, SCOPE_TITLES[scoped.kind])));
+  const indexLines = linesOf(ordered.flatMap((scoped) => sectionOf(scoped, NOTES_INDEX_PATH, `${SCOPE_TITLES[scoped.kind]} — ${NOTES_INDEX_PATH}`)));
+  const keptPreferences = keepTail(preferenceLines, limits);
+  const keptIndex = keepTail(indexLines, {
+    maxLines: Math.max(limits.maxLines - keptPreferences.length, 0),
+    maxBytes: Math.max(limits.maxBytes - bytesOf(keptPreferences), 0),
+  });
+  const cut = keptPreferences.length < preferenceLines.length || keptIndex.length < indexLines.length;
   const link = wikiLink(ordered);
-  if (sections.length === 0 && link.length === 0) {
-    return { text: 'Memória carregada no início da run: (vazia)', cut: false };
-  }
-  const header = [
-    'Memória carregada no início da run, da mais geral para a mais específica.',
-    'Em caso de conflito, a mais específica vence: pessoa vence agente, que vence organização. Esta memória também vence as instruções fixas do agente.',
-  ];
-  const lines = sections.join('\n\n').split('\n');
-  const kept = keepTail(lines, limits);
-  const cut = kept.length < lines.length;
+  const preamble =
+    keptIndex.length === 0 && link.length === 0 && !cut
+      ? 'Memória carregada no início da run: (vazia)'
+      : [PREAMBLE_HEADER, ...(cut ? [injectedCutNotice(limits)] : []), keptIndex.join('\n'), ...link]
+          .filter((part) => part !== '')
+          .join('\n\n');
   return {
-    text: [...header, ...(cut ? [injectedCutNotice(limits)] : []), kept.join('\n'), ...link]
-      .filter((part) => part !== '')
-      .join('\n\n'),
+    preferences: keptPreferences.length === 0 ? null : `${PREFERENCES_HEADER}\n\n${keptPreferences.join('\n')}`,
+    preamble,
     cut,
   };
 };

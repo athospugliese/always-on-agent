@@ -12,6 +12,12 @@ Um termo por conceito. Use exatamente estes nomes no código, nas tabelas e nos 
 | **turn** | Uma chamada ao modelo dentro de uma run (`maxTurns`) | step, run |
 | **session** | Transcript persistido (`session_items`) de um agente numa conversa | conversation, thread, context |
 | **memory** | Arquivos duráveis por escopo (`memory`) | state, notes (genérico) |
+| **preferences** | Seção `## Preferências` no fim do prompt de sistema, com o `instructions.md` de org, agente e pessoa; vence o corpo do agente, as regras de todo agente e as tools | user prompt, overrides |
+| **memory preamble** | Mensagem `user` do início da run com o índice das notas, o link da wiki e os blocos de tarefa ativa e de dreaming; nunca gravada na sessão | context, system memory |
+| **compaction** | Run de sistema (`session.compact`) que grava um item `summary` cobrindo os itens antigos da sessão, sem apagar nada | truncation, pruning |
+| **extraction** | Run de sistema (`memory.extract`) que grava no escopo da pessoa as preferências permanentes das mensagens dela | learning, long-term memory (genérico) |
+| **dreaming** | Passada diária de curadoria offline da memória do agente (`memory.dream`): corrige notas, mantém a wiki e registra propostas | consolidation, cleanup |
+| **proposal** | Preferência vista pelo dreaming no transcript e ainda não gravada, em `notes/propostas.md` com `Status: não confirmado`; nunca vira instrução sozinha | suggestion, draft instruction |
 | **org** | Tenant; dona dos agentes, das pessoas e de toda consulta (`orgs`) | tenant, workspace (no código) |
 | **person** | Ser humano da org (`people`); identidades externas em `person_identities` | user, owner |
 | **agent** | Agente que executa runs (`agents`); identidade de entrada e de saída | bot, assistant |

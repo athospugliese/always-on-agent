@@ -13,6 +13,7 @@ Referências e skills do projeto:
 - `.claude/docs/data-model.md`: schema (fonte da verdade). Ler antes de mexer em tabelas.
 - `.claude/docs/glossary.md`: nomes oficiais dos conceitos.
 - `.claude/docs/tools.md`: `defineTool`, `ToolRegistry`, classes de tool, branded IDs e separação de contratos e erros. Ler antes de criar ou alterar uma tool.
+- `.claude/docs/memory-system.md`: sistema de memória dos agentes, com diagramas (camadas, escopos, paths, preferências no prompt de sistema, preâmbulo, tools `memory_read`, `memory_search`, `memory_write` e `session_read`, escrita otimista, extrator automático, compactação e dreaming). Ler antes de mexer em `src/core/memory`, `src/core/session` ou nas tools de memória.
 - `.claude/docs/agents.md`: `AgentDirectory`, `AgentImportService`, `buildAgentSpec`, ficha do agente e ciclo de vida. Ler antes de mexer em `src/core/agents` ou em `agents/*.md`.
 - `.claude/docs/coworkers-plan.md`: plano de longo prazo (multiagente, multiusuário, ambiente, fases 6 a 18).
 - `.claude/prompts/fase-6.md`: prompt de implementação da fase 6 (6a, 6b e 6c).

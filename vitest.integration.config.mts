@@ -18,6 +18,7 @@ export default defineConfig({
       DATABASE_URL: databaseUrl,
       TEST_DATABASE_URL: databaseUrl,
       QUEUE_PREFIX: 'agent-test',
+      MEMORY_EXTRACT: 'false',
     },
     fileParallelism: false,
     testTimeout: 60_000,

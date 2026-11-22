@@ -4,7 +4,7 @@ import { runtimeOf, type SerializableRunContext } from '../agent/run-context';
 import { toolFailure } from '../guards/tool-failure.core';
 import { exceedsBytes, TOOL_OUTPUT_HARD_MAX_BYTES, truncateText } from '../guards/tool-output.core';
 import { err, ok, type Result } from '../shared/result';
-import type { ToolContext, ToolRunContext } from './tool-context.types';
+import type { RunScope, ToolContext, ToolRunContext } from './tool-context.types';
 import type { ConfiguredToolSpec, PlainToolSpec, ToolDefinition, ToolSpecBase } from './tool.types';
 
 export const NO_RUN_CONTEXT = 'Contexto da run indisponível.';
@@ -77,12 +77,12 @@ const build = <Input, Config>(spec: ToolSpecBase<Input, Config>, config: ToolCon
     return truncateText(output, TOOL_OUTPUT_HARD_MAX_BYTES);
   };
 
-  const needsApproval = (rawInput: unknown): boolean => {
+  const needsApproval = (rawInput: unknown, scope: RunScope | null = null): boolean => {
     if (typeof approval !== 'function') {
       return approval === 'always';
     }
     const input = parseInput(rawInput);
-    return !input.ok || approval(input.value);
+    return !input.ok || approval(input.value, scope);
   };
 
   const describeApproval = (rawInput: unknown): string | null => {
@@ -109,7 +109,7 @@ const build = <Input, Config>(spec: ToolSpecBase<Input, Config>, config: ToolCon
     parameters: spec.parameters,
     needsApproval:
       typeof approval === 'function'
-        ? (_runContext, input: unknown) => Promise.resolve(needsApproval(input))
+        ? (runContext, input: unknown) => Promise.resolve(needsApproval(input, runtimeOf(runContext)?.scope ?? null))
         : approval === 'always',
     execute: (input: unknown, runContext, details) => {
       const run = runtimeOf(runContext);

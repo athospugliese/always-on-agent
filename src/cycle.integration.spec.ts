@@ -55,7 +55,7 @@ import { MemoryRepository } from './core/memory/memory.repository';
 import { RoutineRepository } from './core/routines/routine.repository';
 import { SweepService } from './core/worker/sweep.service';
 import { APP_CONFIG } from './core/config/config.module';
-import type { AppConfig } from './core/config/config.core';
+import { parseConfig, type AppConfig } from './core/config/config.core';
 import { costOf, priceOf } from './core/usage/model-pricing.core';
 import { dreamConversationOf } from './core/memory/dream.core';
 import { RunUsageRepository } from './core/usage/run-usage.repository';
@@ -116,6 +116,14 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       posted.push({ address: delivery.address, text: delivery.text });
       return Promise.resolve({ ok: true as const, value: undefined });
     },
+  };
+  const extraction = { on: false };
+  const configWithExtraction = (): AppConfig => {
+    const parsed = parseConfig(process.env);
+    if (!parsed.ok) {
+      throw new Error(parsed.error.issues.join('; '));
+    }
+    return Object.defineProperty({ ...parsed.value }, 'memoryExtract', { get: () => extraction.on, enumerable: true });
   };
   const conversations: ConversationId[] = [];
   const seededAgents: AgentId[] = [];
@@ -205,6 +213,8 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       .useValue(fakeWebhook)
       .overrideProvider(CONTROL_CLASSIFIER)
       .useValue(classifier)
+      .overrideProvider(APP_CONFIG)
+      .useFactory({ factory: configWithExtraction })
       .compile();
     moduleRef.useLogger(new ConsoleLogger());
     app = await moduleRef.init();
@@ -389,19 +399,17 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       ...replyTurn('ok, anotado'),
     );
     await inbox.enqueue(message(conversationId, `pref-${conversationId}`, 'sempre responda em inglês'));
-    await waitFor(async () => (await sessionOf(conversationId))?.status === 'awaiting_approval');
-    expect(await db.select().from(memory).where(eq(memory.agentId, mainAgentId))).toHaveLength(0);
-    const [request] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
-    await decide(conversationId, request?.id ?? approvalIdOf(''), 'approved', `pref-ok-${conversationId}`);
-    await waitFor(async () => (await sessionOf(conversationId))?.status === 'active');
     await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    expect(await db.select().from(approvals).where(eq(approvals.conversationId, conversationId))).toHaveLength(0);
+    expect((await sessionOf(conversationId))?.status).toBe('active');
     const stored = await db.select().from(memory).where(eq(memory.agentId, mainAgentId));
     expect(stored).toEqual([expect.objectContaining({ path: 'instructions.md', content: 'Responder sempre em inglês.' })]);
 
     model.enqueue(...replyTurn('hello'));
     await inbox.enqueue(message(conversationId, `next-${conversationId}`, 'oi'));
-    await waitFor(async () => (await outboxOf(conversationId)).length === 3);
-    expect(JSON.stringify(model.lastCall?.request.input)).toContain('Responder sempre em inglês.');
+    await waitFor(async () => (await outboxOf(conversationId)).length === 2);
+    expect(model.lastCall?.request.systemInstructions).toMatch(/## Preferências\n[\s\S]*Responder sempre em inglês\.$/);
+    expect(JSON.stringify(model.lastCall?.request.input)).toContain('Memória carregada no início da run: (vazia)');
     const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? sessionIdOf('')));
     expect(JSON.stringify(items.map((row) => row.item))).not.toContain('Memória carregada');
@@ -706,6 +714,74 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await db
       .delete(memory)
       .where(and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'agent'), inArray(memory.path, ['notes/fatos.md', 'notes/index.md'])));
+  });
+
+  it('answers the person first when housekeeping is pending in the same batch, then runs it', async () => {
+    const conversationId = conversation();
+    const repository = app.get(InboxRepository);
+    model.enqueue(...replyTurn('primeiro a pessoa'));
+    await repository.insertClassified(db, message(conversationId, `chore-${conversationId}`, 'oi'), eventIdOf(randomUUID()), 'none');
+    await repository.insert(
+      {
+        scope: { ...scopeOf(conversationId), personId: null },
+        source: 'system',
+        sourceId: `compact:${conversationId}:1`,
+        kind: 'session.compact',
+        schemaVersion: 2,
+        payload: { sessionId: conversationId, lastSeq: 1 },
+      },
+      eventIdOf(randomUUID()),
+    );
+    await app.get(TriggerService).triggerRun({ agentId: mainAgentId, conversationId }, RUN_PRIORITY.person);
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'), 15_000);
+    expect(await textsOf(conversationId)).toEqual(['primeiro a pessoa']);
+    const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(receipts.map((receipt) => receipt.initiatorKind).sort()).toEqual(['person', 'system']);
+  });
+
+  it('extracts a lasting preference from a person message after the run and loads it as a preference in the next one', async () => {
+    const conversationId = conversation();
+    const scopeFilter = and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'person'), eq(memory.personId, personId));
+    await db.delete(memory).where(scopeFilter);
+    extraction.on = true;
+    try {
+      model.enqueue(...replyTurn('combinado'));
+      model.enqueue([
+        assistantMessage(
+          JSON.stringify({
+            instructions: [{ rule: 'Responda sempre em inglês', replaces: null, message: 1 }],
+            notes: [{ topic: 'futebol', rule: 'Torce para o Bahia', replaces: null, message: 1 }],
+          }),
+        ),
+      ]);
+      await inbox.enqueue(message(conversationId, `ex-${conversationId}`, 'a partir de agora responda em inglês; e eu torço pro Bahia'));
+      await waitFor(async () => {
+        const rows = await eventsOf(conversationId);
+        return rows.some((event) => event.kind === 'memory.extract') && rows.every((event) => event.status === 'done');
+      });
+      const stored = new Map((await db.select().from(memory).where(scopeFilter)).map((row) => [row.path, row.content]));
+      expect(stored.get('instructions.md')).toBe('- Responda sempre em inglês.');
+      expect(stored.get('notes/futebol.md')).toMatch(/^Torce para o Bahia\.\nEvidência: mensagem de \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}\.\nStatus: confirmado$/);
+      expect(stored.get('notes/index.md')).toBe('- notes/futebol.md: Torce para o Bahia.');
+      expect(await db.select().from(approvals).where(eq(approvals.conversationId, conversationId))).toHaveLength(0);
+      const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+      expect(receipts.map((receipt) => receipt.initiatorKind).sort()).toEqual(['person', 'system']);
+      expect(JSON.stringify(model.lastCall?.request.input)).toContain('[1] ');
+
+      model.enqueue(...replyTurn('hello'));
+      model.enqueue([assistantMessage(JSON.stringify({ instructions: [], notes: [] }))]);
+      await inbox.enqueue(message(conversationId, `ex2-${conversationId}`, 'oi'));
+      await waitFor(async () => (await eventsOf(conversationId)).filter((event) => event.kind === 'memory.extract').length === 2
+        && (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+      const personRun = model.calls.findLast((call) => call.request.systemInstructions?.includes('## Preferências') === true);
+      expect(personRun?.request.systemInstructions).toMatch(/## Preferências\n[\s\S]*- Responda sempre em inglês\.$/);
+      expect(new Map((await db.select().from(memory).where(scopeFilter)).map((row) => [row.path, row.content])).get('instructions.md')).toBe(
+        '- Responda sempre em inglês.',
+      );
+    } finally {
+      extraction.on = false;
+      await db.delete(memory).where(scopeFilter);
+    }
   });
 
   it('resumes a crashed run from the checkpoint of its read-only turns without resending the input or redoing the reads', async () => {

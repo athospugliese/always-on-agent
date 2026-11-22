@@ -42,6 +42,7 @@ const envSchema = z.object({
   COMPACTION_TOKENS: z.coerce.number().int().positive().default(24_000),
   WINDOW_RECENT_ITEMS: z.coerce.number().int().positive().default(20),
   DREAM_WIKI_MAX_RATIO: z.coerce.number().positive().default(0.5),
+  MEMORY_EXTRACT: z.stringbool().default(true),
 });
 
 const parseReplyTarget = (raw: string | undefined): Readonly<{ channel: string; address: string }> | null => {
@@ -78,6 +79,7 @@ export type AppConfig = Readonly<{
   compaction: CompactionLimits;
   limits: AgentLimits;
   dreamWikiMaxRatio: number;
+  memoryExtract: boolean;
 }>;
 
 export type ConfigError = Readonly<{ kind: 'invalidEnv'; issues: ReadonlyArray<string> }>;
@@ -131,6 +133,7 @@ export const parseConfig = (env: Readonly<Record<string, string | undefined>>): 
     injected: { maxLines: values.INJECTED_MAX_LINES, maxBytes: values.INJECTED_MAX_BYTES },
     compaction: { tokens: values.COMPACTION_TOKENS, recentItems: values.WINDOW_RECENT_ITEMS },
     dreamWikiMaxRatio: values.DREAM_WIKI_MAX_RATIO,
+    memoryExtract: values.MEMORY_EXTRACT,
     limits: {
       maxTurns: values.AGENT_MAX_TURNS,
       maxDurationMs: values.RUN_MAX_DURATION_MS,

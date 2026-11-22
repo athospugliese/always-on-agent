@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { agentIdOf } from '../shared/ids';
 import {
   buildDreamBlock,
+  DREAM_RULES,
   dreamConversationOf,
   isDreamTool,
   isDreamWritablePath,
   lintWiki,
+  PROPOSALS_PATH,
   wikiTooLarge,
   type DreamInput,
 } from './dream.core';
@@ -86,5 +88,13 @@ describe('dreaming boundaries', () => {
     const one = dreamConversationOf(agentIdOf('00000000-0000-4000-8000-000000000001'));
     expect(one).toBe(dreamConversationOf(agentIdOf('00000000-0000-4000-8000-000000000001')));
     expect(one).not.toBe(dreamConversationOf(agentIdOf('00000000-0000-4000-8000-000000000002')));
+  });
+});
+
+describe('DREAM_RULES', () => {
+  it('turns unsaved person preferences into unconfirmed proposals, never into instructions', () => {
+    expect(DREAM_RULES).toContain(`acrescente em ${PROPOSALS_PATH}`);
+    expect(DREAM_RULES).toContain('Status: não confirmado');
+    expect(DREAM_RULES).toContain('Nunca toque em instructions.md');
   });
 });

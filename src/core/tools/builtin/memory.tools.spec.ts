@@ -140,9 +140,14 @@ describe('memory_write', () => {
     expect(withoutPerson.stagedMemory()).toEqual([]);
   });
 
-  it('asks approval only to change instructions.md', () => {
-    expect(memoryWriteTool.needsApproval({ path: 'instructions.md', content: 'x', after_delivery: null })).toBe(true);
-    expect(memoryWriteTool.needsApproval({ path: 'notes/a.md', content: 'x', after_delivery: null })).toBe(false);
+  it('asks approval to change instructions.md unless the person asked for it in the batch', () => {
+    const instructions = { path: 'instructions.md', content: 'x', after_delivery: null };
+    const agentScope = { ...FAKE_RUN_SCOPE, event: { ...FAKE_RUN_SCOPE.event, personId: null } };
+    expect(memoryWriteTool.needsApproval(instructions, FAKE_RUN_SCOPE)).toBe(false);
+    expect(memoryWriteTool.needsApproval(instructions, agentScope)).toBe(true);
+    expect(memoryWriteTool.needsApproval(instructions)).toBe(true);
+    expect(memoryWriteTool.needsApproval(instructions, { ...FAKE_RUN_SCOPE, personSpoke: false })).toBe(true);
+    expect(memoryWriteTool.needsApproval({ path: 'notes/a.md', content: 'x', after_delivery: null }, agentScope)).toBe(false);
   });
 
   it('describes the approval request with the path and the quoted content', () => {
