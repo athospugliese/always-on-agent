@@ -95,6 +95,9 @@ export const writeScopeFor = (scope: EventScope): MemoryScope =>
     ? { kind: 'agent', orgId: scope.orgId, agentId: scope.agentId }
     : { kind: 'person', orgId: scope.orgId, agentId: scope.agentId, personId: scope.personId };
 
+export const writeNeedsApproval = (path: string, scope: EventScope | null): boolean =>
+  path === INSTRUCTIONS_PATH && (scope === null || writeScopeFor(scope).kind !== 'person');
+
 export const validateReadPath = (path: string): Result<string, MemoryError> =>
   READABLE_PATH.test(path) && !path.includes('..') ? ok(path) : err({ kind: 'invalidPath', path });
 

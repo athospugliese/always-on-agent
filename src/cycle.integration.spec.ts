@@ -389,18 +389,15 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       ...replyTurn('ok, anotado'),
     );
     await inbox.enqueue(message(conversationId, `pref-${conversationId}`, 'sempre responda em inglês'));
-    await waitFor(async () => (await sessionOf(conversationId))?.status === 'awaiting_approval');
-    expect(await db.select().from(memory).where(eq(memory.agentId, mainAgentId))).toHaveLength(0);
-    const [request] = await db.select().from(approvals).where(eq(approvals.conversationId, conversationId));
-    await decide(conversationId, request?.id ?? approvalIdOf(''), 'approved', `pref-ok-${conversationId}`);
-    await waitFor(async () => (await sessionOf(conversationId))?.status === 'active');
     await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+    expect(await db.select().from(approvals).where(eq(approvals.conversationId, conversationId))).toHaveLength(0);
+    expect((await sessionOf(conversationId))?.status).toBe('active');
     const stored = await db.select().from(memory).where(eq(memory.agentId, mainAgentId));
     expect(stored).toEqual([expect.objectContaining({ path: 'instructions.md', content: 'Responder sempre em inglês.' })]);
 
     model.enqueue(...replyTurn('hello'));
     await inbox.enqueue(message(conversationId, `next-${conversationId}`, 'oi'));
-    await waitFor(async () => (await outboxOf(conversationId)).length === 3);
+    await waitFor(async () => (await outboxOf(conversationId)).length === 2);
     expect(JSON.stringify(model.lastCall?.request.input)).toContain('Responder sempre em inglês.');
     const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? sessionIdOf('')));

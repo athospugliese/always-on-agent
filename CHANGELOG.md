@@ -8,6 +8,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 ### Added
 - Documentação do sistema de memória dos agentes em `.claude/docs/memory-system.md`: camadas, escopos, paths, como a memória entra no prompt, as tools `memory_read`, `memory_search`, `memory_write` e `session_read`, escrita com versão otimista, compactação, dreaming, limites e a proposta de preferências no prompt de sistema com extrator automático.
 
+### Changed
+- `memory_write` grava o `instructions.md` da pessoa sem pedir aprovação: a escrita no escopo `person` só acontece numa run com mensagem da própria pessoa. O `instructions.md` do agente e o da organização continuam pedindo aprovação. A política de aprovação de uma tool passa a receber o escopo da run além da entrada.
+
 ## [0.10.0] - 2026-11-21
 
 ### Added
