@@ -30,6 +30,7 @@ const toRoutine = (row: RoutineRow): Routine => ({
   allowedTools: row.allowedTools,
   allowedDestinations: row.allowedDestinations,
   status: row.status === 'disabled' ? 'disabled' : 'active',
+  eventKind: row.eventKind === 'memory.dream' ? 'memory.dream' : 'timer.due',
   updatedAt: row.updatedAt,
 });
 
@@ -119,6 +120,7 @@ export class RoutineRepository {
         allowedTools: [...entry.routine.allowedTools],
         allowedDestinations: [...entry.routine.allowedDestinations],
         status: entry.routine.status,
+        eventKind: entry.routine.eventKind,
         sourceHash: entry.sourceHash,
         updatedAt: entry.now,
       };
@@ -138,7 +140,7 @@ export class RoutineRepository {
       orgId: entry.routine.orgId,
       agentId: entry.routine.agentId,
       conversationId: entry.routine.conversationId,
-      personId: entry.routine.ownerPersonId,
+      personId: entry.routine.eventKind === 'memory.dream' ? null : entry.routine.ownerPersonId,
       kind: 'schedule',
       dueAt: entry.firstDueAt ?? entry.now,
       rrule: entry.routine.rrule,

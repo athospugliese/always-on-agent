@@ -95,7 +95,34 @@ Os nomes de tabela e de endpoint abaixo seguem o `CLAUDE.md`. Ajuste se o códig
 20. **Rotina que tenta escrita fora do escopo pede aprovação**
     - Rotina com `allowed_tools: [send]` que chama `timer_followup`.
     - Espere: a sessão fica `awaiting_approval` com o pedido para `timer_followup`; aprovado, o timer é criado.
-21. **Agente novo só com arquivo; arquivado some do roteamento**
+21. **Sessão acima do limite gera resumo sem apagar nada, e o agente relê um trecho antigo**
+    - Numa conversa, grave uma sessão acima de `COMPACTION_TOKENS` (ex.: suba a app com `COMPACTION_TOKENS=3000` e mande mensagens longas, ou insira itens em `session_items`) e mande uma mensagem.
+    - Espere: um evento `session.compact` `done`, um item `kind = 'summary'` com `covers_through_seq` e `Origem: itens a–b`, a contagem de itens `kind = 'item'` igual à de antes e um recibo com `initiator_kind = 'system'`.
+    - Pergunte algo que só está num item coberto. Espere: o agente chama `session_read` (ou `memory_search`) e responde certo.
+    - Testes de integração: `compacts a session above the limit into a summary item without deleting anything, and saves the facts` e `searches notes and the session with Postgres full-text and rereads an old item by position`.
+22. **`kill -9` no meio de uma run longa retoma do checkpoint**
+    - Mande uma mensagem que faça o agente ler a memória antes de responder e mate a app (`kill -9`) depois do primeiro `memory_read` e antes da resposta. Suba de novo.
+    - Espere: itens com `checkpoint` (`format: 1`) gravados antes do crash; a run do retry não regrava o texto do evento nem refaz o `memory_read` gravado; 1 resposta na outbox.
+    - Teste de integração: `resumes a crashed run from the checkpoint of its read-only turns without resending the input or redoing the reads`.
+23. **Tempo até a primeira resposta**
+    - Depois de uma resposta entregue, `select first_reply_ms from run_usage order by created_at desc limit 1` não é nulo.
+    - `npm run stats:latency -- --agent=<slug> --days=1` mostra p50 e p95.
+    - Teste de integração: `records the time from the event to the first reply sent and reports p50 and p95`.
+24. **Escritas concorrentes no mesmo arquivo não perdem dados**
+    - Duas runs de conversas diferentes do mesmo agente gravam o mesmo arquivo.
+    - Espere: uma vale, a outra volta para retry com o corte `memoryConflict` e regrava a partir do conteúdo novo.
+    - Teste de integração: `retries the second of two concurrent runs writing the same memory file instead of losing the first write`.
+25. **Dreaming corrige nota pelo transcript e a wiki cruza duas notas**
+    - Grave uma nota errada no escopo `agent`, deixe numa conversa do agente a mensagem que a contradiz e uma segunda nota relacionada, e faça a rotina `<agente>-dreaming` vencer (`update timers set due_at = now() where routine_id = ...`).
+    - Espere: a run de `memory.dream` na conversa de dreaming, sem `send` nem timers nas tools, a nota corrigida com evidência, uma página `wiki/*.md` citando as duas notas em `sources`, `wiki/index.md` com o link e o recibo com o modelo `strong` e `initiator_kind = 'routine'`. Depois pergunte ao agente algo que cruza as duas notas.
+    - Teste de integração: `runs a dreaming pass in its own conversation that fixes a note from the transcript and links a wiki page`.
+26. **Contexto injetado acima do teto é cortado e avisa o agente**
+    - Grave um `notes/index.md` com mais de `INJECTED_MAX_LINES` linhas e mande uma mensagem.
+    - Espere: o recibo com o corte `injectedContext` e o aviso "a memória carregada passou do teto" na entrada da run.
+27. **Fatos marcados sobrevivem ao resumo**
+    - `npm run eval:memory` (modelo real, banco de teste).
+    - Espere: "Fatos marcados que sobreviveram ao resumo: 100%" no relatório (`evals/memory/report.md`).
+28. **Agente novo só com arquivo; arquivado some do roteamento**
     - Crie `agents/<slug>.md` com a ficha e rode `npm run build && npm run seed`, sem mudar código.
     - Espere: `agent <slug>: created with version 1`; uma mensagem que cita o nome dele gera a run e a resposta com a identidade dele.
     - Rode `npm run agent:status -- --agent=<slug> --status=archived` e mande outra mensagem citando o nome.

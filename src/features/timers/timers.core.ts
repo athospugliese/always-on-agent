@@ -37,12 +37,12 @@ export const describeTimerDue = (event: InboxEvent): Result<EventInput, EventDes
       reason: parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '),
     });
   }
-  const { timerId, timerKind, dueAt, note, replyTo, routineId } = parsed.data;
+  const { timerId, timerKind, dueAt, note, replyTo, routineId, task } = parsed.data;
   if (routineId !== undefined) {
     return ok({ text: `rotina agendada para ${dueAt}. Mensagem da rotina: ${JSON.stringify(note)}`, replyTo });
   }
   return ok({
-    text: `${timerKind} ${timerId} venceu (previsto para ${dueAt}). Nota que você deixou: ${JSON.stringify(note)}. Cumpra a nota; se não houver nada útil a dizer, fique em silêncio.`,
+    text: `${timerKind} ${timerId} venceu (previsto para ${dueAt}). Nota que você deixou: ${JSON.stringify(note)}.${task === null || task === undefined ? '' : ` Tarefa: ${task}.`} Cumpra a nota; se não houver nada útil a dizer, fique em silêncio.`,
     replyTo,
   });
 };

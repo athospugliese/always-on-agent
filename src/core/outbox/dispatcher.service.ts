@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { RunUsageRepository } from '../usage/run-usage.repository';
 import { APP_CONFIG } from '../config/config.module';
 import { DB, type Database } from '../db/db.module';
 import { RUN_PRIORITY } from '../inbox/inbox.core';
@@ -33,6 +34,7 @@ export class DispatcherService {
     private readonly memory: MemoryRepository,
     private readonly inbox: InboxRepository,
     private readonly trigger: TriggerService,
+    private readonly usage: RunUsageRepository,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -71,6 +73,9 @@ export class DispatcherService {
         delivery === 'sent'
           ? await this.repository.markSent(tx, message.id, message.attempts)
           : await this.repository.markFailed(tx, message.id, message.attempts);
+      if (fenced && delivery === 'sent') {
+        await this.usage.recordFirstReply(tx, message.runId, message.id);
+      }
       const failureEvent = fenced && delivery === 'failed' && message.notifyOnFailure;
       if (failureEvent) {
         await this.inbox.insert(
@@ -93,7 +98,7 @@ export class DispatcherService {
           const applied: string[] = [];
           const stale: string[] = [];
           for (const entry of pending) {
-            const written = await this.memory.upsertUnlessNewer(tx, entry.scope, entry.write, entry.createdAt, randomUUID);
+            const written = await this.memory.writeGuarded(tx, entry.scope, entry.write, randomUUID);
             (written ? applied : stale).push(entry.id);
           }
           await this.pendingWrites.settle(tx, applied, 'applied');

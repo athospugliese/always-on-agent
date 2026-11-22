@@ -1,12 +1,16 @@
 import { z } from 'zod';
 
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
 export const MAX_TOOL_OUTPUT_BYTES = 40 * 1024;
+export const TOOL_OUTPUT_HARD_MAX_BYTES = 1024 * 1024;
+
+export const exceedsBytes = (text: string, limit: number): boolean => encoder.encode(text).length > limit;
 
 const resultSchema = z.object({ type: z.literal('function_call_result'), callId: z.string().optional(), output: z.unknown() });
 const textOutputSchema = z.object({ type: z.literal('text'), text: z.string() });
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 const kilobytes = (bytes: number): string => String(Math.ceil(bytes / 1024));
 

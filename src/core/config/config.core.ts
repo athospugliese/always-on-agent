@@ -2,6 +2,11 @@ import { z } from 'zod';
 import { err, ok, type Result } from '../shared/result';
 import type { BudgetLimits } from '../guards/budget.core';
 import { priceOf } from '../usage/model-pricing.core';
+import type { WindowLimits } from '../session/window.core';
+import type { CompactionLimits } from '../session/compaction.core';
+import type { AgentLimits } from '../agents/agent-limits.core';
+import { LOOP_LIMITS } from '../guards/loop.core';
+import type { InjectedLimits } from '../memory/memory.core';
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1).default('postgresql://agent:agent@localhost:5432/agent'),
@@ -30,6 +35,13 @@ const envSchema = z.object({
   RUN_MAX_DURATION_MS: z.coerce.number().int().positive().default(120_000),
   ROUTINE_BUDGET_FLOOR_USD: z.coerce.number().positive().default(0.25),
   ROUTINE_HEARTBEAT_MS: z.coerce.number().int().positive().default(900_000),
+  STALE_TOOL_RESULT_TURNS: z.coerce.number().int().positive().default(3),
+  TOOL_OUTPUT_MAX_BYTES: z.coerce.number().int().positive().default(40 * 1024),
+  INJECTED_MAX_LINES: z.coerce.number().int().positive().default(200),
+  INJECTED_MAX_BYTES: z.coerce.number().int().positive().default(16 * 1024),
+  COMPACTION_TOKENS: z.coerce.number().int().positive().default(24_000),
+  WINDOW_RECENT_ITEMS: z.coerce.number().int().positive().default(20),
+  DREAM_WIKI_MAX_RATIO: z.coerce.number().positive().default(0.5),
 });
 
 const parseReplyTarget = (raw: string | undefined): Readonly<{ channel: string; address: string }> | null => {
@@ -61,6 +73,11 @@ export type AppConfig = Readonly<{
   runMaxDurationMs: number;
   routineBudgetFloorUsd: number;
   routineHeartbeatMs: number;
+  window: WindowLimits;
+  injected: InjectedLimits;
+  compaction: CompactionLimits;
+  limits: AgentLimits;
+  dreamWikiMaxRatio: number;
 }>;
 
 export type ConfigError = Readonly<{ kind: 'invalidEnv'; issues: ReadonlyArray<string> }>;
@@ -110,5 +127,19 @@ export const parseConfig = (env: Readonly<Record<string, string | undefined>>): 
     runMaxDurationMs: values.RUN_MAX_DURATION_MS,
     routineBudgetFloorUsd: values.ROUTINE_BUDGET_FLOOR_USD,
     routineHeartbeatMs: values.ROUTINE_HEARTBEAT_MS,
+    window: { staleToolResultTurns: values.STALE_TOOL_RESULT_TURNS, toolOutputBytes: values.TOOL_OUTPUT_MAX_BYTES },
+    injected: { maxLines: values.INJECTED_MAX_LINES, maxBytes: values.INJECTED_MAX_BYTES },
+    compaction: { tokens: values.COMPACTION_TOKENS, recentItems: values.WINDOW_RECENT_ITEMS },
+    dreamWikiMaxRatio: values.DREAM_WIKI_MAX_RATIO,
+    limits: {
+      maxTurns: values.AGENT_MAX_TURNS,
+      maxDurationMs: values.RUN_MAX_DURATION_MS,
+      perRunUsd: values.RUN_BUDGET_USD,
+      autoReleases: values.RUN_BUDGET_AUTO_RELEASES,
+      loop: LOOP_LIMITS,
+      window: { staleToolResultTurns: values.STALE_TOOL_RESULT_TURNS, toolOutputBytes: values.TOOL_OUTPUT_MAX_BYTES },
+      compaction: { tokens: values.COMPACTION_TOKENS, recentItems: values.WINDOW_RECENT_ITEMS },
+      injected: { maxLines: values.INJECTED_MAX_LINES, maxBytes: values.INJECTED_MAX_BYTES },
+    },
   });
 };

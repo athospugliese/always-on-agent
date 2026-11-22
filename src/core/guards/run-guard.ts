@@ -3,7 +3,7 @@ import type { RunCut } from '../usage/usage.core';
 import { autoReleaseNotice, decideModelCall, pausedRunNote, type BudgetLimits, type PauseReason } from './budget.core';
 import type { GuardStop } from './guard-outcome.core';
 import { decideRunLimits, type RunLimits } from './limits.core';
-import { callIdsOf, decideLoop, exchangesAfter, loopWarning, stoppedRunNote } from './loop.core';
+import { callIdsOf, decideLoop, exchangesAfter, LOOP_LIMITS, loopWarning, stoppedRunNote, type LoopLimits } from './loop.core';
 
 export type GuardVerdict =
   | Readonly<{ kind: 'proceed'; warning: string | null }>
@@ -15,6 +15,7 @@ export type RunGuardOptions = Readonly<{
   monthSpentBeforeUsd: number;
   monthlyWaived: boolean;
   runLimits: RunLimits;
+  loopLimits?: LoopLimits;
   startedAtMs: number;
   clock: () => number;
 }>;
@@ -47,7 +48,8 @@ export class RunGuard {
       return { kind: 'stop', note: this.stopNote };
     }
     this.earlierCallIds ??= callIdsOf(input);
-    const loop = decideLoop(exchangesAfter(input, this.earlierCallIds));
+    const loopLimits = this.options.loopLimits ?? LOOP_LIMITS;
+    const loop = decideLoop(exchangesAfter(input, this.earlierCallIds), loopLimits);
     if (loop.kind === 'stop') {
       this.cut({ kind: loop.reason, detail: loop.reason === 'repeatedCall' ? loop.toolName : String(loop.errors) });
       return this.halt({ kind: 'loop', loop }, stoppedRunNote(loop));
@@ -66,7 +68,7 @@ export class RunGuard {
     if (budget !== null) {
       return budget;
     }
-    return { kind: 'proceed', warning: loop.kind === 'warn' ? loopWarning(loop.toolName, loop.repeats) : null };
+    return { kind: 'proceed', warning: loop.kind === 'warn' ? loopWarning(loop.toolName, loop.repeats, loopLimits) : null };
   }
 
   recordTruncations(callIds: ReadonlyArray<string>): void {
@@ -115,6 +117,10 @@ export class RunGuard {
   private pause(reason: PauseReason, spentUsd: number): GuardVerdict {
     this.cut({ kind: PAUSE_CUTS[reason], detail: 'pausa' });
     return this.halt({ kind: 'paused', reason, spentUsd }, pausedRunNote(reason));
+  }
+
+  noteCut(entry: RunCut): void {
+    this.cut(entry);
   }
 
   private cut(entry: RunCut): void {

@@ -72,6 +72,7 @@ export class SchedulerService {
           replyTo: routine.replyTo,
           timezone: routine.timezone ?? (await this.timezones.timezoneFor(routine.orgId, routine.agentId, routine.ownerPersonId)),
           active: routine.status === 'active',
+          eventKind: routine.eventKind,
         };
   }
 }

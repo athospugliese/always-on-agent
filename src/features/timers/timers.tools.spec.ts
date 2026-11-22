@@ -14,7 +14,7 @@ const activeTimer: Timer = {
   dueAt: new Date('2026-01-05T13:00:00.000Z'),
   rrule: null,
   timezone: null,
-  payload: { note: 'beber água', replyTo: FAKE_RUN_SCOPE.replyTo },
+  payload: { note: 'beber água', replyTo: FAKE_RUN_SCOPE.replyTo, task: null },
   createdAt: FAKE_RUN_SCOPE.now,
   routineId: null,
 };
@@ -32,6 +32,14 @@ describe('timer_followup', () => {
     expect(timerFollowupTool.needsApproval({ note: 'x', in_minutes: 30, at: null })).toBe(false);
     expect(context.stagedTimers()).toEqual([{ kind: 'create', timer: expected }]);
     expect(output).toBe(`Timer criado (vale ao fim da run): ${describeTimer(expected, 'America/Sao_Paulo')}`);
+  });
+
+  it('links the follow-up to a task file and refuses a path outside tasks/', async () => {
+    const context = fakeToolRunContext();
+    await runTool(timerFollowupTool, { note: 'seguir', in_minutes: 30, at: null, task: 'tasks/deploy.md' }, context);
+    expect(context.stagedTimers()).toMatchObject([{ timer: { payload: { task: 'tasks/deploy.md' } } }]);
+    const refused = await runTool(timerFollowupTool, { note: 'x', in_minutes: 30, at: null, task: 'notes/a.md' }, context);
+    expect(refused).toContain('Tarefa inválida');
   });
 
   it('accepts an absolute time with offset', async () => {

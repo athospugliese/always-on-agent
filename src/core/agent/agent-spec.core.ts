@@ -10,12 +10,16 @@ import {
   withoutWrites,
 } from '../tools/tools.core';
 import type { AgentToolsError } from '../tools/tools.errors';
-import { buildInstructions } from './agent.core';
+import { buildInstructions, withCommonRules } from './agent.core';
+import { resolveAgentLimits, type AgentLimits } from '../agents/agent-limits.core';
+import { isDreamTool } from '../memory/dream.core';
 
 export type AgentSpecConfig = Readonly<{
   modelNames: ModelNames;
   readOnly: boolean;
   routineScope: RoutineScope | null;
+  defaultLimits: AgentLimits;
+  dreaming: boolean;
 }>;
 
 export type AgentSpec = Readonly<{
@@ -25,6 +29,7 @@ export type AgentSpec = Readonly<{
   tools: ReadonlyArray<ToolDefinition>;
   toolConfig: Readonly<Record<string, unknown>>;
   routineScope: RoutineScope | null;
+  limits: AgentLimits;
 }>;
 
 export const buildAgentSpec = (
@@ -38,13 +43,15 @@ export const buildAgentSpec = (
     return checked;
   }
   const described = withConfigDescriptions(checked.value.tools, version.toolConfig);
-  const tools = config.readOnly ? withoutWrites(described) : described;
+  const scoped = config.dreaming ? described.filter((definition) => isDreamTool(definition.name, definition.toolClass)) : described;
+  const tools = config.readOnly ? withoutWrites(scoped) : scoped;
   return ok({
     name: identity.slug,
-    instructions: buildInstructions(version.instructions, toolInstructionSections(tools)),
+    instructions: buildInstructions(withCommonRules(version.instructions), toolInstructionSections(tools)),
     model: { alias: version.model, name: modelNameFor(version.model, config.modelNames) },
     tools,
     toolConfig: version.toolConfig,
     routineScope: config.routineScope,
+    limits: resolveAgentLimits(version.limits, config.defaultLimits),
   });
 };

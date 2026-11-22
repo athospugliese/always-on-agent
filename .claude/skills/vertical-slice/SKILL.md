@@ -102,7 +102,7 @@ Campos da spec:
 | `config` + `describeWith` | Schema do trecho de `tool_config` do agente para esta tool, e a descrição que depende dele |
 | `execute(input, { run, config })` | Devolve `Result<string, string>`. Chama funções puras e encena efeitos no `run` (`queue`, `stageMemory`, `stageTimer`); nunca faz I/O direto |
 
-Built-ins (`send`, `memory_read`, `memory_list`, `memory_write`) moram em `src/core/tools/builtin/` porque servem primitivos do core. Continuam declarados em `agents/<slug>.md`: a lista de tools do agente é o controle de permissão, nada é injetado sozinho.
+Built-ins (`send`, `memory_read`, `memory_search`, `memory_write`, `session_read`) moram em `src/core/tools/builtin/` porque servem primitivos do core. Continuam declarados em `agents/<slug>.md`: a lista de tools do agente é o controle de permissão, nada é injetado sozinho.
 
 ## Agentes
 

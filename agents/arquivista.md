@@ -7,7 +7,8 @@ model: fast
 tools:
   - send
   - memory_read
-  - memory_list
+  - memory_search
+  - session_read
   - memory_write
 tool_config: {}
 ---

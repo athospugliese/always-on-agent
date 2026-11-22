@@ -83,7 +83,7 @@ export type ToolDefinition = Readonly<{
 
 | Classe | Significado | Tools atuais |
 |---|---|---|
-| `read` | Só lê; não deixa efeito | `memory_read`, `memory_list`, `timer_list` |
+| `read` | Só lê; não deixa efeito | `memory_read`, `memory_search`, `session_read`, `timer_list` |
 | `stage` | Deixa efeito dentro do sistema (memória, timers), aplicado no commit da run | `memory_write`, `timer_followup`, `timer_schedule`, `timer_cancel` |
 | `external` | O efeito sai do sistema (mensagem num canal, webhook) | `send`, `webhook_post` |
 
@@ -98,13 +98,14 @@ export type ToolDefinition = Readonly<{
 - A regra da rotina (tool de escrita fora de `allowed_tools` ou destino fora de `allowed_destinations` pede aprovação) continua em `withRoutineScope`, que agora lê `toolClass` e `destinationOf` da definição em vez dos mapas da contribuição.
 - `describeApproval(input)` devolve o texto do pedido. Sem ele, ou se a entrada não passar no schema, o core usa o JSON dos argumentos (fallback atual).
 
-### As 9 tools
+### As 10 tools
 
 | Tool | Mora em | Classe | `approval` | `keptInReadOnly` | `destinationOf` | `describeApproval` |
 |---|---|---|---|---|---|---|
 | `send` | core (built-in) | `external` | `never` | sim | `<channel>:<address>` do `replyTo` | não |
 | `memory_read` | core (built-in) | `read` | `never` | | | não |
-| `memory_list` | core (built-in) | `read` | `never` | | | não |
+| `memory_search` | core (built-in) | `read` | `never` | | | não |
+| `session_read` | core (built-in) | `read` | `never` | | | não |
 | `memory_write` | core (built-in) | `stage` | `path === instructions.md` | | | sim |
 | `timer_followup` | `features/timers` | `stage` | `never` | | | não |
 | `timer_schedule` | `features/timers` | `stage` | `always` | | | sim |
@@ -185,11 +186,11 @@ export const timerCancelTool = defineTool({
 
 ### Corte de saída
 
-- Hoje o corte acontece no `MeteredModel`, a cada chamada ao modelo: a sessão guarda a saída inteira e o corte é refeito a cada turno.
-- Depois: a factory corta na saída da tool, então a sessão já guarda o texto cortado. O `MeteredModel` continua cortando como rede (sessões antigas e saídas que não vêm da factory).
-- `truncateText` reserva o espaço do aviso dentro do limite, então cortar um texto já cortado não muda nada e o aviso não se repete. Vale enquanto o limite for maior que o próprio aviso (cerca de 170 bytes); o limite real é 40 KB.
-- O recibo (`run_usage.cuts`) continua com `toolOutput`: ao fim da run, o `AgentService` repassa `context.cutOutputs()` para `RunGuard.recordTruncations`, que guarda os IDs num conjunto. Uma chamada cortada pela factory e pelo `MeteredModel` conta uma vez.
-- O sentido do recibo muda entre runs: só a run que executou a tool registra o corte. Antes, toda run que reenviava ao modelo um resultado grande do histórico registrava de novo; agora a sessão já guarda o texto cortado.
+Desde a fatia 8, a sessão é o log e a janela é a visão (`data-model.md`, `session_items`):
+- A factory não corta mais em 40 KB. Ela guarda a saída inteira para a sessão, com um teto duro de 1 MB (`TOOL_OUTPUT_HARD_MAX_BYTES`) contra saída patológica, e anota o corte (`run.noteOutputCut`) quando a saída passa do limite da janela.
+- O corte acontece na montagem de cada chamada ao modelo, pelo `callModelInputFilter` puro (`shapeWindow`): o resultado acima de `TOOL_OUTPUT_MAX_BYTES` sai cortado, com o `call_id` e o deslocamento para ler o resto com `session_read`; o resultado com mais de `STALE_TOOL_RESULT_TURNS` turnos vira um marcador com o `call_id`.
+- O `MeteredModel` continua cortando em 40 KB como rede; depois do filtro, ele não muda nada.
+- O recibo (`run_usage.cuts`) continua com `toolOutput`, e só a run que executou a tool registra o corte.
 
 ### Helper de teste
 
@@ -402,7 +403,7 @@ src/testing/run-tool.ts       runTool, fakeToolRunContext, FAKE_RUN_SCOPE
 - `src/core/registry/` não existe mais: cada registry mora no módulo do primitivo que ele serve.
 - Só `inbox` e `outbox` têm `.types.ts`. Nos outros módulos, os tipos que a slice usa (`AgentIdentity`, `Timer`, `TimerScope`) ficam no `.core.ts` e saem pelo `index.ts`.
 - Erro sem função `describe` (`ConfigError`, `PricingError`, `FrontmatterError`, `LockBusy`) fica junto do código que o devolve.
-- Os built-ins (`send`, `memory_read`, `memory_list`, `memory_write`) moram em `src/core/tools/builtin/` e são registrados pelo `CoreModule` (`BUILTIN_TOOLS`). Continuam declarados no `agents/*.md`: nada é injetado sozinho.
+- Os built-ins (`send`, `memory_read`, `memory_search`, `memory_write`, `session_read`) moram em `src/core/tools/builtin/` e são registrados pelo `CoreModule` (`BUILTIN_TOOLS`). Continuam declarados no `agents/*.md`: nada é injetado sozinho.
 - `src/features/memory/` não existe mais. `src/features/chat/` ficou com o `describeMessage` e o registro do handler de `message.received`.
 - `MAX_MESSAGE_LENGTH` mora em `src/core/outbox/outbox.core.ts`, porque o `send` mora no core.
 

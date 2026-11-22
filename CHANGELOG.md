@@ -5,7 +5,23 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-21
+
 ### Added
+- Eval de memória: `npm run eval:memory` roda fora do CI, no banco de teste e com o modelo real, os 8 casos versionados em `evals/memory/cases.json` (sessão nova por caso, memória carregada de um caso para o outro, duas passadas: com e sem memória). O relatório (`evals/memory/report.md`) mostra a nota por caso, a taxa de leitura da memória, o ganho com memória, os fatos marcados que sobreviveram ao resumo e as notas gravadas e recusadas.
+- Origem da memória derivada: toda escrita grava em `memory.sources` os itens da sessão citados na evidência e as entradas do frontmatter (`sources`, caminhos de nota e `session:<id>#<seq>`). O `data-model.md` documenta a regra de retenção: "nunca apagar" vale dentro do prazo, e excluir uma pessoa expurga as sessões e o que derivou delas.
+- Wiki por agente mantida por dreaming: rotina diária às 3h (`routines/ferro-dreaming.md` e `routines/arquivista-dreaming.md`, `event: memory.dream`) roda numa conversa própria, com o modelo forte, teto de US$ 0,20 e só as tools de leitura, `memory_search`, `session_read` e `memory_write` em `wiki/*` e `notes/*` (nunca no contexto injetado). A passada corrige notas pelo transcript das conversas do agente, cria e liga páginas com `[[página]]`, mantém `wiki/index.md`, junta duplicadas, recebe as tarefas do lint (links quebrados e páginas órfãs) e funde em vez de criar quando a wiki passa de metade do tamanho das notas e dos resumos.
+- O prompt base de todo agente manda ler o índice e as notas relevantes antes de agir e escrever nota como regra, evidência e status (`confirmado` ou `não confirmado`). `memory_write` recusa uma nota sobre a pessoa sem as linhas de evidência e de status; notas do agente sobre o próprio trabalho continuam livres.
+- Tempo até a primeira resposta por run (`run_usage.first_reply_ms`), do evento mais antigo do lote até o envio da primeira mensagem do agente, gravado pelo dispatcher. `npm run stats:latency -- [--agent=<slug>] [--days=7]` mostra p50 e p95 por agente.
+- Limites por versão do agente: o frontmatter de `agents/<slug>.md` aceita `limits` opcional (turnos, duração, teto por resposta, liberações automáticas, repetição e erros da trava anti-loop, corte de resultado de tool, limite de compactação, itens recentes, idade dos resultados na janela e teto do contexto injetado), com padrão no env. Mudar um limite cria versão nova no seed.
+- Checkpoint por turno: antes de cada chamada ao modelo, os turnos da run que só usaram tools de leitura são gravados na sessão numa transação curta, com uma marca versionada (`format: 1`). Uma run que morre no meio retoma do último checkpoint, sem reenviar o evento nem refazer as leituras; efeitos de escrita continuam só no commit final.
+- Tool `session_read` (leitura): relê trechos da própria sessão por posição (até 20 itens) ou o resto de um resultado cortado na janela por `call_id` e deslocamento, inclusive da run em andamento.
+- Tool `memory_search` (leitura): busca full-text do Postgres nas notas, na wiki e na sessão da conversa e devolve só metadados (caminho, título, data, tamanho e trecho), com até 20 resultados e 8 KB. Com a busca vazia, lista os arquivos.
+- Compactação reversível da sessão: quando a janela estimada passa de 24 mil tokens, uma run de sistema com o modelo rápido grava um item de resumo que cobre tudo menos os 20 itens mais recentes, sem apagar nada, e acrescenta os fatos duradouros a `notes/fatos.md` com evidência e status. O resumo guarda decisões, pendências, tarefas abertas e preferências, cita os itens de origem e descarta saídas repetidas; o custo entra em `run_usage` com iniciador `system`.
+- A janela de cada run é montada por função pura a partir da sessão: último resumo mais os itens depois dele. Resultados de tool com mais de 3 turnos entram como marcador com o `call_id`, e um resultado acima de 40 KB é cortado só na janela, com o `call_id` e o deslocamento para ler o resto.
+- Teto do contexto injetado (`instructions.md` e `notes/index.md` de cada escopo): acima de 200 linhas ou 16 KB, o começo é cortado, o agente recebe um aviso para descer o detalhe para uma nota e o recibo ganha o corte `injectedContext`. Se a wiki do agente existir, entra só o link para `wiki/index.md`.
+- Bloco "tarefa ativa": um follow-up pode apontar para `tasks/<nome>.md`, e a run do retorno recebe o status e a última entrada de progresso da tarefa. `memory_write` passa a aceitar `tasks/<nome>.md`.
+- Desenho da fatia 8 no `data-model.md`: sessão como log com resumo e checkpoint, limites por versão do agente, busca full-text, origem das memórias, versão otimista na escrita, wiki por agente, tempo até a primeira resposta e regra de retenção.
 - Ficha do agente: `description` passa a ser obrigatória no frontmatter de `agents/*.md` (uma linha, até 400 caracteres, dizendo o que o agente faz e quando chamá-lo) e fica gravada na versão. `ferro` e `arquivista` ganham a ficha. O roteamento e o classificador de controle recebem a ficha de cada agente ativo; a escolha continua por menção ao nome.
 - Ciclo de vida do agente com comando: `npm run agent:status -- --agent=<slug> --status=<active|disabled|archived>` desliga, arquiva ou reativa um agente. Um agente desligado ou arquivado some da lista de agentes ativos, não recebe mensagem nova do roteamento, não dispara timer nem rotina e não começa run; os eventos pendentes dele ficam como estão, sem retry, e voltam a rodar quando ele é reativado. Um agente arquivado nunca é apagado, e o import recusa o arquivo dele até ser reativado.
 - O `npm run seed` avisa quando um agente existe no banco e não tem mais arquivo em `agents/`. Nada é arquivado sozinho.
@@ -15,6 +31,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Seleção e validação de tools como funções puras (ainda sem uso pela app): pedir uma tool que não existe devolve erro com os nomes em vez de descartá-la calada, a seleção sai em ordem estável de nome, o modo só leitura mantém as tools de leitura e as marcadas para ficar, cada tool vira uma seção própria do prompt, a definição de um agente é conferida de uma vez (nomes, trecho de `tool_config` de cada tool, config para tool não selecionada, e aviso de agente sem a tool de resposta) e o texto do pedido de aprovação vem da própria tool, com o JSON dos argumentos como fallback.
 
 ### Changed
+- O prompt de compactação copia literalmente os valores que a pessoa marcou como importantes; no eval, os fatos marcados que sobreviveram ao resumo subiram de 50% para 100%.
+- O formato de nota com evidência ganhou um exemplo na descrição do `memory_write` e na recusa, e a linha de evidência pode vir no meio da linha; no eval, as notas recusadas caíram de 5 para 1.
+- A sessão passa a guardar a saída inteira das tools (teto duro de 1 MB); o corte de 40 KB sai da factory e vai para a janela. Nenhum item da sessão é apagado: `popItem` e `clearSession` do SDK só afetam a run em andamento.
+- Escrita de memória com versão otimista: a run grava um arquivo só se ele continua na versão que ela leu (ou ainda não existe, se não existia, ou não mudou desde o início da run, se ela não leu). Se outra run gravou antes, a transação é desfeita e a run volta para retry com o corte `memoryConflict` no recibo, em vez de sobrescrever. As escritas `after_delivery` guardam a versão lida e seguem a mesma regra na entrega.
 - O `npm run inject` sem `--agent` passa pelo mesmo roteamento do gateway (menção ao nome, depois o agente padrão) e mostra o agente escolhido e o motivo. Com `--agent`, o evento vai direto para aquele agente.
 - As slices que registram tools ficam num módulo só (`ToolSlicesModule`), usado pela app, pelo seed e pelo inject.
 - Skill `vertical-slice` ganha a seção "Agentes" (criar um agente é um `.md` mais o seed, campos, ficha e ciclo de vida); o glossário define diretório de agentes, ficha, spec e agente arquivado; o `CLAUDE.md` traz as regras de agentes; a skill `verify-cycle` ganha o check do agente criado só por arquivo.
@@ -42,6 +62,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - Skill `vertical-slice` reescrita para o código atual: estrutura da slice, `defineTool`, registro no module, IDs e tipos, anti-patterns novos e o passo a passo de criar uma tool com teste via `runTool`. Glossário, doc do SDK, `tools.md` e `CLAUDE.md` descrevem definição de tool, classe de tool, tool built-in e branded ID.
 
 ### Fixed
+- As regras de todo agente (ler a memória antes de agir, nota com evidência) não chegavam ao modelo: o prompt base existia, mas a montagem usava só o corpo do `agents/<slug>.md`. Agora o prompt é o corpo do agente, a seção "Regras de todo agente" e as seções das tools. A regra nova diz que a memória da pessoa vence a do agente, a da organização e o corpo do agente; no eval, a preferência de idioma passou a valer e a nota com memória foi de 5/8 para 7/8.
+- Correções da revisão da fatia 8: a run retomada do checkpoint confere a versão da memória desde a leitura original; uma escrita `after_delivery` de um arquivo que a run também grava na hora não é mais descartada; a expectativa "arquivo não existia" sobrevive até a entrega; a compactação espera quando o lote tem mensagem de pessoa; a sessão recarrega do banco depois do commit; a run retomada de aprovação marca como antigos os resultados do histórico.
 - Os scripts `seed`, `inject` e `agent:status` passam a mostrar a mensagem do erro e a sair com código 1. Antes saía só "Unhandled rejection object", com código 0.
 - Um arquivo de agente com erro (ou de um agente arquivado) deixa de interromper o `npm run seed`: os outros agentes, as rotinas e a memória de base são processados, e os erros saem listados no fim.
 - A rotina de um agente desligado ou arquivado é pulada pelo seed, em vez de abortá-lo.
@@ -57,6 +79,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 - A conferência das tools dos agentes na subida da app só registra o erro quando a consulta falha, em vez de derrubar a app.
 - As seções de tool do prompt saem na mesma ordem das tools (por unidade de código), sem depender do locale.
 - Registrar dois senders para o mesmo canal passa a falhar na subida da app, em vez de o segundo substituir o primeiro calado.
+
+### Removed
+- Tool `memory_list`: absorvida pelo `memory_search` com busca vazia. `ferro` e `arquivista` trocam o nome e ganham `session_read` (versão 3 no banco da app).
 
 ## [0.9.0] - 2026-11-21
 

@@ -171,7 +171,7 @@ Passos do `importFile`, tudo numa transação:
 |---|---|---|
 | slug não existe | insere agente, versão 1 e ponteiro | `created` |
 | agente `archived` | erro `agentArchived` | |
-| a definição difere da versão ativa (`definitionMatchesVersion`: ficha, instruções, modelo, tools, `tool_config`), ou o agente não tem versão ativa | insere a versão seguinte à maior que existe, move o ponteiro e atualiza a identidade | `newVersion` |
+| a definição difere da versão ativa (`definitionMatchesVersion`: ficha, instruções, modelo, tools, `tool_config`, `limits`), ou o agente não tem versão ativa | insere a versão seguinte à maior que existe, move o ponteiro e atualiza a identidade | `newVersion` |
 | só `display_name` ou `avatar_url` mudou | atualiza a identidade | `identityUpdated` |
 | nada mudou | nada | `unchanged` |
 
@@ -179,6 +179,7 @@ Passos do `importFile`, tudo numa transação:
 
 - Idempotente: rodar duas vezes com o mesmo arquivo dá `unchanged` na segunda.
 - Um agente `disabled` é importado normalmente; o `status` não muda.
+- `limits` (fatia 8) é opcional no frontmatter e validado com schema `strict` em `agent-limits.core.ts`: chave desconhecida ou valor fora da faixa falha o import. Mudar um limite cria versão nova. A tabela das chaves e dos padrões do env está em `data-model.md` (`agent_versions`). `buildAgentSpec` entrega os limites já resolvidos (`resolveAgentLimits`, valor da versão ou padrão do env) em `AgentSpec.limits`; o `RunService` usa a mesma função para as guardas, a janela, a compactação e o teto do contexto injetado.
 - `definitionMatchesVersion` compara `tool_config` por JSON com as chaves em ordem estável e `tools` sem olhar a ordem, para a ordem no YAML não criar versão (o prompt e as tools já saem em ordem de nome).
 - Dois imports ao mesmo tempo do mesmo agente: o `FOR UPDATE` na linha do agente põe o segundo em fila. Na criação concorrente de um slug novo não há linha para travar: o segundo estoura o `UNIQUE (org_id, slug)` como exceção e falha inteiro (risco aceito; o seed é um comando manual).
 

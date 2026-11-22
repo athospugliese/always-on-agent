@@ -18,7 +18,9 @@
     "inject": "node --env-file-if-exists=.env dist/inject-event.js",
     "test:integration": "vitest run --config vitest.integration.config.mts",
     "seed": "node --env-file-if-exists=.env dist/seed.js",
-    "agent:status": "node --env-file-if-exists=.env dist/agent-status.js"
+    "agent:status": "node --env-file-if-exists=.env dist/agent-status.js",
+    "stats:latency": "node --env-file-if-exists=.env dist/stats-latency.js",
+    "eval:memory": "node --env-file-if-exists=.env dist/eval-memory.js"
   },
   "dependencies": {
     "@nestjs/bullmq": "12.0.2",

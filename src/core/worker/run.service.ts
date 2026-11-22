@@ -3,7 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AgentService, type RunOptions } from '../agent/agent.service';
 import { AgentRunContext } from '../agent/run-context';
 import { AgentDirectory } from '../agents/agent.directory';
-import { modelNameFor, scopeForAgent, type AgentIdentity, type ResolvedAgent } from '../agents/agents.core';
+import { modelNameFor, scopeForAgent, type AgentIdentity, type ModelAlias, type ResolvedAgent } from '../agents/agents.core';
 import { agentBehind, describeAgentLookupError, isAgentInactive } from '../agents/agents.errors';
 import {
   APPROVAL_DECIDED,
@@ -20,7 +20,26 @@ import { describeInputError } from '../inbox/inbox.errors';
 import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import { buildMemoryPreamble, readScopesFor, STARTUP_PATHS, type ScopedMemory } from '../memory/memory.core';
+import { activeTaskBlock, parseActiveTask } from '../memory/task.core';
+import { buildDreamBlock, DREAM_MAX_TURNS, isWikiPath, MEMORY_DREAM } from '../memory/dream.core';
+import {
+  COMPACTION_SOURCE,
+  compactionSourceId,
+  FACTS_INDEX_LINE,
+  FACTS_PATH,
+  mergeFacts,
+  needsCompaction,
+  planCompaction,
+  renderTranscript,
+  SESSION_COMPACT,
+  summaryText,
+  withIndexLine,
+} from '../session/compaction.core';
+import { NOTES_INDEX_PATH, versionedWrites, type MemoryWrite } from '../memory/memory.core';
+import { CURRENT_SCHEMA_VERSION } from '../inbox/inbox.types';
+import { RUN_PRIORITY } from '../inbox/inbox.core';
 import { MemoryRepository } from '../memory/memory.repository';
+import { MemoryConflictError } from '../memory/memory.errors';
 import { notifiesOnFailure } from '../outbox/delivery-failure.core';
 import type { OutboxDraft } from '../outbox/outbox.types';
 import { OutboxRepository } from '../outbox/outbox.repository';
@@ -28,6 +47,9 @@ import { EventRouter } from '../inbox/event.router';
 import { TimerRepository } from '../scheduler/timer.repository';
 import { PostgresSession } from '../session/postgres-session';
 import { SessionRepository } from '../session/session.repository';
+import { checkpointedEventIds } from '../session/checkpoint.core';
+import { resolveAgentLimits, type AgentLimits } from '../agents/agent-limits.core';
+import { ToolRegistry } from '../tools/tool.registry';
 import { assertNever } from '../shared/assert-never';
 import { err } from '../shared/result';
 import { TriggerService } from '../trigger/trigger.service';
@@ -35,6 +57,7 @@ import {
   budgetNoticeDrafts,
   releaseFailedNotice,
   startOfUtcMonth,
+  type BudgetLimits,
   type PauseReason,
 } from '../guards/budget.core';
 import { distinctDrafts, planGuardOutcome } from '../guards/guard-outcome.core';
@@ -79,13 +102,15 @@ import {
   planDeferral,
   planRunOutcome,
   planSessionState,
+  taskPathsOf,
   type PendingState,
   type RunOutcome,
   type StagedEffects,
 } from './worker.core';
-import { approvalIdOf, runIdOf, type EventId, type RunId, type SessionId } from '../shared/ids';
+import { approvalIdOf, eventIdOf, runIdOf, type EventId, type RunId, type SessionId } from '../shared/ids';
 
 const RETRY_DELAY_MS = 5_000;
+const CHECKPOINT_SCAN = 200;
 const STOP_POLL_MS = 1_000;
 const READ_ONLY_REASON = 'O modo só leitura está ligado; peça de novo depois do "modo escrita".';
 
@@ -111,6 +136,8 @@ type RunFrame = Readonly<{
   abort: AbortController;
   readOnly: boolean;
   startedAt: Date;
+  limits: AgentLimits;
+  dreaming: boolean;
 }>;
 
 @Injectable()
@@ -137,6 +164,7 @@ export class RunService {
     private readonly pendingWrites: PendingWritesRepository,
     private readonly controls: ControlRepository,
     private readonly stops: StopRequestRepository,
+    private readonly tools: ToolRegistry,
   ) {}
 
   async processInbox(key: InboxKey): Promise<void> {
@@ -242,6 +270,19 @@ export class RunService {
     if (claimed.length === 0) {
       return 'committed';
     }
+    const compactions = claimed.filter((event) => event.kind === SESSION_COMPACT);
+    const others = claimed.filter((event) => event.kind !== SESSION_COMPACT);
+    if (compactions.length > 0 && others.some((event) => event.scope.personId !== null)) {
+      await this.inbox.unclaim(this.db, compactions.map((event) => event.id));
+      return this.runFresh(base, active, runId, sessionId, release);
+    }
+    if (compactions.length > 0) {
+      await this.inbox.unclaim(
+        this.db,
+        claimed.filter((event) => event.kind !== SESSION_COMPACT).map((event) => event.id),
+      );
+      return this.runCompaction(base, active, runId, sessionId, compactions);
+    }
     const eventIds = claimed.map((event) => event.id);
     this.logger.log(
       `run start run=${runId} agent=${active.identity.slug} conversation=${base.conversationId} events=${String(claimed.length)}`,
@@ -253,6 +294,16 @@ export class RunService {
       await this.inbox.markFailed(eventIds);
       this.logger.error(`run failed run=${runId} reason=${describeInputError(input.error)}`);
       return 'failed';
+    }
+    const resumed = checkpointedEventIds(await this.sessions.trailingCheckpoints(sessionId, CHECKPOINT_SCAN), eventIds);
+    const fresh = claimed.filter((event) => !resumed.has(event.id));
+    const freshInput = fresh.length === claimed.length ? input : buildRunInput(fresh, this.describe, timezone, new Date());
+    const text = fresh.length === 0 || !freshInput.ok ? null : freshInput.value.text;
+    const checkpointAt = resumed.size === 0 ? null : await this.sessions.firstCheckpointAt(sessionId, [...resumed]);
+    if (resumed.size > 0) {
+      this.logger.log(
+        `run resumes from checkpoint run=${runId} agent=${active.identity.slug} events=${String(resumed.size)} fresh=${String(fresh.length)}`,
+      );
     }
     const now = new Date();
     const scope: EventScope = { ...base, personId };
@@ -268,6 +319,9 @@ export class RunService {
       timezone,
       readOnly: isReadOnly(await this.controls.controlsFor(scope.orgId, scope.agentId)),
     });
+    if (checkpointAt !== null) {
+      frame.context.resumeReadsFrom(checkpointAt);
+    }
     if (routine !== null) {
       const missing = missingRequiredFiles(routine.requiredFiles, await this.loadRequired(scope, routine));
       if (missing.length > 0) {
@@ -276,16 +330,127 @@ export class RunService {
       }
     }
     return this.executeGuarded(frame, async () => {
-      const preamble = buildMemoryPreamble(await this.loadMemory(scope, frame.context.scope.memoryAccess));
+      const preamble = await this.preambleFor(frame);
       return this.agent.execute(
         active,
         preamble,
-        input.value.text,
+        text,
         frame.session,
         frame.context,
         this.runOptions(frame),
       );
     });
+  }
+
+  private async runCompaction(
+    base: EventScope,
+    active: ResolvedAgent,
+    runId: RunId,
+    sessionId: SessionId,
+    claimed: ReadonlyArray<InboxEvent>,
+  ): Promise<RunResult> {
+    const now = new Date();
+    const frame = this.frame(base, active, runId, sessionId, claimed, null, now, {
+      resuming: false,
+      ...SAME_PAUSE,
+      monthSpentBeforeUsd: await this.usage.spentSince(base.agentId, startOfUtcMonth(now)),
+      routine: null,
+      routineCapUsd: null,
+      timezone: this.config.defaultTimezone,
+      readOnly: false,
+      modelAlias: 'fast',
+    });
+    const eventIds = claimed.map((event) => event.id);
+    const plan = planCompaction(await this.sessions.loadItems(sessionId), frame.limits.compaction);
+    if (plan === null) {
+      await this.db.transaction(async (tx) => {
+        await this.inbox.markDone(tx, eventIds);
+        await this.recordUsage(frame, 'silent', tx);
+      });
+      return 'committed';
+    }
+    this.logger.log(
+      `compaction start run=${runId} agent=${active.identity.slug} session=${sessionId} items=${String(plan.items.length)} through=${String(plan.coversThroughSeq)}`,
+    );
+    const summary = await this.agent.summarize(renderTranscript(plan), frame.meter, frame.guard, frame.abort.signal);
+    if (!summary.ok) {
+      return this.retryOrFail(frame, eventIds, `compaction: ${summary.error}`);
+    }
+    const scope = frame.context.writeScope();
+    const known = await this.memory.loadVersioned(scope, [FACTS_PATH, NOTES_INDEX_PATH]);
+    const facts = mergeFacts(known.get(FACTS_PATH)?.content ?? null, summary.value.facts);
+    const index = facts === null ? null : withIndexLine(known.get(NOTES_INDEX_PATH)?.content ?? null, FACTS_INDEX_LINE);
+    const writes: ReadonlyArray<MemoryWrite> = [
+      ...(facts === null ? [] : [{ path: FACTS_PATH, content: facts }]),
+      ...(index === null ? [] : [{ path: NOTES_INDEX_PATH, content: index }]),
+    ];
+    const reads: ReadonlyMap<string, string | null> = new Map(
+      [FACTS_PATH, NOTES_INDEX_PATH].map((path) => [path, known.get(path)?.version ?? null] as const),
+    );
+    try {
+      await this.db.transaction(async (tx) => {
+        await this.sessions.appendSummary(
+          tx,
+          sessionId,
+          { role: 'user', content: summaryText(summary.value.summary, plan.firstSeq, plan.coversThroughSeq) },
+          plan.coversThroughSeq,
+        );
+        await this.writeMemory(tx, scope, versionedWrites(writes, reads, now), sessionId);
+        await this.inbox.markDone(tx, eventIds);
+        await this.recordUsage(frame, 'silent', tx);
+      });
+    } catch (error: unknown) {
+      if (error instanceof MemoryConflictError) {
+        return this.retryOrFail(frame, eventIds, error.message, [{ kind: 'memoryConflict', detail: error.paths.join(', ') }]);
+      }
+      throw error;
+    }
+    this.logger.log(
+      `compaction done run=${runId} agent=${active.identity.slug} through=${String(plan.coversThroughSeq)} facts=${String(summary.value.facts.length)} cost=${frame.meter.costUsd().toFixed(6)}`,
+    );
+    return 'committed';
+  }
+
+  private async retryOrFail(
+    frame: RunFrame,
+    eventIds: ReadonlyArray<EventId>,
+    reason: string,
+    cuts: ReadonlyArray<RunCut> = [],
+  ): Promise<RunResult> {
+    const abort = planAbort(maxAttemptsOf(frame.claimed.map((event) => event.attempts)), this.config.runMaxAttempts);
+    if (abort.kind === 'fail') {
+      await this.failRun(frame, eventIds);
+      this.logger.error(`run failed run=${frame.runId} reason=${reason}`);
+      return 'failed';
+    }
+    await this.recordUsage(frame, 'retry', this.db, cuts);
+    await this.inbox.release(eventIds);
+    await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
+    this.logger.warn(`run retry run=${frame.runId} reason=${reason}`);
+    return 'retry';
+  }
+
+  private async maybeCompact(frame: RunFrame): Promise<void> {
+    const rows = await this.sessions.loadItems(frame.sessionId);
+    if (!needsCompaction(rows, frame.limits.compaction) || planCompaction(rows, frame.limits.compaction) === null) {
+      return;
+    }
+    const lastSeq = rows.at(-1)?.seq ?? 0;
+    const inserted = await this.inbox.insert(
+      {
+        scope: { ...frame.scope, personId: null },
+        source: COMPACTION_SOURCE,
+        sourceId: compactionSourceId(frame.sessionId, lastSeq),
+        kind: SESSION_COMPACT,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        payload: { sessionId: frame.sessionId, lastSeq },
+      },
+      eventIdOf(randomUUID()),
+    );
+    if (inserted) {
+      this.logger.log(`compaction requested agent=${frame.scope.agentId} session=${frame.sessionId} lastSeq=${String(lastSeq)}`);
+      await this.trigger.triggerRun(frame.context.inboxKey, RUN_PRIORITY.routine);
+    }
   }
 
   private async loadRequired(scope: EventScope, routine: Routine): Promise<ReadonlyMap<string, string | null>> {
@@ -325,6 +490,51 @@ export class RunService {
       await this.trigger.triggerDispatch();
     }
     this.logger.warn(`run skipped run=${frame.runId} routine=${routine.slug} missing=${missing.map(requiredFileKey).join(',')}`);
+  }
+
+  private async preambleFor(frame: RunFrame): Promise<string> {
+    const access = frame.context.scope.memoryAccess;
+    const memoryPreamble = buildMemoryPreamble(await this.loadMemory(frame.scope, access), frame.limits.injected);
+    if (memoryPreamble.cut) {
+      frame.guard.noteCut({
+        kind: 'injectedContext',
+        detail: `${String(frame.limits.injected.maxLines)} linhas / ${String(frame.limits.injected.maxBytes)} bytes`,
+      });
+    }
+    const taskBlock = await this.activeTasks(frame.scope, access, taskPathsOf(frame.claimed));
+    const dreamBlock = frame.dreaming ? await this.dreamBlock(frame) : null;
+    return [memoryPreamble.text, taskBlock, dreamBlock].filter((part): part is string => part !== null).join('\n\n');
+  }
+
+  private async dreamBlock(frame: RunFrame): Promise<string> {
+    const files = await this.memory.filesOf({ kind: 'agent', orgId: frame.scope.orgId, agentId: frame.scope.agentId });
+    const since = frame.routine === null ? null : await this.usage.lastRoutineRun(frame.routine.id);
+    return buildDreamBlock({
+      since,
+      wiki: new Map(files.filter((file) => isWikiPath(file.path)).map((file) => [file.path, file.content] as const)),
+      notes: files
+        .filter((file) => file.path.startsWith('notes/'))
+        .map((file) => ({ path: file.path, bytes: Buffer.byteLength(file.content), updatedAt: file.updatedAt })),
+      summaryBytes: await this.sessions.summaryBytes(frame.scope.agentId),
+      sessions: await this.sessions.activitySince(frame.scope.agentId, frame.scope.conversationId, since),
+      maxWikiRatio: this.config.dreamWikiMaxRatio,
+    });
+  }
+
+  private async activeTasks(scope: EventScope, access: MemoryAccess, paths: ReadonlyArray<string>): Promise<string | null> {
+    if (paths.length === 0) {
+      return null;
+    }
+    const found = new Map<string, string>();
+    for (const memoryScope of readableScopes(readScopesFor(scope), access)) {
+      for (const [path, content] of await this.memory.load(memoryScope, paths)) {
+        found.set(path, content);
+      }
+    }
+    return activeTaskBlock(
+      [...found].map(([path, content]) => parseActiveTask(path, content)),
+      paths.filter((path) => !found.has(path)),
+    );
   }
 
   private async loadMemory(scope: EventScope, access: MemoryAccess): Promise<ReadonlyArray<ScopedMemory>> {
@@ -480,9 +690,12 @@ export class RunService {
         routineCapUsd: number | null;
         timezone: string;
         readOnly: boolean;
+        modelAlias?: ModelAlias;
       }>,
   ): RunFrame {
-    const meter = this.meterFor(agent);
+    const dreaming = claimed.some((event) => event.kind === MEMORY_DREAM);
+    const meter = this.meterFor(mode.modelAlias ?? (dreaming ? 'strong' : agent.version.model));
+    const limits = resolveAgentLimits(agent.version.limits, this.config.limits);
     return {
       scope,
       agent,
@@ -494,10 +707,11 @@ export class RunService {
       meter,
       guard: new RunGuard({
         meter,
-        budget: routineBudgetLimits(this.config.budget, mode.routineCapUsd),
+        budget: routineBudgetLimits(this.budgetOf(limits), mode.routineCapUsd),
         monthSpentBeforeUsd: mode.monthSpentBeforeUsd,
         monthlyWaived: mode.monthlyWaived,
-        runLimits: this.runLimitsFor(mode.routine),
+        runLimits: this.runLimitsFor(mode.routine, limits, dreaming),
+        loopLimits: limits.loop,
         startedAtMs: now.getTime(),
         clock: Date.now,
       }),
@@ -505,7 +719,21 @@ export class RunService {
       abort: new AbortController(),
       readOnly: mode.readOnly,
       startedAt: now,
-      session: new PostgresSession(sessionId, this.sessions),
+      limits,
+      dreaming,
+      session: new PostgresSession(
+        sessionId,
+        this.sessions,
+        mode.resuming
+          ? null
+          : {
+              write: (items, checkpoint) =>
+                this.db.transaction((tx) => this.sessions.append(tx, sessionId, items, checkpoint)),
+              runId,
+              eventIds: claimed.map((event) => event.id),
+              isReadTool: (name) => this.tools.find(name)?.toolClass === 'read',
+            },
+      ),
       context: new AgentRunContext(
         {
           event: scope,
@@ -515,8 +743,25 @@ export class RunService {
           replyTo: replyTo ?? this.config.defaultReplyTo,
           memoryAccess: mode.routine?.memoryAccess ?? FULL_MEMORY_ACCESS,
           toolConfig: agent.version.toolConfig,
+          toolOutputBytes: limits.window.toolOutputBytes,
+          dreaming,
         },
-        { memory: this.memory, timers: this.timers, newId: randomUUID },
+        {
+          memory: this.memory,
+          timers: this.timers,
+          session: {
+            range: (fromSeq, toSeq, otherSession) =>
+              otherSession === null
+                ? this.sessions.readRange(sessionId, fromSeq, toSeq)
+                : this.sessions.readAgentRange(scope.agentId, otherSession, fromSeq, toSeq),
+            resultOf: (callId) => this.sessions.resultOf(sessionId, callId),
+            search: (query, limit) =>
+              dreaming
+                ? this.sessions.searchAgent(scope.agentId, scope.conversationId, query, limit)
+                : this.sessions.search(sessionId, query, limit),
+          },
+          newId: randomUUID,
+        },
       ),
     };
   }
@@ -525,7 +770,7 @@ export class RunService {
     const eventIds = frame.claimed.map((event) => event.id);
     const hardAbort = setTimeout(() => {
       frame.abort.abort(new RunAbort('duration'));
-    }, hardAbortAfterMs(this.runLimitsFor(frame.routine)));
+    }, hardAbortAfterMs(this.runLimitsFor(frame.routine, frame.limits, frame.dreaming)));
     const stopWatch = this.watchStops(frame);
     try {
       const outcome = await execute();
@@ -547,7 +792,9 @@ export class RunService {
         await this.failRun(frame, eventIds);
         return 'failed';
       }
-      await this.recordUsage(frame, 'retry');
+      const conflictCuts: ReadonlyArray<RunCut> =
+        error instanceof MemoryConflictError ? [{ kind: 'memoryConflict', detail: error.paths.join(', ') }] : [];
+      await this.recordUsage(frame, 'retry', this.db, conflictCuts);
       await this.inbox.release(eventIds);
       await this.trigger.triggerRetry(frame.context.inboxKey, RETRY_DELAY_MS);
       return 'retry';
@@ -582,7 +829,7 @@ export class RunService {
 
   private async abortRun(frame: RunFrame, reason: RunAbortReason): Promise<void> {
     const eventIds = frame.claimed.map((event) => event.id);
-    const plan = planAbortedRun(reason, frame.meter.costUsd(), this.config.budget, frame.resuming);
+    const plan = planAbortedRun(reason, frame.meter.costUsd(), this.budgetOf(frame.limits), frame.resuming);
     const notices = budgetNoticeDrafts([plan.notice], frame.context.replyTo);
     await this.db.transaction(async (tx) => {
       switch (plan.events) {
@@ -637,7 +884,7 @@ export class RunService {
         monthSpentBeforeUsd: frame.guard.monthSpentBeforeUsd,
         runCostUsd: frame.meter.costUsd(),
       },
-      this.config.budget,
+      this.budgetOf(frame.limits),
     );
     const notices = budgetNoticeDrafts(guarded.notices, frame.context.replyTo);
     switch (plan.kind) {
@@ -744,13 +991,24 @@ export class RunService {
         notifiesOnFailure(claimed),
         false,
       );
-      await this.memory.upsert(tx, context.writeScope(), effects.memoryWrites, randomUUID);
+      await this.writeMemory(tx, context.writeScope(), context.versioned(effects.memoryWrites), sessionId);
       switch (deliveryWritesTarget(effects.drafts.length, outcome)) {
         case 'pending':
-          await this.pendingWrites.insert(tx, runId, context.writeScope(), effects.deliveryWrites, randomUUID);
+          await this.pendingWrites.insert(
+            tx,
+            runId,
+            context.writeScope(),
+            context.versionedAfter(effects.deliveryWrites, effects.memoryWrites, new Date()),
+            randomUUID,
+          );
           break;
         case 'memory':
-          await this.memory.upsert(tx, context.writeScope(), effects.deliveryWrites, randomUUID);
+          await this.writeMemory(
+            tx,
+            context.writeScope(),
+            context.versionedAfter(effects.deliveryWrites, effects.memoryWrites, new Date()),
+            sessionId,
+          );
           break;
         case 'carry':
         case 'drop':
@@ -775,10 +1033,23 @@ export class RunService {
     if (effects.drafts.length + systemDrafts.length > 0) {
       await this.trigger.triggerDispatch();
     }
+    await this.maybeCompact(frame);
     for (const op of effects.timerOps) {
       if (op.kind === 'create') {
         await this.trigger.triggerTickAt(op.timer.id, op.timer.dueAt, new Date());
       }
+    }
+  }
+
+  private async writeMemory(
+    executor: Executor,
+    scope: ReturnType<AgentRunContext['writeScope']>,
+    writes: ReturnType<AgentRunContext['versioned']>,
+    sessionId: SessionId | null = null,
+  ): Promise<void> {
+    const conflicts = await this.memory.writeAllGuarded(executor, scope, writes, randomUUID, sessionId);
+    if (conflicts.length > 0) {
+      throw new MemoryConflictError(conflicts);
     }
   }
 
@@ -789,11 +1060,19 @@ export class RunService {
       signal: frame.abort.signal,
       readOnly: frame.readOnly,
       routineScope: frame.routine === null ? null : routineScopeOf(frame.routine, this.config.defaultReplyTo),
+      dreaming: frame.dreaming,
     };
   }
 
-  private runLimitsFor(routine: Routine | null): RunLimits {
-    return { maxTurns: this.config.agentMaxTurns, maxDurationMs: routine?.maxDurationMs ?? this.config.runMaxDurationMs };
+  private runLimitsFor(routine: Routine | null, limits: AgentLimits, dreaming: boolean): RunLimits {
+    return {
+      maxTurns: dreaming ? DREAM_MAX_TURNS : limits.maxTurns,
+      maxDurationMs: routine?.maxDurationMs ?? limits.maxDurationMs,
+    };
+  }
+
+  private budgetOf(limits: AgentLimits): BudgetLimits {
+    return { ...this.config.budget, perRunUsd: limits.perRunUsd, autoReleases: limits.autoReleases };
   }
 
   private async routineCap(routine: Routine | null): Promise<number | null> {
@@ -804,8 +1083,8 @@ export class RunService {
     return routineSpendCap(routine, recent, this.config.routineBudgetFloorUsd);
   }
 
-  private meterFor(agent: ResolvedAgent): RunMeter {
-    const model = modelNameFor(agent.version.model, this.config);
+  private meterFor(alias: ModelAlias): RunMeter {
+    const model = modelNameFor(alias, this.config);
     const price = priceOf(model);
     if (!price.ok) {
       throw new Error(`No price for model ${model}; the config should have rejected it`);

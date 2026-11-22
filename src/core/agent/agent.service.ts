@@ -1,5 +1,18 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Agent, run, RunContext, RunState, type AgentInputItem, type Model, type RunToolApprovalItem } from '@openai/agents';
+import {
+  Agent,
+  run,
+  RunContext,
+  RunState,
+  type AgentInputItem,
+  type CallModelInputFilter,
+  type Model,
+  type RunToolApprovalItem,
+} from '@openai/agents';
+import { shapeWindow } from '../session/window.core';
+import { resolveAgentLimits, type AgentLimits } from '../agents/agent-limits.core';
+import { DREAM_MAX_TURNS } from '../memory/dream.core';
+import { COMPACTION_INSTRUCTIONS, compactionOutputSchema, type CompactionOutput } from '../session/compaction.core';
 import type { ModelAlias, ResolvedAgent } from '../agents/agents.core';
 import {
   approvalMessage,
@@ -23,7 +36,7 @@ import { buildAgentSpec } from './agent-spec.core';
 import { classifyRunError, errorReason } from './agent-errors';
 import { MeteredModel } from './metered-model';
 import { abortReasonOf } from './run-abort';
-import { toRunContext, type AgentRunContext, type SerializableRunContext } from './run-context';
+import { runtimeOf, toRunContext, type AgentRunContext, type SerializableRunContext } from './run-context';
 
 export const AGENT_MODEL = Symbol('AGENT_MODEL');
 
@@ -35,6 +48,7 @@ export type RunOptions = Readonly<{
   signal: AbortSignal;
   readOnly: boolean;
   routineScope: RoutineScope | null;
+  dreaming: boolean;
 }>;
 
 export const REJECTION_MESSAGE = 'O usuário rejeitou esta ação (ou o pedido expirou). Não tente de novo sem um novo pedido dele.';
@@ -60,7 +74,7 @@ export class AgentService {
   async execute(
     resolved: ResolvedAgent,
     preamble: string,
-    input: string,
+    input: string | null,
     session: PostgresSession,
     context: AgentRunContext,
     options: RunOptions,
@@ -72,12 +86,19 @@ export class AgentService {
         return { kind: 'failed', failure: 'configuration', reason: built.error };
       }
       const agent = built.value;
+      const historyLength = (await session.getItems()).length;
       session.excludeFromHistory(preamble);
       const items: AgentInputItem[] = [
         { role: 'user', content: preamble },
-        { role: 'user', content: input },
+        ...(input === null ? [] : [{ role: 'user' as const, content: input }]),
       ];
-      const result = await run(agent, items, { context: toRunContext(context), session, maxTurns: this.sdkMaxTurns(), signal });
+      const result = await run(agent, items, {
+        context: toRunContext(context),
+        session,
+        maxTurns: (options.dreaming ? DREAM_MAX_TURNS : this.limitsOf(resolved).maxTurns) + 1,
+        signal,
+        callModelInputFilter: this.windowFilter(this.limitsOf(resolved), historyLength, session),
+      });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
       return this.failureOf(error, signal);
@@ -101,6 +122,7 @@ export class AgentService {
         return { kind: 'failed', failure: 'configuration', reason: built.error };
       }
       const agent = built.value;
+      const historyLength = (await session.getItems()).length;
       const state = await RunState.fromStringWithContext(agent, savedState, new RunContext(toRunContext(context)), {
         contextStrategy: 'replace',
       });
@@ -112,7 +134,12 @@ export class AgentService {
           state.reject(item, { message: REJECTION_MESSAGE });
         }
       }
-      const result = await run(agent, state, { session, maxTurns: this.sdkMaxTurns(), signal });
+      const result = await run(agent, state, {
+        session,
+        maxTurns: this.limitsOf(resolved).maxTurns + 1,
+        signal,
+        callModelInputFilter: this.windowFilter(this.limitsOf(resolved), historyLength, null),
+      });
       return this.toOutcome(result, context);
     } catch (error: unknown) {
       return this.failureOf(error, signal);
@@ -121,12 +148,41 @@ export class AgentService {
     }
   }
 
+  async summarize(
+    transcript: string,
+    meter: RunMeter,
+    guard: RunGuard,
+    signal: AbortSignal,
+  ): Promise<Result<CompactionOutput, string>> {
+    try {
+      const agent = new Agent({
+        name: 'compactador',
+        instructions: COMPACTION_INSTRUCTIONS,
+        model: new MeteredModel(await this.resolveModel('fast'), meter, guard),
+        outputType: compactionOutputSchema,
+      });
+      const result = await run(agent, transcript, { maxTurns: 2, signal });
+      const parsed = compactionOutputSchema.safeParse(result.finalOutput);
+      return parsed.success ? ok(parsed.data) : err(`resumo fora do formato: ${parsed.error.message}`);
+    } catch (error: unknown) {
+      return err(errorReason(error));
+    }
+  }
+
   describeApproval(request: ApprovalRequest): string {
     return approvalMessage(describeApprovalWith(this.tools.find(request.toolName), request));
   }
 
-  private sdkMaxTurns(): number {
-    return this.config.agentMaxTurns + 1;
+  private limitsOf(resolved: ResolvedAgent): AgentLimits {
+    return resolveAgentLimits(resolved.version.limits, this.config.limits);
+  }
+
+  private windowFilter(limits: AgentLimits, historyLength: number, session: PostgresSession | null): CallModelInputFilter {
+    return async ({ modelData, context }) => {
+      runtimeOf({ context })?.trackLiveItems(modelData.input);
+      await session?.checkpointTurn(modelData.input.slice(historyLength));
+      return { ...modelData, input: [...shapeWindow(modelData.input, limits.window, historyLength)] };
+    };
   }
 
   private failureOf(error: unknown, signal: AbortSignal): RunOutcome {
@@ -145,12 +201,14 @@ export class AgentService {
       modelNames: this.config,
       readOnly: options.readOnly,
       routineScope: options.routineScope,
+      defaultLimits: this.config.limits,
+      dreaming: options.dreaming,
     });
     if (!built.ok) {
       return err(describeAgentToolsError(built.error));
     }
     const spec = built.value;
-    const model = await this.resolveModel(spec.model.alias);
+    const model = await this.resolveModel(options.dreaming ? 'strong' : spec.model.alias);
     return ok(
       new Agent<SerializableRunContext>({
         name: spec.name,

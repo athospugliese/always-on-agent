@@ -45,8 +45,16 @@ describe('parseAgentDefinition', () => {
       model: 'fast',
       toolNames: ['send', 'memory_write'],
       toolConfig: { webhook_post: { allowed: ['releases'] } },
+      limits: {},
       instructions: 'Você é o Ferrobô.\nResponda curto.',
     });
+  });
+
+  it('reads optional limits and refuses an unknown limit', () => {
+    const withLimits = raw.replace('model: fast', 'model: fast\nlimits:\n  max_turns: 4\n  compaction_tokens: 8000');
+    expect(parseAgentDefinition(withLimits)).toMatchObject({ ok: true, value: { limits: { max_turns: 4, compaction_tokens: 8000 } } });
+    const unknown = raw.replace('model: fast', 'model: fast\nlimits:\n  max_tokens: 4');
+    expect(parseAgentDefinition(unknown)).toMatchObject({ ok: false, error: { kind: 'invalidFields' } });
   });
 
   it('requires a one-line card of at most 400 characters', () => {
@@ -101,6 +109,7 @@ describe('definitionMatchesVersion', () => {
       model: parsed.value.model,
       toolNames: [...parsed.value.toolNames],
       toolConfig: parsed.value.toolConfig,
+      limits: {},
     };
     expect(definitionMatchesVersion(parsed.value, version)).toBe(true);
     expect(definitionMatchesVersion(parsed.value, { ...version, description: 'outra ficha' })).toBe(false);
@@ -165,6 +174,7 @@ describe('planAgentImport', () => {
         model: stored.model,
         toolNames: stored.toolNames,
         toolConfig: stored.toolConfig,
+        limits: {},
       },
       latestVersionNumber: 5,
     };
@@ -190,6 +200,7 @@ describe('planAgentImport', () => {
             model: 'fast',
             toolNames: definition.toolNames,
             toolConfig: definition.toolConfig,
+            limits: definition.limits,
           },
         },
       },

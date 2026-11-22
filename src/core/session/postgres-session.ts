@@ -2,18 +2,34 @@ import type { AgentInputItem, Session } from '@openai/agents';
 import type { Executor } from '../db/db.module';
 import type { SessionRepository } from './session.repository';
 import type { SessionId } from '../shared/ids';
+import { sliceFromSummary } from './window.core';
+import { checkpointOf, onlyReadTools, type Checkpoint } from './checkpoint.core';
+
+export type CheckpointPolicy = Readonly<{
+  write: (items: ReadonlyArray<AgentInputItem>, checkpoint: Checkpoint) => Promise<void>;
+  runId: string;
+  eventIds: ReadonlyArray<string>;
+  isReadTool: (name: string) => boolean;
+}>;
 
 export class PostgresSession implements Session {
   private persisted: ReadonlyArray<AgentInputItem> | null = null;
   private staged: ReadonlyArray<AgentInputItem> = [];
-  private removedPersisted = 0;
+  private hiddenPersisted = 0;
   private cleared = false;
   private transientTexts: ReadonlySet<string> = new Set();
+  private checkpointing: boolean;
+  private turns = 0;
+  private checkpointed = 0;
+  private unsavedSkip = 0;
 
   constructor(
     private readonly sessionId: SessionId,
     private readonly repository: SessionRepository,
-  ) {}
+    private readonly policy: CheckpointPolicy | null = null,
+  ) {
+    this.checkpointing = policy !== null;
+  }
 
   getSessionId(): Promise<string> {
     return Promise.resolve(this.sessionId);
@@ -29,8 +45,32 @@ export class PostgresSession implements Session {
   }
 
   addItems(items: AgentInputItem[]): Promise<void> {
-    this.staged = [...this.staged, ...items.filter((item) => !this.isTransient(item))];
+    const kept = items.filter((item) => !this.isTransient(item));
+    const skip = Math.min(this.unsavedSkip, kept.length);
+    this.unsavedSkip -= skip;
+    this.staged = [...this.staged, ...kept.slice(skip)];
     return Promise.resolve();
+  }
+
+  async checkpointTurn(runItems: ReadonlyArray<AgentInputItem>): Promise<void> {
+    const { policy } = this;
+    if (policy === null || !this.checkpointing) {
+      return;
+    }
+    const kept = runItems.filter((item) => !this.isTransient(item));
+    const delta = kept.slice(this.checkpointed);
+    if (delta.length === 0) {
+      return;
+    }
+    if (!onlyReadTools(delta, policy.isReadTool)) {
+      this.checkpointing = false;
+      return;
+    }
+    this.turns += 1;
+    await policy.write(delta, checkpointOf(policy.runId, policy.eventIds, this.turns));
+    this.checkpointed += delta.length;
+    this.unsavedSkip += delta.length;
+    this.persisted = [...(await this.visiblePersisted()), ...delta];
   }
 
   async popItem(): Promise<AgentInputItem | undefined> {
@@ -41,7 +81,7 @@ export class PostgresSession implements Session {
     }
     const lastPersisted = (await this.visiblePersisted()).at(-1);
     if (lastPersisted !== undefined) {
-      this.removedPersisted += 1;
+      this.hiddenPersisted += 1;
     }
     return lastPersisted;
   }
@@ -53,15 +93,10 @@ export class PostgresSession implements Session {
   }
 
   async commit(executor: Executor): Promise<void> {
-    if (this.cleared) {
-      await this.repository.clear(executor, this.sessionId);
-    } else {
-      await this.repository.removeLast(executor, this.sessionId, this.removedPersisted);
-    }
     await this.repository.append(executor, this.sessionId, this.staged);
-    this.persisted = [...(await this.visiblePersisted()), ...this.staged];
+    this.persisted = null;
     this.staged = [];
-    this.removedPersisted = 0;
+    this.hiddenPersisted = 0;
     this.cleared = false;
   }
 
@@ -73,7 +108,7 @@ export class PostgresSession implements Session {
     if (this.cleared) {
       return [];
     }
-    this.persisted ??= await this.repository.loadItems(this.sessionId);
-    return this.persisted.slice(0, this.persisted.length - this.removedPersisted);
+    this.persisted ??= sliceFromSummary(await this.repository.loadItems(this.sessionId));
+    return this.persisted.slice(0, this.persisted.length - this.hiddenPersisted);
   }
 }

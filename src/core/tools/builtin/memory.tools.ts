@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import { quote } from '../../approval/approval.core';
-import { INSTRUCTIONS_PATH, planMemoryWrite, validateReadPath } from '../../memory/memory.core';
-import { describeMemoryError } from '../../memory/memory.errors';
+import { checkNoteEvidence, INSTRUCTIONS_PATH, planDreamWrite, planMemoryWrite, validateReadPath } from '../../memory/memory.core';
+import { isDreamWritablePath } from '../../memory/dream.core';
+import { describeMemoryError, NOTE_EXAMPLE } from '../../memory/memory.errors';
 import { PROFILE_OUTSIDE_PERSON, profileFitsScope } from '../../memory/profile.core';
 import { describeMemoryAccessError } from '../../routines/routines.errors';
 import { err, ok } from '../../shared/result';
 import { defineTool } from '../define-tool';
+import { normalizeQuery, renderMemoryHits, renderSearch } from '../../memory/search.core';
+import { renderSessionHits } from '../../session/session-read.core';
 
 export const memoryReadTool = defineTool({
   name: 'memory_read',
@@ -24,16 +27,19 @@ export const memoryReadTool = defineTool({
   },
 });
 
-export const memoryListTool = defineTool({
-  name: 'memory_list',
-  description: 'Lista os arquivos da memória do usuário.',
-  instructions: 'memory_list mostra todos os arquivos.',
-  parameters: z.object({}),
+export const memorySearchTool = defineTool({
+  name: 'memory_search',
+  description:
+    'Busca por texto nas notas, na wiki e na sessão desta conversa. Devolve só metadados (caminho, título, data, tamanho e trecho); abra o que importar com memory_read ou session_read. Com query vazia, lista todos os arquivos da memória.',
+  instructions:
+    'Antes de responder sobre algo que pode já ter sido dito ou anotado, busque com memory_search e abra só o que os metadados indicarem.',
+  parameters: z.object({ query: z.string().describe('Palavras a buscar; vazio lista os arquivos.') }),
   toolClass: 'read',
   approval: 'never',
-  execute: async (_input, { run }) => {
-    const paths = await run.listMemory();
-    return ok(paths.length === 0 ? 'Memória vazia.' : paths.join('\n'));
+  execute: async ({ query }, { run }) => {
+    const found = await run.searchMemory(query);
+    const normalized = normalizeQuery(query);
+    return ok(renderSearch(normalized, [...renderMemoryHits(found.memory), ...renderSessionHits(found.session)]));
   },
 });
 
@@ -44,6 +50,8 @@ export const memoryWriteTool = defineTool({
   instructions: [
     'Quando o usuário pedir algo para sempre ("sempre", "a partir de agora", "nunca"), grave em instructions.md com memory_write, reescrevendo o arquivo inteiro.',
     'Preferências e fatos sobre temas vão para notes/<tema>.md. Ao criar ou mudar uma nota, atualize notes/index.md com uma linha por nota: "- notes/<tema>.md: <resumo curto>".',
+    'Nota sobre a pessoa tem sempre a regra, uma linha "Evidência: ..." e uma linha "Status: confirmado" ou "Status: não confirmado". Exemplo:',
+    NOTE_EXAMPLE,
     'Guarde só o que não dá para consultar de novo. Nunca grave segredos.',
   ].join('\n'),
   parameters: z.object({
@@ -66,9 +74,16 @@ export const memoryWriteTool = defineTool({
     if (!profileFitsScope(path, access.value.kind)) {
       return err(PROFILE_OUTSIDE_PERSON);
     }
-    const planned = planMemoryWrite(path, content);
+    if (run.scope.dreaming && !isDreamWritablePath(path)) {
+      return err(`Na passada de dreaming só wiki/<slug>.md e notes/<tema>.md podem ser gravados, nunca ${path}.`);
+    }
+    const planned = run.scope.dreaming ? planDreamWrite(path, content) : planMemoryWrite(path, content);
     if (!planned.ok) {
       return err(describeMemoryError(planned.error));
+    }
+    const evidenced = checkNoteEvidence(planned.value, access.value.kind);
+    if (!evidenced.ok) {
+      return err(describeMemoryError(evidenced.error));
     }
     if (afterDelivery === true) {
       run.stageMemoryAfterDelivery(planned.value);

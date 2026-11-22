@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { parseVersionLimits } from './agent-limits.core';
 import { and, asc, eq, inArray, max } from 'drizzle-orm';
 import { DB, type Database, type Executor } from '../db/db.module';
 import { agentActiveVersions, agentVersions, agents } from '../db/schema';
@@ -51,6 +52,7 @@ const toVersion = (row: VersionRow): AgentVersion => ({
   model: row.model as ModelAlias,
   toolNames: row.toolNames,
   toolConfig: row.toolConfig as Readonly<Record<string, unknown>>,
+  limits: parseVersionLimits(row.limits),
 });
 
 export type AgentImportSnapshot = Readonly<{
@@ -202,6 +204,7 @@ export class AgentRepository {
       model: definition.model,
       toolNames: [...definition.toolNames],
       toolConfig: definition.toolConfig,
+      limits: definition.limits,
     });
   }
 

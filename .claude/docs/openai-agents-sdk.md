@@ -141,6 +141,7 @@ export class PostgresSession implements Session {
 ```
 
 - `getItems` é chamado a cada turno: precisa de índice em `(session_id, seq)`.
+- Na 0.22 (conferido em 2026-11-21), uma run sem stream só chama `addItems` no fim (no `finally`, inclusive quando a run falha). Para gravar por turno, o projeto usa o `callModelInputFilter`, que roda antes de cada chamada ao modelo com a entrada inteira (fatia 8).
 - Para retries idempotentes, ver `SessionHistoryTransactionAwareSession` (grava o operation ID junto com a mudança no histórico).
 - `RunContextAwareSession` recebe o contexto da run (roteamento por tenant).
 - Para compactação, existe `OpenAIResponsesCompactionSession`, mas ela depende do servidor da OpenAI. Avaliar antes de usar; preferir resumo próprio gravado na memória.

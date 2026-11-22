@@ -4,7 +4,7 @@ import { ConsoleLogger, type INestApplicationContext } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test } from '@nestjs/testing';
 import type { Queue } from 'bullmq';
-import { Usage, UserError, type AgentOutputItem } from '@openai/agents';
+import { Usage, UserError, type AgentOutputItem, type Model, type ModelRequest } from '@openai/agents';
 import { assistantMessage, functionCall, modelError, ScriptedModel } from '@openai/agents/testing';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -57,6 +57,8 @@ import { SweepService } from './core/worker/sweep.service';
 import { APP_CONFIG } from './core/config/config.module';
 import type { AppConfig } from './core/config/config.core';
 import { costOf, priceOf } from './core/usage/model-pricing.core';
+import { dreamConversationOf } from './core/memory/dream.core';
+import { RunUsageRepository } from './core/usage/run-usage.repository';
 import {
   agentVersionIdOf,
   approvalIdOf,
@@ -73,6 +75,8 @@ import {
   type ConversationId,
   type RoutineId,
 } from './core/shared/ids';
+
+const noted = (text: string): string => `${text}\nEvidência: mensagem do teste.\nStatus: confirmado.`;
 
 const replyTurn = (text: string) => [
   [functionCall('send', { text }, { callId: `call-${randomUUID()}` })],
@@ -92,6 +96,17 @@ const waitFor = async (check: () => Promise<boolean>, timeoutMs = 20_000): Promi
 
 describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
   const model = new ScriptedModel();
+  let activeModel: Model = model;
+  const routedModel = (routes: ReadonlyMap<string, ScriptedModel>): Model => {
+    const pick = (request: ModelRequest): Model => {
+      const input = JSON.stringify(request.input);
+      return [...routes].find(([marker]) => input.includes(marker))?.[1] ?? model;
+    };
+    return {
+      getResponse: (request) => pick(request).getResponse(request),
+      getStreamedResponse: (request) => pick(request).getStreamedResponse(request),
+    };
+  };
   const posted: Array<Readonly<{ address: string; text: string }>> = [];
   const fakeWebhook = {
     channel: 'webhook',
@@ -162,6 +177,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
         model: 'fast',
         toolNames,
         toolConfig,
+        limits: {},
         instructions,
       }),
       orgId,
@@ -184,7 +200,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     process.env.DISCORD_WEBHOOKS = '';
     const moduleRef = await Test.createTestingModule({ imports: [CoreModule, ChatModule, TimersModule, WebhooksModule] })
       .overrideProvider(AGENT_MODEL)
-      .useValue(() => model)
+      .useValue(() => activeModel)
       .overrideProvider(WebhookSender)
       .useValue(fakeWebhook)
       .overrideProvider(CONTROL_CLASSIFIER)
@@ -204,7 +220,8 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       [
         'send',
         'memory_read',
-        'memory_list',
+        'memory_search',
+        'session_read',
         'memory_write',
         'timer_followup',
         'timer_schedule',
@@ -303,6 +320,26 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       ? costOf(price.value, { inputTokens: 24_000, cachedInputTokens: 16_000, outputTokens: 600 })
       : Number.NaN;
     expect(receipts[0]?.costUsd).toBeCloseTo(expected, 8);
+  });
+
+  it('records the time from the event to the first reply sent and reports p50 and p95', async () => {
+    probe.register();
+    const conversationId = conversation();
+    model.enqueue(...replyTurn('rápido'));
+    await inbox.enqueue(probeMessage(conversationId, `lat-${conversationId}`, 'oi'));
+    await waitFor(async () => (await outboxOf(conversationId)).length === 1);
+    probe.release('ok');
+    await waitFor(async () => {
+      const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+      return receipt?.firstReplyMs !== null && receipt?.firstReplyMs !== undefined;
+    });
+    const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(receipt?.firstReplyMs).toBeGreaterThan(0);
+    expect(receipt?.firstReplyMs).toBeLessThan(20_000);
+    const rows = await app.get(RunUsageRepository).latencyByAgent(orgId, new Date(Date.now() - 60_000), 'tester');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.p50Ms).not.toBeNull();
+    expect(rows[0]?.p95Ms).not.toBeNull();
   });
 
   it('ignores a duplicate source id', async () => {
@@ -493,7 +530,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       [
         functionCall(
           'memory_write',
-          { path: 'notes/segredo.md', content: 'só o tester sabe' },
+          { path: 'notes/segredo.md', content: noted('só o tester sabe') },
           { callId: `call-${randomUUID()}` },
         ),
       ],
@@ -594,7 +631,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
   it('warns on a repeated tool call and cuts the run on the fifth repeat', async () => {
     const conversationId = conversation();
-    const listCall = () => [functionCall('memory_list', {}, { callId: `call-${randomUUID()}` })];
+    const listCall = () => [functionCall('memory_search', { query: '' }, { callId: `call-${randomUUID()}` })];
     const callsBefore = model.calls.length;
     model.enqueue(listCall(), listCall(), listCall(), listCall(), listCall());
     await inbox.enqueue(message(conversationId, `loop-${conversationId}`, 'liste a memória até achar algo'));
@@ -606,17 +643,149 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     expect(JSON.stringify(runCalls[2]?.request.input)).not.toContain('Aviso do sistema');
     const texts = await textsOf(conversationId);
     expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain('`memory_list` se repetiu 5 vezes');
+    expect(texts[0]).toContain('`memory_search` se repetiu 5 vezes');
     const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
     expect(receipt?.outcome).toBe('stopped');
-    expect(receipt?.cuts).toEqual([{ kind: 'repeatedCall', detail: 'memory_list' }]);
+    expect(receipt?.cuts).toEqual([{ kind: 'repeatedCall', detail: 'memory_search' }]);
     expect((await sessionOf(conversationId))?.status).toBe('active');
     const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
     const items = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? sessionIdOf('')));
     expect(JSON.stringify(items.map((row) => row.item))).toContain('Run parada pela trava anti-loop');
   });
 
-  it('cuts a tool result above 40 KB before it reaches the model', async () => {
+  it('compacts a session above the limit into a summary item without deleting anything, and saves the facts', async () => {
+    const conversationId = conversation();
+    const sessionId = sessionIdOf(randomUUID());
+    await db.insert(sessions).values({ id: sessionId, orgId, agentId: mainAgentId, conversationId, status: 'active' });
+    const filler = 'histórico antigo '.repeat(250);
+    await db.insert(sessionItems).values(
+      Array.from({ length: 30 }, (_, index) => ({
+        sessionId,
+        seq: index + 1,
+        item: { role: 'user', content: index === 2 ? 'prefiro menos crypto no digest' : `${filler}${String(index)}` },
+      })),
+    );
+    model.enqueue(...replyTurn('anotado'));
+    model.enqueue([
+      assistantMessage(
+        JSON.stringify({
+          summary: '- Preferências e fatos: menos crypto no digest [3]',
+          facts: [{ rule: 'A pessoa prefere menos crypto no digest.', evidence: [3], confirmed: true }],
+        }),
+      ),
+    ]);
+    await inbox.enqueue(message(conversationId, `cp-${conversationId}`, 'oi de novo'));
+    await waitFor(async () => {
+      const rows = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, sessionId));
+      return rows.some((row) => row.kind === 'summary');
+    });
+    const rows = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, sessionId));
+    const summary = rows.find((row) => row.kind === 'summary');
+    expect(rows.filter((row) => row.kind === 'item').length).toBeGreaterThanOrEqual(32);
+    expect(rows.some((row) => row.seq === 1)).toBe(true);
+    expect(summary?.coversThroughSeq).toBeGreaterThan(3);
+    expect(JSON.stringify(summary?.item)).toContain('Origem: itens 1–');
+    const [facts] = await db
+      .select()
+      .from(memory)
+      .where(and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'agent'), eq(memory.path, 'notes/fatos.md')));
+    expect(facts?.content).toContain('A pessoa prefere menos crypto no digest. Evidência: itens 3. Status: confirmado.');
+    expect(facts?.sources).toEqual([{ sessionId, seq: 3 }]);
+    const compactions = (await eventsOf(conversationId)).filter((event) => event.kind === 'session.compact');
+    expect(compactions.map((event) => event.status)).toEqual(['done']);
+    const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
+    expect(receipts.map((receipt) => receipt.initiatorKind).sort()).toEqual(['person', 'system']);
+
+    const callsBefore = model.calls.length;
+    model.enqueue(...replyTurn('continuo'));
+    await inbox.enqueue(message(conversationId, `cp2-${conversationId}`, 'e agora?'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done') && model.calls.length > callsBefore);
+    const nextInput = JSON.stringify(model.calls[callsBefore]?.request.input);
+    expect(nextInput).toContain('Resumo da sessão até aqui');
+    expect(nextInput).not.toContain(`${filler}0`);
+    await db
+      .delete(memory)
+      .where(and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'agent'), inArray(memory.path, ['notes/fatos.md', 'notes/index.md'])));
+  });
+
+  it('resumes a crashed run from the checkpoint of its read-only turns without resending the input or redoing the reads', async () => {
+    const conversationId = conversation();
+    const path = `notes/checkpoint-${conversationId.slice(0, 8)}.md`;
+    await app.get(MemoryRepository).writeGuarded(
+      db,
+      { kind: 'person', orgId, agentId: mainAgentId, personId },
+      { path, content: 'conteúdo lido uma vez', expected: { kind: 'absent' } },
+      randomUUID,
+    );
+    const callsBefore = model.calls.length;
+    model.enqueue(
+      [functionCall('memory_read', { path }, { callId: `call-${randomUUID()}` })],
+      modelError(new Error('worker morreu')),
+      ...replyTurn('respondo depois do checkpoint'),
+    );
+    await inbox.enqueue(message(conversationId, `ck-${conversationId}`, 'leia a nota do checkpoint'));
+    await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'), 30_000);
+
+    const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+    const items = await db
+      .select()
+      .from(sessionItems)
+      .where(eq(sessionItems.sessionId, session?.id ?? sessionIdOf(randomUUID())))
+      .orderBy(sessionItems.seq);
+    const asText = items.map((row) => JSON.stringify(row.item));
+    expect(asText.filter((text) => text.includes('leia a nota do checkpoint'))).toHaveLength(1);
+    expect(asText.filter((text) => text.includes('conteúdo lido uma vez'))).toHaveLength(1);
+    const checkpointed = items.filter((row) => row.checkpoint !== null);
+    expect(checkpointed.length).toBeGreaterThanOrEqual(3);
+    expect(checkpointed[0]?.checkpoint).toMatchObject({ format: 1, turn: 1 });
+    expect(items.filter((row) => row.checkpoint === null).length).toBeGreaterThan(0);
+
+    const retryCall = JSON.stringify(model.calls[callsBefore + 2]?.request.input);
+    expect(retryCall.split('leia a nota do checkpoint').length - 1).toBe(1);
+    expect(retryCall).toContain('conteúdo lido uma vez');
+    const readCallIds = model.calls
+      .slice(callsBefore)
+      .flatMap((call) => (typeof call.request.input === 'string' ? [] : call.request.input))
+      .flatMap((item) => ('type' in item && item.type === 'function_call' && item.name === 'memory_read' ? [item.callId] : []));
+    expect(new Set(readCallIds).size).toBe(1);
+    expect(await outboxOf(conversationId)).toHaveLength(1);
+  });
+
+  it('searches notes and the session with Postgres full-text and rereads an old item by position', async () => {
+    const conversationId = conversation();
+    const sessionId = sessionIdOf(randomUUID());
+    const path = `notes/busca-${conversationId.slice(0, 8)}.md`;
+    await db.insert(sessions).values({ id: sessionId, orgId, agentId: mainAgentId, conversationId, status: 'active' });
+    await db.insert(sessionItems).values([
+      { sessionId, seq: 1, item: { role: 'user', content: 'o servidor zeppelin caiu ontem' } },
+      { sessionId, seq: 2, item: { role: 'assistant', content: [{ type: 'output_text', text: 'anotado' }] } },
+    ]);
+    await app.get(MemoryRepository).writeGuarded(
+      db,
+      { kind: 'agent', orgId, agentId: mainAgentId },
+      { path, content: '# Zeppelin\nservidor de build zeppelin', expected: { kind: 'absent' } },
+      randomUUID,
+    );
+    const callsBefore = model.calls.length;
+    model.enqueue(
+      [functionCall('memory_search', { query: 'zeppelin' }, { callId: `call-${randomUUID()}` })],
+      [functionCall('session_read', { from_seq: 1, to_seq: 1 }, { callId: `call-${randomUUID()}` })],
+      [assistantMessage('ok')],
+    );
+    try {
+      await inbox.enqueue(message(conversationId, `sr-${conversationId}`, 'o que houve com o zeppelin?'));
+      await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
+      const afterSearch = JSON.stringify(model.calls[callsBefore + 1]?.request.input);
+      expect(afterSearch).toContain(`memória agent · ${path} · \\"Zeppelin\\"`);
+      expect(afterSearch).toContain('sessão · item 1');
+      const afterRead = JSON.stringify(model.calls[callsBefore + 2]?.request.input);
+      expect(afterRead).toContain('[1] user: o servidor zeppelin caiu ontem');
+    } finally {
+      await db.delete(memory).where(eq(memory.path, path));
+    }
+  });
+
+  it('cuts a tool result above 40 KB in the window, keeps it whole in the session and says where to read the rest', async () => {
     const conversationId = conversation();
     const noteId = randomUUID();
     await db.insert(memory).values({
@@ -638,8 +807,14 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
       await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
 
       const secondCall = JSON.stringify(model.calls[callsBefore + 1]?.request.input);
-      expect(secondCall).toContain('Resultado cortado: a tool devolveu 64 KB, acima do limite de 40 KB');
+      expect(secondCall).toContain('Resultado cortado na janela: ');
+      expect(secondCall).toContain('de 65000 bytes');
+      expect(secondCall).toContain('use session_read com call_id=');
       expect(secondCall.length).toBeLessThan(50 * 1024);
+      const [session] = await db.select().from(sessions).where(eq(sessions.conversationId, conversationId));
+      const stored = await db.select().from(sessionItems).where(eq(sessionItems.sessionId, session?.id ?? sessionIdOf(randomUUID())));
+      const result = stored.map((row) => row.item as { type?: string; output?: unknown }).find((item) => item.type === 'function_call_result');
+      expect(JSON.stringify(result?.output)).toContain('linha de log\\n'.repeat(4_999));
       const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, conversationId));
       expect(receipt?.cuts).toEqual([{ kind: 'toolOutput', detail: '1 resultado(s) acima de 40 KB' }]);
       expect(receipt?.outcome).toBe('silent');
@@ -788,7 +963,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
 
     const callsBefore = model.calls.length;
     model.enqueue(
-      [functionCall('memory_write', { path: 'notes/rotina.md', content: 'tentativa' }, { callId: `call-${randomUUID()}` })],
+      [functionCall('memory_write', { path: 'notes/rotina.md', content: noted('tentativa') }, { callId: `call-${randomUUID()}` })],
       ...replyTurn('nada pendente hoje'),
     );
     await db.update(timers).set({ dueAt: new Date(Date.now() - 1_000) }).where(eq(timers.id, timer?.id ?? timerIdOf('')));
@@ -856,6 +1031,70 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await app.get(SchedulerService).tick(new Date());
   };
 
+  it('runs a dreaming pass in its own conversation that fixes a note from the transcript and links a wiki page', async () => {
+    const routine = await importRoutine(
+      ['event: memory.dream', 'reply_to: discord:chan-dream', 'budget_usd: 0.2', 'memory:', '  org: read_only', '  agent: read_write', '  person: none', 'allowed_tools:', '  - memory_write'],
+      'Faça a passada de dreaming.',
+    );
+    expect(routine.eventKind).toBe('memory.dream');
+    expect(routine.conversationId).toBe(dreamConversationOf(mainAgentId));
+    const talk = conversation();
+    const sessionId = sessionIdOf(randomUUID());
+    await db.insert(sessions).values({ id: sessionId, orgId, agentId: mainAgentId, conversationId: talk, status: 'active' });
+    await db.insert(sessionItems).values([
+      { sessionId, seq: 1, item: { role: 'user', content: 'o deploy de sexta foi movido para quinta às 16h' } },
+    ]);
+    const agentScope = { kind: 'agent', orgId, agentId: mainAgentId } as const;
+    await app.get(MemoryRepository).writeGuarded(
+      db,
+      agentScope,
+      { path: 'notes/deploy.md', content: 'Deploy toda sexta às 18h.', expected: { kind: 'absent' } },
+      randomUUID,
+    );
+    await app.get(MemoryRepository).writeGuarded(
+      db,
+      agentScope,
+      { path: 'notes/plantao.md', content: 'Plantão de quinta é da Ana.', expected: { kind: 'absent' } },
+      randomUUID,
+    );
+    const corrected = 'Deploy às quintas, 16h.\nEvidência: sessão de outra conversa, item 1.\nStatus: confirmado.';
+    const page = '---\ntitle: Quinta de deploy\nsources: [notes/deploy.md, notes/plantao.md]\n---\nO deploy é na quinta às 16h e o plantão de quinta é da Ana. Ver [[index]].';
+    const callsBefore = model.calls.length;
+    model.enqueue(
+      [functionCall('memory_search', { query: 'deploy' }, { callId: `call-${randomUUID()}` })],
+      [functionCall('session_read', { from_seq: 1, to_seq: 1, session_id: sessionId }, { callId: `call-${randomUUID()}` })],
+      [
+        functionCall('memory_write', { path: 'notes/deploy.md', content: corrected }, { callId: `call-${randomUUID()}` }),
+        functionCall('memory_write', { path: 'wiki/quinta.md', content: page }, { callId: `call-${randomUUID()}` }),
+        functionCall('memory_write', { path: 'wiki/index.md', content: '- [[quinta]]: deploy e plantão de quinta' }, { callId: `call-${randomUUID()}` }),
+      ],
+      [assistantMessage('passada feita')],
+    );
+    try {
+      await fireRoutine(routine.id);
+      await waitFor(async () => (await eventsOf(routine.conversationId)).some((event) => event.kind === 'memory.dream' && event.status === 'done'), 30_000);
+      const firstCall = model.calls[callsBefore];
+      const offered = (firstCall?.request.tools ?? []).map((tool) => ('name' in tool ? tool.name : ''));
+      expect(offered).toContain('memory_write');
+      expect(offered).not.toContain('send');
+      expect(offered).not.toContain('timer_followup');
+      expect(JSON.stringify(firstCall?.request.input)).toContain('### Passada de dreaming');
+      expect(JSON.stringify(model.calls[callsBefore + 1]?.request.input)).toContain(`sessão ${sessionId} · item 1`);
+      expect(JSON.stringify(model.calls[callsBefore + 2]?.request.input)).toContain('movido para quinta às 16h');
+      const files = await db.select().from(memory).where(and(eq(memory.agentId, mainAgentId), eq(memory.scope, 'agent')));
+      expect(files.find((file) => file.path === 'notes/deploy.md')?.content).toBe(corrected);
+      expect(files.find((file) => file.path === 'wiki/quinta.md')?.content).toBe(page);
+      const [receipt] = await db.select().from(runUsage).where(eq(runUsage.conversationId, routine.conversationId));
+      expect(receipt?.initiatorKind).toBe('routine');
+      expect(receipt?.model).toBe(app.get<AppConfig>(APP_CONFIG).modelStrong);
+      expect(await outboxOf(routine.conversationId)).toHaveLength(0);
+    } finally {
+      await db
+        .delete(memory)
+        .where(and(eq(memory.agentId, mainAgentId), inArray(memory.path, ['notes/deploy.md', 'notes/plantao.md', 'wiki/quinta.md', 'wiki/index.md'])));
+    }
+  });
+
   it('pauses a routine run that hits its duration cap and says so in the channel', async () => {
     const routine = await importRoutine(['reply_to: discord:chan-duration', 'max_duration_ms: 1']);
     const callsBefore = model.calls.length;
@@ -919,7 +1158,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
   });
 
   const markedTurns = (path: string) => [
-    [functionCall('memory_write', { path, content: 'reportado', after_delivery: true }, { callId: `call-${randomUUID()}` })],
+    [functionCall('memory_write', { path, content: noted('reportado'), after_delivery: true }, { callId: `call-${randomUUID()}` })],
     [functionCall('send', { text: 'resumo do dia' }, { callId: `call-${randomUUID()}` })],
     [assistantMessage('ok')],
   ];
@@ -949,11 +1188,54 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     await inbox.enqueue(probeMessage(conversationId, `stale-${conversationId}`, 'mande o resumo'));
     await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path))).length === 1);
     await waitFor(async () => (await eventsOf(conversationId)).every((event) => event.status === 'done'));
-    await app.get(MemoryRepository).upsert(db, { kind: 'person', orgId, agentId: mainAgentId, personId }, [{ path, content: 'mais novo' }], randomUUID);
+    await app.get(MemoryRepository).writeGuarded(db, { kind: 'person', orgId, agentId: mainAgentId, personId }, { path, content: 'mais novo', expected: { kind: 'notAfter', at: new Date(Date.now() + 60_000) } }, randomUUID);
 
     probe.release('ok');
     await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path)))[0]?.status === 'discarded');
     expect((await db.select().from(memory).where(eq(memory.path, path)))[0]?.content).toBe('mais novo');
+  });
+
+  it('retries the second of two concurrent runs writing the same memory file instead of losing the first write', async () => {
+    const first = conversation();
+    const second = conversation();
+    const path = `notes/conflito-${first.slice(0, 8)}.md`;
+    const personScope = { kind: 'person', orgId, agentId: mainAgentId, personId } as const;
+    await app.get(MemoryRepository).writeGuarded(
+      db,
+      personScope,
+      { path, content: 'base', expected: { kind: 'absent' } },
+      randomUUID,
+    );
+    const read = () => [functionCall('memory_read', { path }, { callId: `call-${randomUUID()}` })];
+    const write = (content: string) => [functionCall('memory_write', { path, content: noted(content) }, { callId: `call-${randomUUID()}` })];
+    const slow = new ScriptedModel();
+    const fast = new ScriptedModel();
+    slow.enqueue(read(), {
+      type: 'responder',
+      respond: async () => {
+        await waitFor(async () => {
+          const rows = await eventsOf(second);
+          return rows.length > 0 && rows.every((event) => event.status === 'done');
+        });
+        return write('base\nA');
+      },
+    }, [assistantMessage('ok')], read(), write('base\nB\nA'), [assistantMessage('ok')]);
+    fast.enqueue(read(), write('base\nB'), [assistantMessage('ok')]);
+    activeModel = routedModel(new Map([['[conflito-lento]', slow], ['[conflito-rapido]', fast]]));
+    try {
+      await inbox.enqueue(message(first, `m-${first}`, '[conflito-lento] anote A'));
+      await waitFor(() => Promise.resolve(slow.calls.length >= 1));
+      await inbox.enqueue(message(second, `m-${second}`, '[conflito-rapido] anote B'));
+      await waitFor(async () => (await eventsOf(first)).every((event) => event.status === 'done'), 30_000);
+    } finally {
+      activeModel = model;
+    }
+    const [stored] = await db.select().from(memory).where(eq(memory.path, path));
+    expect(stored?.content).toBe(noted('base\nB\nA'));
+    const receipts = await db.select().from(runUsage).where(eq(runUsage.conversationId, first));
+    expect(receipts.map((receipt) => receipt.outcome).sort()).toEqual(['retry', 'silent']);
+    expect(receipts.find((receipt) => receipt.outcome === 'retry')?.cuts).toEqual([{ kind: 'memoryConflict', detail: path }]);
+    expect((await db.select().from(runUsage).where(eq(runUsage.conversationId, second))).map((receipt) => receipt.outcome)).toEqual(['silent']);
   });
 
   it('drops a delivery-dependent write when the run pauses before sending anything', async () => {
@@ -961,7 +1243,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const conversationId = conversation();
     const path = `notes/marcador-${conversationId.slice(0, 8)}.md`;
     model.enqueue(
-      pricedTurn(100_000, [functionCall('memory_write', { path, content: 'cedo demais', after_delivery: true }, { callId: `call-${randomUUID()}` })]),
+      pricedTurn(100_000, [functionCall('memory_write', { path, content: noted('cedo demais'), after_delivery: true }, { callId: `call-${randomUUID()}` })]),
     );
     await inbox.enqueue(probeMessage(conversationId, `early-${conversationId}`, 'faça o relatório'));
     await waitFor(async () => (await sessionOf(conversationId))?.status === 'paused');
@@ -981,7 +1263,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const conversationId = conversation();
     const path = `notes/marcador-${conversationId.slice(0, 8)}.md`;
     model.enqueue(
-      [functionCall('memory_write', { path, content: 'publicado', after_delivery: true }, { callId: `call-${randomUUID()}` })],
+      [functionCall('memory_write', { path, content: noted('publicado'), after_delivery: true }, { callId: `call-${randomUUID()}` })],
       [functionCall('webhook_post', { webhook: 'anuncios', content: 'novidade' }, { callId: `call-${randomUUID()}` })],
     );
     await inbox.enqueue(probeMessage(conversationId, `carry-${conversationId}`, 'publique e me avise'));
@@ -1006,7 +1288,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     });
     await waitFor(async () => (await db.select().from(pendingMemoryWrites).where(eq(pendingMemoryWrites.path, path))).length === 1);
     probe.release('ok');
-    await waitFor(async () => (await db.select().from(memory).where(eq(memory.path, path)))[0]?.content === 'publicado');
+    await waitFor(async () => (await db.select().from(memory).where(eq(memory.path, path)))[0]?.content === noted('publicado'));
   });
 
   it('discards a delivery-dependent write and reports the failure to the agent once', async () => {
@@ -1192,7 +1474,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
     const conversationId = conversation();
     const path = `notes/parada-${conversationId.slice(0, 8)}.md`;
     model.enqueue(
-      [functionCall('memory_write', { path, content: 'não deve valer' }, { callId: `call-${randomUUID()}` })],
+      [functionCall('memory_write', { path, content: noted('não deve valer') }, { callId: `call-${randomUUID()}` })],
       {
         type: 'responder',
         respond: async () => {
@@ -1309,6 +1591,7 @@ describe.skipIf(process.env.INTEGRATION !== '1')('basic cycle', () => {
         model: 'fast',
         toolNames: overrides.toolNames ?? ['send'],
         toolConfig: {},
+        limits: {},
         instructions: overrides.instructions ?? 'Primeira versão.',
       });
 
