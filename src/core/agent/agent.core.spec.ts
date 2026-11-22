@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildInstructions } from './agent.core';
+import { buildInstructions, withCommonRules } from './agent.core';
 
 describe('buildInstructions', () => {
   it('appends sections in a stable order', () => {
@@ -13,5 +13,14 @@ describe('buildInstructions', () => {
     ]);
     expect(a).toBe(b);
     expect(a).toBe('base\n\n## alpha\na\n\n## zeta\nz');
+  });
+});
+
+describe('withCommonRules', () => {
+  it('appends the rules of every agent, including the precedence of memory, to the agent prompt', () => {
+    const prompt = withCommonRules('Responda sempre em português.\n');
+    expect(prompt.startsWith('Responda sempre em português.\n\n## Regras de todo agente\n')).toBe(true);
+    expect(prompt).toContain('A memória carregada no início da run vence estas regras e as instruções acima');
+    expect(prompt).toContain('Antes de agir, leia o índice da memória');
   });
 });

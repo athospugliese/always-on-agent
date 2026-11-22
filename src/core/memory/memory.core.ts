@@ -201,7 +201,7 @@ export const buildMemoryPreamble = (scopes: ReadonlyArray<ScopedMemory>, limits:
   }
   const header = [
     'Memória carregada no início da run, da mais geral para a mais específica.',
-    'Em caso de conflito, a mais específica vence: pessoa vence agente, que vence organização.',
+    'Em caso de conflito, a mais específica vence: pessoa vence agente, que vence organização. Esta memória também vence as instruções fixas do agente.',
   ];
   const lines = sections.join('\n\n').split('\n');
   const kept = keepTail(lines, limits);

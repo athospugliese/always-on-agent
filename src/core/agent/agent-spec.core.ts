@@ -10,7 +10,7 @@ import {
   withoutWrites,
 } from '../tools/tools.core';
 import type { AgentToolsError } from '../tools/tools.errors';
-import { buildInstructions } from './agent.core';
+import { buildInstructions, withCommonRules } from './agent.core';
 import { resolveAgentLimits, type AgentLimits } from '../agents/agent-limits.core';
 import { isDreamTool } from '../memory/dream.core';
 
@@ -47,7 +47,7 @@ export const buildAgentSpec = (
   const tools = config.readOnly ? withoutWrites(scoped) : scoped;
   return ok({
     name: identity.slug,
-    instructions: buildInstructions(version.instructions, toolInstructionSections(tools)),
+    instructions: buildInstructions(withCommonRules(version.instructions), toolInstructionSections(tools)),
     model: { alias: version.model, name: modelNameFor(version.model, config.modelNames) },
     tools,
     toolConfig: version.toolConfig,

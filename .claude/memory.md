@@ -92,7 +92,8 @@ Decisões, estado e pendências. Atualizar a cada sessão de trabalho.
 - Numa passada de dreaming, a evidência escrita como "itens N" vira `sources` com a sessão do dreaming; só `session:<id>#<seq>` no frontmatter aponta para a sessão certa.
 - `wiki/index.md` é escrito pelo dreaming a partir de transcripts de várias conversas. Hoje só o link entra no contexto injetado; se um dia o conteúdo entrar, validar o formato antes.
 - A escolha do modelo `strong` no dreaming está em dois lugares (`AgentService.buildAgent` e o medidor do `RunService`).
-- O eval de memória (2026-11-21, `gpt-6-luna`): 5/8 com e sem memória, ganho zero, leitura da memória 88%, fatos marcados no resumo 100%. Falhas: o Arquivista responde em português mesmo com o pedido "responda em inglês" (o `.md` dele manda português e vence a memória da pessoa) e o modelo rápido às vezes não grava a nota de um fato dito de passagem.
+- O eval de memória (2026-11-22, `gpt-6-luna`, depois de ligar as regras de todo agente): 7/8 com memória e 6/8 sem, ganho de +13 pontos, leitura da memória 100%, fatos marcados no resumo 100%. Falha restante: o pedido "responda sempre em inglês" vale na sessão, mas o modelo rápido não grava `instructions.md`, então a preferência some na sessão seguinte.
+- Decisão do usuário (2026-11-22): a memória da pessoa vence o corpo do agente. Regra na seção "Regras de todo agente" do prompt e no cabeçalho do preâmbulo de memória.
 
 ## Roadmap de fatias
 
@@ -215,4 +216,5 @@ e esperar aprovação antes de uma ação de escrita.
   - architecture-reviewer: nenhum HIGH. 5 MEDIUM corrigidos (versão lida perdida na retomada do checkpoint, escrita `after_delivery` do mesmo arquivo sempre descartada, "não existia" virando `notAfter` na entrega, compactação na frente da pessoa, estado da sessão divergente depois do commit); 1 MEDIUM recusado (`wiki/index.md` não entra como conteúdo no contexto injetado). Dos LOW, corrigido o histórico na retomada de aprovação; os outros viraram risco.
   - Integração falhou por timeout de retomada de aprovação (gatilho perdido) 2 vezes em 12 rodadas; numa delas a fila do `ScriptedModel` compartilhado derrubou outros 10 testes em cascata.
   - Estado final: 454 unitários e 48 de integração.
-  - Pendente: variáveis novas no `.env.example`; decidir se a instrução de idioma da pessoa deve vencer o corpo do agente.
+  - Pendente: variáveis novas no `.env.example`.
+- 2026-11-22: no PR #14, as regras de todo agente passaram a entrar no prompt (o `BASE_INSTRUCTIONS` existia, mas a montagem não o usava) e a memória da pessoa passou a vencer o corpo do agente. Eval: 5/8 → 7/8 com memória.

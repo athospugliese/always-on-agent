@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BASE_INSTRUCTIONS, COMMON_RULES_TITLE } from './agent.core';
 import { z } from 'zod';
 import type { ModelAlias, ResolvedAgent } from '../agents/agents.core';
 import type { RoutineScope } from '../routines/routine.core';
@@ -93,11 +94,11 @@ const specOf = (resolved: ResolvedAgent, overrides: Partial<AgentSpecConfig> = {
 };
 
 describe('buildAgentSpec', () => {
-  it('assembles the base prompt followed by one section per selected tool, in name order', () => {
+  it('assembles the agent prompt, then the rules of every agent, then one section per selected tool, in name order', () => {
     const spec = specOf(agent(['send', 'memory_read']));
     expect(spec.name).toBe('ferro');
     expect(spec.instructions).toBe(
-      'Você é o Ferrobô.\n\n## memory_read\nInstruções de memory_read.\n\n## send\nInstruções de send.',
+      `Você é o Ferrobô.\n\n## ${COMMON_RULES_TITLE}\n${BASE_INSTRUCTIONS}\n\n## memory_read\nInstruções de memory_read.\n\n## send\nInstruções de send.`,
     );
     expect(spec.tools.map((tool) => tool.name)).toEqual(['memory_read', 'send']);
   });
