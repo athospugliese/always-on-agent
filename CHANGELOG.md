@@ -7,10 +7,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ### Added
 - Documentação do sistema de memória dos agentes em `.claude/docs/memory-system.md`: camadas, escopos, paths, como a memória entra no prompt, as tools `memory_read`, `memory_search`, `memory_write` e `session_read`, escrita com versão otimista, compactação, dreaming, limites e a proposta de preferências no prompt de sistema com extrator automático.
+- Extrator automático de preferências: depois do commit de toda run com mensagem de pessoa, num agente que tem `memory_write` e fora do modo só leitura, entra na inbox o evento `memory.extract` com o texto e a hora das mensagens. A run dele usa o modelo rápido, sem tools e com saída por schema, e grava no escopo da pessoa o que ela pediu para valer daqui em diante: regra de comportamento em `instructions.md` (uma linha por regra, substituindo a linha que ela contradiz e sem repetir o que já está gravado) e preferência sobre um tema em `notes/<tema>.md`, com evidência (data e hora da mensagem), `Status: confirmado` e a linha do índice. Recibo com iniciador `system`; desligável com `MEMORY_EXTRACT=false`.
 
 ### Changed
 - O `instructions.md` de cada escopo sai da mensagem de memória do início da run e entra no prompt de sistema, numa seção `## Preferências` depois das seções das tools, com a regra de que ela vence o corpo do agente, as regras de todo agente e as tools (pessoa > agente > organização). A mensagem do início da run fica com o índice das notas, o link da wiki e os blocos de tarefa e de dreaming. O teto do contexto injetado guarda as preferências antes do índice.
 - `memory_write` grava o `instructions.md` da pessoa sem pedir aprovação: a escrita no escopo `person` só acontece numa run com mensagem da própria pessoa. O `instructions.md` do agente e o da organização continuam pedindo aprovação. A política de aprovação de uma tool passa a receber o escopo da run além da entrada.
+
+### Fixed
+- Uma compactação pendente no mesmo lote que uma mensagem de pessoa deixava a mensagem presa em `processing` até o sweep de runs órfãs (5 min) e rodava antes dela. Agora a mensagem é respondida primeiro e a tarefa de manutenção (compactação ou extração) roda na volta seguinte da drenagem.
 
 ## [0.10.0] - 2026-11-21
 

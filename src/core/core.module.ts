@@ -6,6 +6,7 @@ import { modelNameFor } from './agents/agents.core';
 import { RunUsageRepository } from './usage/run-usage.repository';
 import { describeDeliveryFailure, OUTBOX_FAILED } from './outbox/delivery-failure.core';
 import { describeCompaction, SESSION_COMPACT } from './session/compaction.core';
+import { describeExtraction, MEMORY_EXTRACT } from './memory/extraction.core';
 import { describeDream, MEMORY_DREAM } from './memory/dream.core';
 import { CONTROL_CLASSIFIER, ModelControlClassifier, type ControlClassifier } from './control/control-classifier';
 import { ControlProcessor } from './control/control.processor';
@@ -126,6 +127,7 @@ export class CoreModule implements OnModuleInit, OnApplicationBootstrap {
   onModuleInit(): void {
     this.router.register({ kind: OUTBOX_FAILED, describe: describeDeliveryFailure });
     this.router.register({ kind: SESSION_COMPACT, describe: describeCompaction });
+    this.router.register({ kind: MEMORY_EXTRACT, describe: describeExtraction });
     this.router.register({ kind: MEMORY_DREAM, describe: describeDream });
   }
 

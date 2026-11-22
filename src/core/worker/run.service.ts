@@ -21,6 +21,19 @@ import { InboxRepository } from '../inbox/inbox.repository';
 import type { EventScope, InboxEvent, InboxKey, ReplyTarget } from '../inbox/inbox.types';
 import { buildInjectedMemory, readScopesFor, STARTUP_PATHS, type InjectedMemory, type ScopedMemory } from '../memory/memory.core';
 import { activeTaskBlock, parseActiveTask } from '../memory/task.core';
+import {
+  EXTRACTION_MAX_MESSAGES,
+  EXTRACTION_SOURCE,
+  extractionMessagesOf,
+  extractionPayloadSchema,
+  extractionSourceId,
+  MEMORY_EXTRACT,
+  MEMORY_WRITE_TOOL,
+  notePathsOf,
+  planExtraction,
+  renderExtractionInput,
+  shouldExtract,
+} from '../memory/extraction.core';
 import { buildDreamBlock, DREAM_MAX_TURNS, isWikiPath, MEMORY_DREAM } from '../memory/dream.core';
 import {
   COMPACTION_SOURCE,
@@ -35,8 +48,8 @@ import {
   summaryText,
   withIndexLine,
 } from '../session/compaction.core';
-import { NOTES_INDEX_PATH, versionedWrites, type MemoryWrite } from '../memory/memory.core';
-import { CURRENT_SCHEMA_VERSION } from '../inbox/inbox.types';
+import { INSTRUCTIONS_PATH, NOTES_INDEX_PATH, versionedWrites, type MemoryWrite } from '../memory/memory.core';
+import { CURRENT_SCHEMA_VERSION, MESSAGE_RECEIVED, type NewEvent } from '../inbox/inbox.types';
 import { RUN_PRIORITY } from '../inbox/inbox.core';
 import { MemoryRepository } from '../memory/memory.repository';
 import { MemoryConflictError } from '../memory/memory.errors';
@@ -97,6 +110,8 @@ import { planAbortedRun } from '../guards/guard-outcome.core';
 import { RunLockService } from './run-lock.service';
 import {
   decodePendingState,
+  housekeepingBatch,
+  isHousekeeping,
   maxAttemptsOf,
   planAbort,
   planDeferral,
@@ -270,19 +285,29 @@ export class RunService {
     if (claimed.length === 0) {
       return 'committed';
     }
-    const compactions = claimed.filter((event) => event.kind === SESSION_COMPACT);
-    const others = claimed.filter((event) => event.kind !== SESSION_COMPACT);
-    if (compactions.length > 0 && others.some((event) => event.scope.personId !== null)) {
-      await this.inbox.unclaim(this.db, compactions.map((event) => event.id));
-      return this.runFresh(base, active, runId, sessionId, release);
+    const housekeeping = claimed.filter(isHousekeeping);
+    if (housekeeping.length > 0 && claimed.some((event) => !isHousekeeping(event) && event.scope.personId !== null)) {
+      await this.inbox.unclaim(this.db, housekeeping.map((event) => event.id));
+      return this.runBatch(base, active, runId, sessionId, release, claimed.filter((event) => !isHousekeeping(event)));
     }
-    if (compactions.length > 0) {
-      await this.inbox.unclaim(
-        this.db,
-        claimed.filter((event) => event.kind !== SESSION_COMPACT).map((event) => event.id),
-      );
-      return this.runCompaction(base, active, runId, sessionId, compactions);
+    const chore = housekeepingBatch(housekeeping);
+    if (chore.length > 0) {
+      await this.inbox.unclaim(this.db, claimed.filter((event) => !chore.includes(event)).map((event) => event.id));
+      return chore[0]?.kind === SESSION_COMPACT
+        ? this.runCompaction(base, active, runId, sessionId, chore)
+        : this.runExtraction(base, active, runId, sessionId, chore);
     }
+    return this.runBatch(base, active, runId, sessionId, release, claimed);
+  }
+
+  private async runBatch(
+    base: EventScope,
+    active: ResolvedAgent,
+    runId: RunId,
+    sessionId: SessionId,
+    release: PauseRelease,
+    claimed: ReadonlyArray<InboxEvent>,
+  ): Promise<RunResult> {
     const eventIds = claimed.map((event) => event.id);
     this.logger.log(
       `run start run=${runId} agent=${active.identity.slug} conversation=${base.conversationId} events=${String(claimed.length)}`,
@@ -410,6 +435,110 @@ export class RunService {
       `compaction done run=${runId} agent=${active.identity.slug} through=${String(plan.coversThroughSeq)} facts=${String(summary.value.facts.length)} cost=${frame.meter.costUsd().toFixed(6)}`,
     );
     return 'committed';
+  }
+
+  private async runExtraction(
+    base: EventScope,
+    active: ResolvedAgent,
+    runId: RunId,
+    sessionId: SessionId,
+    claimed: ReadonlyArray<InboxEvent>,
+  ): Promise<RunResult> {
+    const scope: EventScope = { ...base, personId: claimed[0]?.scope.personId ?? null };
+    const now = new Date();
+    const timezone = await this.timezones.timezoneFor(scope.orgId, scope.agentId, scope.personId);
+    const frame = this.frame(scope, active, runId, sessionId, claimed, null, now, {
+      resuming: false,
+      ...SAME_PAUSE,
+      monthSpentBeforeUsd: await this.usage.spentSince(scope.agentId, startOfUtcMonth(now)),
+      routine: null,
+      routineCapUsd: null,
+      timezone,
+      readOnly: isReadOnly(await this.controls.controlsFor(scope.orgId, scope.agentId)),
+      modelAlias: 'fast',
+    });
+    const eventIds = claimed.map((event) => event.id);
+    const messages = claimed
+      .flatMap((event) => {
+        const payload = extractionPayloadSchema.safeParse(event.payload);
+        return payload.success ? payload.data.messages : [];
+      })
+      .slice(-EXTRACTION_MAX_MESSAGES);
+    const target = frame.context.checkWrite();
+    if (messages.length === 0 || frame.readOnly || !target.ok || target.value.kind !== 'person') {
+      await this.db.transaction(async (tx) => {
+        await this.inbox.markDone(tx, eventIds);
+        await this.recordUsage(frame, 'silent', tx);
+      });
+      return 'committed';
+    }
+    const known = await this.memory.loadVersioned(target.value, [INSTRUCTIONS_PATH, NOTES_INDEX_PATH]);
+    const stored = {
+      instructions: known.get(INSTRUCTIONS_PATH)?.content ?? null,
+      index: known.get(NOTES_INDEX_PATH)?.content ?? null,
+    };
+    const output = await this.agent.extract(
+      renderExtractionInput(messages, stored, timezone),
+      frame.meter,
+      frame.guard,
+      frame.abort.signal,
+    );
+    if (!output.ok) {
+      return this.retryOrFail(frame, eventIds, `extraction: ${output.error}`);
+    }
+    const notePaths = notePathsOf(output.value);
+    const notes = await this.memory.loadVersioned(target.value, notePaths);
+    const plan = planExtraction(
+      { ...stored, notes: new Map(notePaths.map((path) => [path, notes.get(path)?.content ?? null] as const)) },
+      output.value,
+      messages,
+      timezone,
+    );
+    const reads: ReadonlyMap<string, string | null> = new Map([
+      ...[INSTRUCTIONS_PATH, NOTES_INDEX_PATH].map((path) => [path, known.get(path)?.version ?? null] as const),
+      ...notePaths.map((path) => [path, notes.get(path)?.version ?? null] as const),
+    ]);
+    try {
+      await this.db.transaction(async (tx) => {
+        await this.writeMemory(tx, target.value, versionedWrites(plan.writes, reads, now), sessionId);
+        await this.inbox.markDone(tx, eventIds);
+        await this.recordUsage(frame, 'silent', tx);
+      });
+    } catch (error: unknown) {
+      if (error instanceof MemoryConflictError) {
+        return this.retryOrFail(frame, eventIds, error.message, [{ kind: 'memoryConflict', detail: error.paths.join(', ') }]);
+      }
+      throw error;
+    }
+    this.logger.log(
+      `extraction done run=${runId} agent=${active.identity.slug} writes=${plan.writes.map((write) => write.path).join(',') || '-'} refused=${plan.refused.join(',') || '-'} cost=${frame.meter.costUsd().toFixed(6)}`,
+    );
+    return 'committed';
+  }
+
+  private extractionFor(frame: RunFrame, outcome: RunUsageOutcome): NewEvent | null {
+    const messages = extractionMessagesOf(frame.claimed);
+    const target = frame.context.checkWrite();
+    const first = frame.claimed.find((event) => event.kind === MESSAGE_RECEIVED && event.scope.personId !== null);
+    const open = shouldExtract({
+      enabled: this.config.memoryExtract,
+      hasMemoryWrite: frame.agent.version.toolNames.includes(MEMORY_WRITE_TOOL),
+      readOnly: frame.readOnly,
+      dreaming: frame.dreaming,
+      writesPerson: target.ok && target.value.kind === 'person',
+      finished: outcome === 'sent' || outcome === 'silent' || outcome === 'deferred',
+      messages,
+    });
+    return !open || first === undefined
+      ? null
+      : {
+          scope: frame.scope,
+          source: EXTRACTION_SOURCE,
+          sourceId: extractionSourceId(first.id),
+          kind: MEMORY_EXTRACT,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          payload: { messages },
+        };
   }
 
   private async retryOrFail(
@@ -987,7 +1116,8 @@ export class RunService {
     pause: PauseReason | null,
   ): Promise<void> {
     const { scope, runId, sessionId, claimed, session, context } = frame;
-    await this.db.transaction(async (tx) => {
+    const extraction = this.extractionFor(frame, outcome);
+    const extracts = await this.db.transaction(async (tx) => {
       await session.commit(tx);
       await this.outbox.insertDrafts(
         tx,
@@ -1044,9 +1174,13 @@ export class RunService {
       }
       await this.inbox.markDone(tx, claimed.map((event) => event.id));
       await this.recordUsage(frame, outcome, tx);
+      return extraction === null ? false : this.inbox.insert(extraction, eventIdOf(randomUUID()), tx);
     });
     if (effects.drafts.length + systemDrafts.length > 0) {
       await this.trigger.triggerDispatch();
+    }
+    if (extracts) {
+      await this.trigger.triggerRun(context.inboxKey, RUN_PRIORITY.routine);
     }
     await this.maybeCompact(frame);
     for (const op of effects.timerOps) {

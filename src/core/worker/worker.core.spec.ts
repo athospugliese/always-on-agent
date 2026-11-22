@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { decodePendingState, maxAttemptsOf, planAbort, planDeferral, planRunOutcome, planSessionState, taskPathsOf } from './worker.core';
-import { agentVersionIdOf, approvalIdOf } from '../shared/ids';
+import {
+  decodePendingState,
+  housekeepingBatch,
+  isHousekeeping,
+  maxAttemptsOf,
+  planAbort,
+  planDeferral,
+  planRunOutcome,
+  planSessionState,
+  taskPathsOf,
+} from './worker.core';
+import { agentIdOf, agentVersionIdOf, approvalIdOf, conversationIdOf, orgIdOf, personIdOf } from '../shared/ids';
 
 const draft = { channel: 'discord', kind: 'message' as const, body: { address: 'c', text: 'oi' } };
 
@@ -152,5 +162,26 @@ describe('taskPathsOf', () => {
     expect(
       taskPathsOf([due('tasks/a.md'), due('tasks/a.md'), due(null), due('notes/x.md'), { kind: 'message.received', payload: {} }]),
     ).toEqual(['tasks/a.md']);
+  });
+});
+
+describe('housekeepingBatch', () => {
+  const scope = (personId: string | null) => ({
+    orgId: orgIdOf('o'),
+    agentId: agentIdOf('a'),
+    conversationId: conversationIdOf('c'),
+    personId: personId === null ? null : personIdOf(personId),
+  });
+
+  it('runs one kind of chore for one person at a time', () => {
+    const compact = { kind: 'session.compact', scope: scope(null) };
+    const extractA = { kind: 'memory.extract', scope: scope('a') };
+    const extractB = { kind: 'memory.extract', scope: scope('b') };
+    const extractA2 = { kind: 'memory.extract', scope: scope('a') };
+    expect(housekeepingBatch([extractA, compact, extractB, extractA2])).toEqual([extractA, extractA2]);
+    expect(housekeepingBatch([compact, extractA])).toEqual([compact]);
+    expect(housekeepingBatch([])).toEqual([]);
+    expect(isHousekeeping(compact) && isHousekeeping(extractA)).toBe(true);
+    expect(isHousekeeping({ kind: 'message.received' })).toBe(false);
   });
 });
