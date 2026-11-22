@@ -5,6 +5,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versioname
 
 ## [Unreleased]
 
+### Added
+- Documentação do sistema de memória dos agentes em `.claude/docs/memory-system.md`: camadas, escopos, paths, como a memória entra no prompt, as tools `memory_read`, `memory_search`, `memory_write` e `session_read`, escrita com versão otimista, compactação, dreaming, limites e a proposta de preferências no prompt de sistema com extrator automático.
+
 ## [0.10.0] - 2026-11-21
 
 ### Added
